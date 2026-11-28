@@ -116,7 +116,8 @@ const mmOnly = (input) => 'mmOnly' in input.dataset;
 
 function readField(input, text = input.value) {
   if ('gauge' in input.dataset) return parseGauge(text, { typing: typing(input) });
-  return parseLength(text, { unit: mmOnly(input) ? 'mm' : units().id, typing: typing(input), fixed: mmOnly(input) });
+  const penny = 'penny' in input.dataset && { penny: true, most: Number(input.dataset.penny) };
+  return parseLength(text, { unit: mmOnly(input) ? 'mm' : units().id, typing: typing(input), fixed: mmOnly(input), ...penny });
 }
 
 const lengthRaw = (read) => (read.empty ? '' : read.mm);
@@ -1023,7 +1024,8 @@ const JOINT_FORMS = {
     { check: ['glued', 'Also glued'] },
   ],
   nails: [
-    { group: 'trio', fields: [['count', 'Nails', 'count'], ['diameter', 'Diameter (mm)', 'fixed'], ['length', 'Length (mm)', 'length']] },
+    { group: 'trio', fields: [['count', 'Nails', 'count'], ['diameter', 'Diameter (mm)', 'fixed'], ['length', 'Length (mm)', 'penny']] },
+    { help: 'Length also takes a penny size, such as 6d.', inches: true },
     { check: ['glued', 'Also glued'] },
   ],
   glue: [{ help: 'Nothing to set. Counts as one glued joint in the hardware list.' }],
@@ -1142,7 +1144,7 @@ const NUMBER_INPUTS = {
 };
 
 const gauged = (kind) => kind === 'gauge' && inInches();
-const fieldKind = (kind) => (kind === 'gauge' && !inInches() ? 'length' : kind);
+const fieldKind = (kind) => ((kind === 'gauge' && !inInches()) || kind === 'penny' ? 'length' : kind);
 
 function jointInput(joint, field, kind) {
   const input = element('input', 'num');
@@ -1151,8 +1153,9 @@ function jointInput(joint, field, kind) {
     lengthField(input);
     delete input.dataset.length;
     input.dataset.gauge = '';
-  } else if (['length', 'gauge', 'fixed'].includes(kind)) lengthField(input);
+  } else if (['length', 'gauge', 'fixed', 'penny'].includes(kind)) lengthField(input);
   else Object.assign(input, { type: 'number', ...NUMBER_INPUTS[kind] });
+  if (kind === 'penny') input.dataset.penny = String(jointLimit(joint.kind, field));
   input.dataset.jf = field;
   input.dataset.joint = joint.id;
   input.dataset.check = fieldKind(kind);
@@ -1211,7 +1214,7 @@ function jointBody(joint) {
       continue;
     }
     if (row.help) {
-      body.append(element('p', 'help', row.help));
+      if (!row.inches || inInches()) body.append(element('p', 'help', row.help));
       continue;
     }
     if (row.live) {
