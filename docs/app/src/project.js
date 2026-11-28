@@ -69,9 +69,10 @@ export function starterProject({ inches = false } = {}) {
   const scale = inches ? 25.4 : 1;
   const { sheet, back, depth, width, height } = Object.fromEntries(Object.entries(inches ? INCH_SHELF : METRIC_SHELF).map(([key, value]) => [key, exactMm(value * scale)]));
   const inner = width - 2 * sheet;
-  const gap = inches ? exactMm(12.25 * scale) : (height - 4 * sheet) / 3;
+  const gap = (height - 4 * sheet) / 3;
+  const level = inches ? exactMm : roundMm;
   const shelf = (name, y) =>
-    makePart({ name, length: exactMm(inner), width: depth, thickness: sheet, pose: legacyPose('xzy'), x: sheet, y: inches ? exactMm(y) : roundMm(y), z: back });
+    makePart({ name, length: exactMm(inner), width: depth, thickness: sheet, pose: legacyPose('xzy'), x: sheet, y: level(y), z: back });
   return {
     name: 'Small bookshelf',
     parts: [
