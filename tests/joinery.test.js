@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cutList, legacyPose, makePart, makeShape, totals, updatePart } from '../docs/app/src/model.js';
-import { assemblyOverlaps, changeJoint, changePart, cutAllowances, hardwareList, hardwarePieces, jointLimit, jointProblem, joineryXray, joinParts, suggestedSizes, updateJoint } from '../docs/app/src/joints.js';
+import { assemblyOverlaps, changeJoint, changePart, cutAllowances, hardwareList, hardwarePieces, jointCountRange, jointLimit, jointProblem, joineryXray, joinParts, suggestedSizes, updateJoint } from '../docs/app/src/joints.js';
 
 const leg = (fields = {}) => makePart({ name: 'Leg', length: 700, width: 45, thickness: 45, pose: legacyPose('yzx'), ...fields });
 const rail = (fields = {}) => makePart({ name: 'Rail', length: 600, width: 80, thickness: 24, pose: legacyPose('xyz'), x: 45, y: 600, z: 10, ...fields });
@@ -187,6 +187,15 @@ test('a tenon length over the field cap is refused with the depth the joint allo
   assert.equal(jointLimit('screws', 'count'), undefined);
   assert.equal(jointLimit('screws', 'glued'), undefined);
   assert.equal(jointLimit('nowhere', 'length'), undefined);
+});
+
+test('a count field exports both of its limits, and a size field has none', () => {
+  assert.deepEqual(jointCountRange('screws', 'count'), { least: 1, most: 500 });
+  assert.deepEqual(jointCountRange('hinge', 'count'), { least: 1, most: 100 });
+  assert.deepEqual(jointCountRange('bracket', 'screwsEach'), { least: 0, most: 100 });
+  assert.deepEqual(jointCountRange('hinge', 'screwsEach'), { least: 0, most: 500 });
+  assert.equal(jointCountRange('screws', 'length'), undefined);
+  assert.equal(jointCountRange('nowhere', 'count'), undefined);
 });
 
 const triangle = (fields = {}) => ({ ...makeShape('triangle'), name: 'Triangle', length: 400, width: 400, thickness: 45, pose: legacyPose('xyz'), y: 600, ...fields });
