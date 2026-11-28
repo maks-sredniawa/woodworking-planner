@@ -370,3 +370,38 @@ test('a plate or pocket screws is refused on a pair that already has a cut joint
     assert.equal(joinParts(plated.project, kind, post.id, bar.id).error, 'Stile and Rail are already joined. Change that joint instead.');
   }
 });
+
+const INCH = 25.4;
+const inches = (fields) => Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, typeof value === 'number' ? Math.round(value * INCH * 1e5) / 1e5 : value]));
+
+test('plates on 3/4 in rails come from the inch lists, with #6 screws short enough for the wood', () => {
+  const left = rail(inches({ length: 16, width: 2.5, thickness: 0.75, x: 0 }));
+  const right = rail({ name: 'Right rail', ...inches({ length: 16, width: 2.5, thickness: 0.75, x: 16 }) });
+  const mending = joinParts(project([left, right]), 'mendingPlate', right.id, left.id).joint;
+  assert.deepEqual([mending.count, mending.length, mending.width, mending.screwDiameter, mending.screwLength], [1, 101.6, 15.875, 3.5, 15.875]);
+  const upright = stile(inches({ length: 24, width: 2.5, thickness: 0.75 }));
+  const across = rail(inches({ length: 16, width: 2.5, thickness: 0.75, x: 2.5 }));
+  const corner = joinParts(project([upright, across]), 'cornerPlate', across.id, upright.id).joint;
+  assert.deepEqual([corner.leg, corner.width, corner.screwLength], [76.2, 12.7, 15.875]);
+  const wide = [rail(inches({ length: 16, width: 14, thickness: 0.75, x: 0 })), rail({ name: 'Right rail', ...inches({ length: 16, width: 14, thickness: 0.75, x: 16 }) })];
+  assert.equal(joinParts(project(wide), 'mendingPlate', wide[1].id, wide[0].id).joint.count, 2);
+});
+
+test('an inch-sized rail too narrow for the smallest inch plate names it in inches', () => {
+  const left = rail(inches({ length: 16, width: 0.375, thickness: 0.375, x: 0 }));
+  const right = rail({ name: 'Right rail', ...inches({ length: 16, width: 0.375, thickness: 0.375, x: 16 }) });
+  assert.match(joinParts(project([left, right]), 'mendingPlate', right.id, left.id).error, /^Even the smallest mending plate \(50\.8 × 12\.7\)/);
+});
+
+test('inch pocket screw length follows Kreg by the drilled piece, with 3/4 in screws in 1/2 in plywood', () => {
+  const cases = [
+    [1 / 2, 'pine', 1], [5 / 8, 'pine', 1], [23 / 32, 'pine', 1.25], [3 / 4, 'pine', 1.25], [7 / 8, 'pine', 1.5],
+    [1.25, 'pine', 1.5], [41 / 32, 'pine', 1.5], [21 / 16, 'pine', 2.5], [1.375, 'pine', 2.5], [1.5, 'pine', 2.5],
+    [15 / 32, 'birchPlywood', 0.75], [1 / 2, 'birchPlywood', 0.75], [5 / 8, 'birchPlywood', 1], [3 / 4, 'birchPlywood', 1.25],
+  ];
+  for (const [thickness, species, length] of cases) {
+    const upright = stile(inches({ thickness }));
+    const bottom = rail({ species, ...inches({ thickness }) });
+    assert.equal(joinParts(project([upright, bottom]), 'pocketScrews', bottom.id, upright.id).joint.length, inches({ length }).length, `${species} ${thickness} in`);
+  }
+});

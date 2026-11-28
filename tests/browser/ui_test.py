@@ -3065,6 +3065,34 @@ try:
         assert fine.evaluate('woodworkingPlanner.project.parts.at(-1).points[0].x') == 0.79375, 'Shift+arrow in 1/32 in did not move 1/32 in'
         fine.close()
 
+        hardware = browser.new_page(viewport={'width': 1280, 'height': 900})
+        hardware.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+        hardware.on('pageerror', lambda e: errors.append(str(e)))
+        hardware.goto(URL)
+        hardware.get_by_role('combobox', name='Units', exact=True).select_option('in16')
+        hardware.click('#new-project')
+        for _ in range(3):
+            hardware.click('#add')
+        hardware.locator('#parts li').nth(1).locator('.row-main').click()
+        hardware.fill('#editor [name=x]', '0')
+        hardware.fill('#editor [name=y]', '3/4')
+        hardware.click('#joint-add-open')
+        hardware.select_option('#joint-kind', 'screws')
+        hardware.select_option('#joint-other', label='Board')
+        hardware.click('#joint-add-ok')
+        card = hardware.locator('details.joint[open]')
+        expect(card.locator('summary .dim')).to_have_text(re.compile(r'#8 × '))
+        expect(hardware.locator('#hardware-rows')).to_contain_text('#8 × ')
+        assert '≈' not in hardware.locator('#hardware-rows').text_content(), hardware.locator('#hardware-rows').text_content()
+        expect(card.locator('[data-jf-act=suggest]')).to_be_hidden()
+        joint = hardware.evaluate('JSON.stringify(woodworkingPlanner.project.joints[0])')
+        hardware.get_by_role('combobox', name='Units', exact=True).select_option('mm')
+        expect(hardware.locator('#hardware-rows')).to_contain_text('4 × 38.1')
+        assert hardware.evaluate('JSON.stringify(woodworkingPlanner.project.joints[0])') == joint
+        hardware.locator('details.joint summary').first.click()
+        expect(hardware.locator('details.joint[open] [data-jf-act=suggest]')).to_be_hidden()
+        hardware.close()
+
         for width in (1280, 360):
             for scheme in ('light', 'dark'):
                 pictured = browser.new_page(viewport={'width': width, 'height': 800}, color_scheme=scheme)

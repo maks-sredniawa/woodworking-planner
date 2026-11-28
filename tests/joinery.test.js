@@ -441,3 +441,30 @@ test('cut joints follow the true outline: shaped pieces in a joint never overlap
   assert.deepEqual(assemblyOverlaps(pushed), [[left.id, middle.id]]);
   assert.match(jointProblem(pushed, project.joints[0].id), /^Rail no longer touches Leg/);
 });
+
+const INCH = 25.4;
+const inches = (fields) => Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, typeof value === 'number' ? Math.round(value * INCH * 1e5) / 1e5 : value]));
+
+test('a dado, dowels and a tenon between inch-sized pieces are suggested in inch sizes', () => {
+  const left = makePart({ name: 'Side', pose: legacyPose('yzx'), ...inches({ length: 30, width: 9.25, thickness: 0.75 }) });
+  const board = makePart({ name: 'Shelf', pose: legacyPose('xzy'), ...inches({ length: 20, width: 9.25, thickness: 0.75, x: 0.75, y: 10 }) });
+  const shelfCase = { name: 'Case', parts: [left, board], joints: [] };
+  assert.equal(joinParts(shelfCase, 'dado', board.id, left.id).joint.depth, 6.35);
+  const dowels = joinParts(shelfCase, 'dowels', board.id, left.id).joint;
+  assert.deepEqual([dowels.count, dowels.diameter, dowels.length], [4, 9.525, 38.1]);
+  const post = makePart({ name: 'Post', pose: legacyPose('yzx'), ...inches({ length: 30, width: 2.75, thickness: 2.75 }) });
+  const rail = makePart({ name: 'Rail', pose: legacyPose('xyz'), ...inches({ length: 20, width: 2.75, thickness: 0.75, x: 2.75, y: 20, z: 1 }) });
+  const tenon = joinParts({ name: 'Frame', parts: [post, rail], joints: [] }, 'tenon', rail.id, post.id).joint;
+  assert.deepEqual([tenon.length, tenon.thickness, tenon.width], [44.45, 6.35, 50.8]);
+});
+
+test('a thin inch-sized shelf gets 1/4 in dowels and a thick one 1/2 in dowels', () => {
+  const pair = (thick) => {
+    const left = makePart({ name: 'Side', pose: legacyPose('yzx'), ...inches({ length: 30, width: 9.25, thickness: thick }) });
+    const board = makePart({ name: 'Shelf', pose: legacyPose('xzy'), ...inches({ length: 20, width: 9.25, thickness: thick, x: thick, y: 10 }) });
+    const { joint } = joinParts({ name: 'Case', parts: [left, board], joints: [] }, 'dowels', board.id, left.id);
+    return [joint.diameter, joint.length];
+  };
+  assert.deepEqual(pair(0.5), [6.35, 31.75]);
+  assert.deepEqual(pair(1.5), [12.7, 50.8]);
+});

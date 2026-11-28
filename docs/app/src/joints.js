@@ -1,4 +1,4 @@
-import { ceilLen, exactMm, floorLen, len, lenUnit, num, unitName } from './format.js';
+import { ceilLen, exactMm, floorLen, inchSize, len, lenUnit, num, unitName } from './format.js';
 import {
   MAX_SIZE_MM,
   SHAPES,
@@ -146,15 +146,98 @@ export const HINGE_TYPES = { butt: 'Butt', concealed: 'Concealed (35 mm cup)', p
 export const FACES = { '-z': 'Back face', '-y': 'Bottom face', '-x': 'Left face', '+x': 'Right face', '+y': 'Top face', '+z': 'Front face' };
 export const EDGES = { '-x': 'Left edge', '+x': 'Right edge', '-y': 'Bottom edge', '+y': 'Top edge', '-z': 'Back edge', '+z': 'Front edge' };
 
-const SCREW_LENGTHS = [12, 16, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 90, 100, 120];
-const NAIL_LENGTHS = [15, 20, 25, 30, 35, 40, 50, 60, 70, 80, 100];
-const BRACKET_LEGS = [20, 30, 40, 50, 60, 80, 100];
 const CONCEALED_CUP_MM = 35;
 const CONCEALED_DOOR_MM = 16;
 const EDGE_PREFERENCE = ['-z', '-x', '+y', '+x', '-y', '+z'];
-const PLATES = [[40, 12], [50, 12], [63, 16], [80, 16]];
-const PLATE_SCREW_LENGTHS = [12, 16, 20];
-const SHORT_SCREW_LENGTHS = [6, 8, 10];
+const HEAD_MM = 2;
+
+const INCH = 25.4;
+const inch = (value) => exactMm(value * INCH);
+const inchList = (list) => list.map(inch);
+const roundTo = (value, step) => exactMm(Math.round(exactMm(value / step)) * step);
+const floorTo = (value, step) => exactMm(Math.floor(exactMm(value / step)) * step);
+
+const MM_PLATES = [[40, 12], [50, 12], [63, 16], [80, 16]];
+const NAILS_IN = [[1 / 2, 1], [5 / 8, 1.2], [3 / 4, 1.2], [1, 1.5], [1.25, 1.7], [1.5, 1.8], [1.75, 1.8], [2, 2.3], [2.5, 2.5], [3, 2.9], [3.5, 3]];
+
+const KITS = {
+  mm: {
+    screwLengths: [12, 16, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 90, 100, 120],
+    screwGauge: (through) => (through <= 12 ? 3.5 : through >= 30 ? 5 : 4),
+    screwBite: 15,
+    screwEvery: 150,
+    nailLengths: [15, 20, 25, 30, 35, 40, 50, 60, 70, 80, 100],
+    nailDiameter: (length) => (length <= 25 ? 1.2 : length <= 50 ? 2 : 2.8),
+    nailEvery: 100,
+    bracketLeg: 40,
+    bracketWidth: (leg) => (leg >= 60 ? 20 : 16),
+    bracketEvery: 400,
+    shortScrews: [6, 8, 10],
+    thinStock: 12,
+    plateScrews: [12, 16, 20],
+    plates: { mendingPlate: MM_PLATES, cornerPlate: MM_PLATES },
+    twoPlatesOver: 300,
+    pocketLength: (thick) => (thick < 15 ? 25 : thick <= 22 ? 32 : thick <= 30 ? 38 : 64),
+    pocketEvery: 150,
+    hingeCounts: [900, 1500],
+    buttUpTo: 600,
+    buttSizes: [50, 75],
+    sixScrewsFrom: 65,
+    pianoEvery: 100,
+    dadoStep: 1,
+    tenonStep: 1,
+    tenonLeast: 6,
+    tenonHalfStep: 0.1,
+    tenonShoulderFrom: 60,
+    tenonShoulders: 20,
+    tenonWidthStep: 0.1,
+    tenonLengthStep: 5,
+    dowel: (thinner) => (thinner < 15 ? [6, 30] : thinner <= 25 ? [8, 40] : [10, 50]),
+    dowelLengths: [20, 25, 30, 35, 40, 50, 60],
+    dowelEvery: 50,
+  },
+  in: {
+    screwLengths: inchList([3 / 8, 1 / 2, 5 / 8, 3 / 4, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4]),
+    screwGauge: (through, length) => (length > inch(3) || through >= inch(1.25) ? 5 : through <= inch(0.5) ? 3.5 : 4),
+    screwBite: inch(5 / 8),
+    screwEvery: inch(6),
+    nailLengths: NAILS_IN.map(([length]) => inch(length)),
+    nailDiameter: (length) => NAILS_IN.find(([each]) => inch(each) === length)[1],
+    nailEvery: inch(4),
+    bracketLeg: inch(1.5),
+    bracketWidth: (leg) => inch(leg >= inch(3) ? 3 / 4 : 5 / 8),
+    bracketEvery: inch(16),
+    shortScrews: inchList([1 / 4, 3 / 8]),
+    thinStock: inch(1 / 2),
+    plateScrews: inchList([1 / 2, 5 / 8, 3 / 4]),
+    plates: {
+      mendingPlate: [[2, 1 / 2], [2.5, 5 / 8], [3, 5 / 8], [4, 5 / 8]].map(inchList),
+      cornerPlate: [[2, 3 / 8], [2.5, 1 / 2], [3, 1 / 2]].map(inchList),
+    },
+    twoPlatesOver: inch(12),
+    pocketLength: (thick, species) =>
+      species === 'birchPlywood' && thick <= inch(1 / 2)
+        ? inch(3 / 4)
+        : [[11 / 16, 1], [7 / 8, 1.25], [21 / 16, 1.5], [Infinity, 2.5]].find(([under]) => thick < inch(under)).map(inch)[1],
+    pocketEvery: inch(6),
+    hingeCounts: [inch(36), inch(60)],
+    buttUpTo: inch(24),
+    buttSizes: [inch(2), inch(3)],
+    sixScrewsFrom: inch(2.5),
+    pianoEvery: inch(4),
+    dadoStep: inch(1 / 16),
+    tenonStep: inch(1 / 16),
+    tenonLeast: inch(1 / 4),
+    tenonHalfStep: inch(1 / 16),
+    tenonShoulderFrom: inch(2.5),
+    tenonShoulders: inch(3 / 4),
+    tenonWidthStep: inch(1 / 16),
+    tenonLengthStep: inch(1 / 4),
+    dowel: (thinner) => (thinner < inch(5 / 8) ? [inch(1 / 4), inch(1.25)] : thinner <= inch(1) ? [inch(3 / 8), inch(1.5)] : [inch(1 / 2), inch(2)]),
+    dowelLengths: inchList([1, 1.25, 1.5, 2, 2.5]),
+    dowelEvery: inch(2),
+  },
+};
 
 function standard(sizes, wanted, most) {
   const fitting = sizes.filter((size) => size <= most);
@@ -163,7 +246,7 @@ function standard(sizes, wanted, most) {
 
 const largestUpTo = (sizes, most) => sizes.filter((size) => size <= most).at(-1) ?? sizes[0];
 
-const fixingScrew = (sizes, depth) => largestUpTo([...SHORT_SCREW_LENGTHS, ...sizes], Math.max(depth - 2, Math.min(12, depth)));
+const fixingScrew = (kit, sizes, depth) => largestUpTo([...kit.shortScrews, ...sizes], Math.max(depth - HEAD_MM, Math.min(kit.thinStock, depth)));
 
 function meeting(part, to) {
   const touch = contact(to, part);
@@ -199,6 +282,7 @@ function defaultEdge(part, to, touch) {
 const hingeAxisOf = (touch, edge) => AXES.find((axis) => axis !== touch.axis && axis !== edgeAxis(edge));
 
 const thickness = (part) => Math.min(...Object.values(extents(part)));
+const kitOf = (part, to) => KITS[inchSize(Math.min(thickness(part), thickness(to))) ? 'in' : 'mm'];
 const thicknessAxis = (part) => poseAxes(part.pose).thickness[1];
 const span = ([low, high]) => high - low;
 const thirdAxis = (a, b) => AXES.find((axis) => axis !== a && axis !== b);
@@ -256,10 +340,11 @@ export function jointFace(project, joint) {
 }
 
 function roomiestPlate(kind, part, to, touch) {
+  const plates = kitOf(part, to).plates[kind];
   const rooms = facesFor(kind, part, to, touch)
     .map((face) => ({ face, room: plateRoom(kind, part, to, touch, face) }))
     .sort((a, b) => b.room.width - a.room.width);
-  return rooms.find(({ room }) => stockPlate(room)) ?? rooms[0];
+  return rooms.find(({ room }) => stockPlate(room, plates)) ?? rooms[0];
 }
 
 function plateRefusal(kind, part, to, touch) {
@@ -271,12 +356,7 @@ function plateRefusal(kind, part, to, touch) {
   return facesFor(kind, part, to, touch).length ? null : `${needs}, and these are in line. Use a mending plate instead.`;
 }
 
-const POCKET_SCREW_LENGTHS = [[15, 25], [22, 32], [30, 38], [Infinity, 64]];
-
-function pocketLength(drilled) {
-  const thick = extents(drilled)[thicknessAxis(drilled)];
-  return POCKET_SCREW_LENGTHS.find(([most], i) => (i === 0 ? thick < most : thick <= most))[1];
-}
+const pocketLength = (drilled, kit) => kit.pocketLength(extents(drilled)[thicknessAxis(drilled)], drilled.species);
 
 const pocketRefusal = 'Pocket screws go through the end or edge of one piece, and these lie face to face. Use screws instead.';
 
@@ -288,13 +368,14 @@ function pocketProblem(joint, part, to, touch) {
 }
 
 const plateFits = (room, [length, width]) => width <= room.width && length <= room.length(width);
-const stockPlate = (room) => PLATES.filter((plate) => plateFits(room, plate)).at(-1) ?? null;
+const stockPlate = (room, plates) => plates.filter((plate) => plateFits(room, plate)).at(-1) ?? null;
 const plateSize = (kind, length, width) => (kind === 'mendingPlate' ? [length, width] : [length, length, width]).map(len).join(' × ');
 
 function plateMissing(kind, part, to, touch) {
   const { room } = roomiestPlate(kind, part, to, touch);
-  if (stockPlate(room)) return null;
-  const [length, width] = PLATES[0];
+  const plates = kitOf(part, to).plates[kind];
+  if (stockPlate(room, plates)) return null;
+  const [length, width] = plates[0];
   const smallest = `Even the smallest ${JOINT_KINDS[kind].toLowerCase()} (${plateSize(kind, length, width)})`;
   if (width > room.width) return `${smallest} is wider than the face it would sit on (${len(room.width)}).`;
   return `${smallest} is longer than these pieces leave room for (${len(room.length(width))}).`;
@@ -307,7 +388,8 @@ function screwsTooLong(length, holds) {
 
 function plateScrews(part, to, face) {
   const depth = Math.min(extents(part)[edgeAxis(face)], extents(to)[edgeAxis(face)]);
-  return { screwsEach: 4, screwDiameter: 3.5, screwLength: fixingScrew(PLATE_SCREW_LENGTHS, depth) };
+  const kit = kitOf(part, to);
+  return { screwsEach: 4, screwDiameter: 3.5, screwLength: fixingScrew(kit, kit.plateScrews, depth) };
 }
 
 function plateRoom(kind, part, to, touch, face) {
@@ -339,86 +421,98 @@ function bracketHolds(corner, part, to) {
   return [[piece(corner.base), corner.axis], [piece(corner.standing), corner.across]].map(([each, axis]) => ({ piece: each, depth: extents(each)[axis] }));
 }
 
-function hingeTypeDefaults(type, edgeLength, depth) {
-  const screwLength = largestUpTo(SCREW_LENGTHS, depth - 2);
+function hingeTypeDefaults(type, edgeLength, part, to) {
+  const kit = kitOf(part, to);
+  const screwLength = largestUpTo(kit.screwLengths, Math.min(thickness(part), thickness(to)) - HEAD_MM);
   if (type === 'piano') {
-    return { count: 1, size: edgeLength, screwsEach: 2 * Math.ceil(edgeLength / 100), screwDiameter: 3, screwLength, opensTo: 180 };
+    return { count: 1, size: edgeLength, screwsEach: 2 * Math.ceil(exactMm(edgeLength / kit.pianoEvery)), screwDiameter: 3, screwLength, opensTo: 180 };
   }
-  const count = edgeLength <= 900 ? 2 : edgeLength <= 1500 ? 3 : 4;
+  const [two, three] = kit.hingeCounts;
+  const count = edgeLength <= two ? 2 : edgeLength <= three ? 3 : 4;
   if (type === 'concealed') return { count, size: CONCEALED_CUP_MM, screwsEach: 4, screwDiameter: 3.5, screwLength, opensTo: 110 };
-  const size = edgeLength <= 600 ? 50 : 75;
-  return { count, size, screwsEach: size >= 65 ? 6 : 4, screwDiameter: 3.5, screwLength, opensTo: 180 };
+  const size = kit.buttSizes[edgeLength <= kit.buttUpTo ? 0 : 1];
+  return { count, size, screwsEach: size >= kit.sixScrewsFrom ? 6 : 4, screwDiameter: 3.5, screwLength, opensTo: 180 };
 }
 
 function hingeDefaults(meet, part, to) {
   const edge = defaultEdge(part, to, meet);
   const edgeLength = extents(part)[hingeAxisOf(meet, edge)];
-  return { hingeType: 'butt', edge, open: 0, stops: true, ...hingeTypeDefaults('butt', edgeLength, Math.min(thickness(part), thickness(to))) };
+  return { hingeType: 'butt', edge, open: 0, stops: true, ...hingeTypeDefaults('butt', edgeLength, part, to) };
 }
 
+const every = (length, spacing) => Math.max(2, Math.ceil(exactMm(length / spacing)));
+
 const DEFAULTS = {
-  screws: ({ long, through, into }) => ({
-    count: Math.max(2, Math.ceil(long / 150)),
-    diameter: through <= 12 ? 3.5 : through >= 30 ? 5 : 4,
-    length: standard(SCREW_LENGTHS, through + Math.min(into, Math.max(15, 1.5 * through)), through + into),
-    glued: false,
-  }),
-  nails: ({ long, through, into }) => {
-    const length = standard(NAIL_LENGTHS, 2.5 * through, through + into);
-    return { count: Math.max(2, Math.ceil(long / 100)), diameter: length <= 25 ? 1.2 : length <= 50 ? 2 : 2.8, length, glued: false };
+  screws: ({ long, through, into }, part, to) => {
+    const kit = kitOf(part, to);
+    const length = standard(kit.screwLengths, through + Math.min(into, Math.max(kit.screwBite, 1.5 * through)), through + into);
+    return { count: every(long, kit.screwEvery), diameter: kit.screwGauge(through, length), length, glued: false };
+  },
+  nails: ({ long, through, into }, part, to) => {
+    const kit = kitOf(part, to);
+    const length = standard(kit.nailLengths, 2.5 * through, through + into);
+    return { count: every(long, kit.nailEvery), diameter: kit.nailDiameter(length), length, glued: false };
   },
   glue: () => ({}),
   bracket: ({ long, through }, part, to) => {
-    const leg = largestUpTo(BRACKET_LEGS, 40);
+    const kit = kitOf(part, to);
+    const leg = kit.bracketLeg;
     const corner = insideCorner(to, part);
     const depth = corner ? Math.min(...bracketHolds(corner, part, to).map((hold) => hold.depth)) : through;
     return {
-      count: Math.max(2, Math.ceil(long / 400)),
+      count: every(long, kit.bracketEvery),
       leg,
-      width: leg >= 60 ? 20 : 16,
+      width: kit.bracketWidth(leg),
       screwsEach: 4,
       screwDiameter: 3.5,
-      screwLength: fixingScrew(SCREW_LENGTHS, depth),
+      screwLength: fixingScrew(kit, kit.screwLengths, depth),
       glued: false,
     };
   },
   hinge: hingeDefaults,
-  dado: (meet, part, to) => ({ depth: Math.max(1, Math.round(woodDepth(to, part) / 3)), glued: true }),
+  dado: (meet, part, to) => {
+    const { dadoStep } = kitOf(part, to);
+    return { depth: Math.max(dadoStep, roundTo(woodDepth(to, part) / 3, dadoStep)), glued: true };
+  },
   tenon: (meet, part, to) => {
+    const kit = kitOf(part, to);
     const { width, thickness: across } = tenonRoom(part, meet);
     const sizes = {
-      thickness: Math.min(Math.max(6, Math.round(across / 3)), Math.floor(across * 5) / 10),
-      width: roundMm(width >= 60 ? width - 20 : width / 2),
+      thickness: Math.min(Math.max(kit.tenonLeast, roundTo(across / 3, kit.tenonStep)), floorTo(across / 2, kit.tenonHalfStep)),
+      width: roundTo(width >= kit.tenonShoulderFrom ? width - kit.tenonShoulders : width / 2, kit.tenonWidthStep),
     };
     const depth = tenonDepth(part, to, sizes);
-    return { length: Math.min(depth, Math.max(5, Math.floor((2 * depth) / 3 / 5) * 5)), ...sizes, through: false, glued: true };
+    const step = kit.tenonLengthStep;
+    return { length: Math.min(depth, Math.max(step, floorTo((2 * depth) / 3, step))), ...sizes, through: false, glued: true };
   },
   dowels: ({ long }, part, to) => {
-    const thinner = Math.min(thickness(part), thickness(to));
-    const diameter = thinner < 15 ? 6 : thinner <= 25 ? 8 : 10;
-    const count = Math.max(2, Math.floor(long / 50));
-    const length = Math.min({ 6: 30, 8: 40, 10: 50 }[diameter], largestUpTo(DOWEL_LENGTHS, holeRoom(part, to, { count, diameter })));
+    const kit = kitOf(part, to);
+    const [diameter, longest] = kit.dowel(Math.min(thickness(part), thickness(to)));
+    const count = Math.max(2, Math.floor(exactMm(long / kit.dowelEvery)));
+    const length = Math.min(longest, largestUpTo(kit.dowelLengths, holeRoom(part, to, { count, diameter })));
     return { count, diameter, length, glued: true };
   },
   mendingPlate: (meet, part, to, wanted) => {
+    const kit = kitOf(part, to);
     const face = faceOf({ kind: 'mendingPlate', face: wanted?.face }, part, to, meet);
     const room = plateRoom('mendingPlate', part, to, meet, face);
-    const plate = stockPlate(room);
-    return { count: room.line > 300 ? 2 : 1, ...(plate && { length: plate[0], width: plate[1] }), ...plateScrews(part, to, face), face, glued: false };
+    const plate = stockPlate(room, kit.plates.mendingPlate);
+    return { count: room.line > kit.twoPlatesOver ? 2 : 1, ...(plate && { length: plate[0], width: plate[1] }), ...plateScrews(part, to, face), face, glued: false };
   },
   cornerPlate: (meet, part, to, wanted) => {
     const face = faceOf({ kind: 'cornerPlate', face: wanted?.face }, part, to, meet);
-    const plate = stockPlate(plateRoom('cornerPlate', part, to, meet, face));
+    const plate = stockPlate(plateRoom('cornerPlate', part, to, meet, face), kitOf(part, to).plates.cornerPlate);
     return { ...(plate && { leg: plate[0], width: plate[1] }), ...plateScrews(part, to, face), face, glued: false };
   },
   pocketScrews: (meet, part, to, wanted) => {
+    const kit = kitOf(part, to);
     const line = span(meet.region[thirdAxis(meet.axis, thicknessAxis(part))]);
     const face = faceOf({ kind: 'pocketScrews', face: wanted?.face }, part, to, meet);
-    return { count: 2 + Math.floor(Math.max(0, line - 150) / 150), diameter: 4, length: pocketLength(part), ...(face && { face }), glued: false };
+    const extra = Math.floor(exactMm(Math.max(0, line - kit.pocketEvery) / kit.pocketEvery));
+    return { count: 2 + extra, diameter: 4, length: pocketLength(part, kit), ...(face && { face }), glued: false };
   },
 };
 
-const DOWEL_LENGTHS = [20, 25, 30, 35, 40, 50, 60];
 
 const longAndShort = (region) => Object.keys(region).sort((a, b) => region[b][1] - region[b][0] - (region[a][1] - region[a][0]));
 
@@ -932,7 +1026,7 @@ export function suggestedSizes(project, joint) {
     return { ...DEFAULTS[joint.kind](meet, part, to, joint), ...kept };
   }
   const edge = hingeEdges(project, joint).includes(joint.edge) ? joint.edge : defaultEdge(part, to, meet);
-  const sizes = hingeTypeDefaults(joint.hingeType, extents(part)[hingeAxisOf(meet, edge)], Math.min(thickness(part), thickness(to)));
+  const sizes = hingeTypeDefaults(joint.hingeType, extents(part)[hingeAxisOf(meet, edge)], part, to);
   return { ...sizes, open: Math.min(joint.open, sizes.opensTo) };
 }
 

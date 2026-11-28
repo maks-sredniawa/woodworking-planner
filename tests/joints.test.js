@@ -30,6 +30,7 @@ import {
   updateJoint,
   worldBounds,
 } from '../docs/app/src/joints.js';
+import { setUnits } from '../docs/app/src/format.js';
 
 const side = (fields = {}) =>
   makePart({ name: 'Side', length: 1000, width: 244, thickness: 18, pose: legacyPose('yzx'), ...fields });
@@ -503,4 +504,58 @@ test('four turns about the same axis bring an assembly, or a lone piece, back ex
       );
     }
   }
+});
+
+const INCH = 25.4;
+const inches = (fields) => Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, typeof value === 'number' ? Math.round(value * INCH * 1e5) / 1e5 : value]));
+const inchSide = (fields = {}) => makePart({ name: 'Side', pose: legacyPose('yzx'), ...inches({ length: 30, width: 9.25, thickness: 0.75, ...fields }) });
+const inchShelf = (fields = {}) => makePart({ name: 'Shelf', pose: legacyPose('xzy'), ...inches({ length: 20, width: 9.25, thickness: 0.75, x: 0.75, y: 10, ...fields }) });
+const joinedInches = (kind, fields = {}) => {
+  const left = inchSide(fields.side);
+  const board = inchShelf(fields.shelf);
+  return joinParts(project([left, board]), kind, board.id, left.id);
+};
+const sizesOf = (joint, fields) => fields.map((field) => joint[field]);
+
+test('screws, brackets and pocket screws on two 3/4 in boards are suggested in inch sizes', () => {
+  assert.deepEqual(sizesOf(joinedInches('screws').joint, ['count', 'diameter', 'length']), [2, 4, 50.8]);
+  assert.deepEqual(sizesOf(joinedInches('bracket').joint, ['count', 'leg', 'width', 'screwDiameter', 'screwLength']), [2, 38.1, 15.875, 3.5, 15.875]);
+  assert.deepEqual(sizesOf(joinedInches('pocketScrews').joint, ['count', 'diameter', 'length']), [2, 4, 31.75]);
+});
+
+test('screws through an inch piece 1 1/4 in or thicker, or longer than 3 in, are #10', () => {
+  const thick = joinedInches('screws', { side: { thickness: 1.5 }, shelf: { x: 1.5, thickness: 1.5 } }).joint;
+  assert.deepEqual(sizesOf(thick, ['diameter', 'length']), [5, 101.6]);
+  const long = joinedInches('screws', { side: { thickness: 39 / 32 }, shelf: { x: 39 / 32, thickness: 39 / 32 } }).joint;
+  assert.deepEqual(sizesOf(long, ['diameter', 'length']), [5, 88.9]);
+  const thin = joinedInches('screws', { side: { thickness: 0.5 }, shelf: { x: 0.5, thickness: 0.5 } }).joint;
+  assert.deepEqual(sizesOf(thin, ['diameter', 'length']), [3.5, 31.75]);
+});
+
+test('nails through a 1/4 in back into a 3/4 in edge are one per 4 in, 5/8 long, with that nail’s diameter', () => {
+  const back = makePart({ name: 'Back', pose: legacyPose('yxz'), species: 'birchPlywood', ...inches({ length: 39.75, width: 32, thickness: 0.25 }) });
+  const left = makePart({ name: 'Side', pose: legacyPose('yzx'), ...inches({ length: 39.75, width: 9.25, thickness: 0.75, z: 0.25 }) });
+  const { joint } = joinParts(project([back, left]), 'nails', back.id, left.id);
+  assert.deepEqual(sizesOf(joint, ['count', 'diameter', 'length']), [10, 1.2, 15.875]);
+});
+
+test('a butt hinge on a 30 in door is 3 in with six #6 × 5/8 screws, two of them', () => {
+  const frame = inchSide();
+  const leaf = makePart({ name: 'Door', pose: legacyPose('yxz'), ...inches({ length: 30, width: 15, thickness: 0.75, z: 9.25 }) });
+  const { joint } = joinParts(project([frame, leaf]), 'hinge', leaf.id, frame.id);
+  assert.deepEqual(sizesOf(joint, ['hingeType', 'count', 'size', 'screwsEach', 'screwDiameter', 'screwLength']), ['butt', 2, 76.2, 6, 3.5, 15.875]);
+  const short = makePart({ name: 'Door', pose: legacyPose('yxz'), ...inches({ length: 20, width: 15, thickness: 0.75, z: 9.25 }) });
+  const other = inchSide();
+  assert.deepEqual(sizesOf(joinParts(project([other, short]), 'hinge', short.id, other.id).joint, ['size', 'screwsEach']), [50.8, 4]);
+});
+
+test('an inch-sized joint is sized the same whatever unit is showing, and follows the thinner piece', () => {
+  setUnits('in16');
+  try {
+    assert.deepEqual(sizesOf(joinedInches('screws').joint, ['count', 'diameter', 'length']), [2, 4, 50.8]);
+  } finally {
+    setUnits('mm');
+  }
+  const mixed = joinedInches('screws', { side: { thickness: 18 / INCH }, shelf: { x: 18 / INCH } }).joint;
+  assert.deepEqual(sizesOf(mixed, ['diameter', 'length']), [4, 45], 'an 18 mm piece joined to a 3/4 in one takes the millimetre set');
 });
