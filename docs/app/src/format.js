@@ -1,9 +1,9 @@
 const INCH = 25.4;
 
 export const UNITS = {
-  mm: { id: 'mm', label: 'mm', name: 'mm', fine: 0.1, snap: 10, nudge: 10, fineNudge: 1, floor: 100, block: 10, gap: 50 },
-  in16: { id: 'in16', label: 'in · 1/16', name: 'in', fine: INCH / 16, snap: INCH / 2, nudge: INCH / 2, fineNudge: INCH / 16, floor: 6 * INCH, block: 8, gap: 2 * INCH, den: 16 },
-  in32: { id: 'in32', label: 'in · 1/32', name: 'in', fine: INCH / 32, snap: INCH / 2, nudge: INCH / 2, fineNudge: INCH / 32, floor: 6 * INCH, block: 8, gap: 2 * INCH, den: 32 },
+  mm: { id: 'mm', label: 'mm', name: 'mm', fine: 0.1, snap: 10, nudge: 10, fineNudge: 1, outline: 100, floor: 100, block: 10, gap: 50 },
+  in16: { id: 'in16', label: 'in · 1/16', name: 'in', fine: INCH / 16, snap: INCH / 2, nudge: INCH / 2, fineNudge: INCH / 16, outline: 6 * INCH, floor: 6 * INCH, block: 8, gap: 2 * INCH, den: 16 },
+  in32: { id: 'in32', label: 'in · 1/32', name: 'in', fine: INCH / 32, snap: INCH / 2, nudge: INCH / 2, fineNudge: INCH / 32, outline: 6 * INCH, floor: 6 * INCH, block: 8, gap: 2 * INCH, den: 32 },
 };
 
 const EXACT_MM = { ...UNITS.mm, exact: true };
@@ -30,9 +30,9 @@ export function inExactMm(work) {
 
 export const exactMm = (value) => Math.round(value * 1e5) / 1e5 + 0;
 
-const SIZE_REACH_MM = 1e-4;
-const wholeOf = (value, step) => Math.abs(value / step - Math.round(value / step)) * step < SIZE_REACH_MM;
-export const inchSize = (mm) => wholeOf(mm, INCH / 32) && !wholeOf(mm, 1);
+const wholeOf = (value, step, reach) => Math.abs(value / step - Math.round(value / step)) * step < reach;
+export const inchSize = (mm) => wholeOf(mm, INCH / 32, 1e-4) && !wholeOf(mm, 1, 1e-4);
+export const inchGridValue = (mm) => (wholeOf(mm, INCH / 32, 1e-5) ? exactMm(Math.round(mm / (INCH / 32)) * (INCH / 32)) : null);
 
 const roundAway = (value) => Math.sign(value) * Math.floor(Math.abs(value) + 0.5 + 1e-9);
 const tenths = (value) => roundAway(exactMm(value * 10)) / 10 + 0;

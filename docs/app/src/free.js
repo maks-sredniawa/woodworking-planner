@@ -1,4 +1,4 @@
-import { exactMm } from './format.js';
+import { exactMm, inchGridValue } from './format.js';
 
 export const MIN_POINTS = 3;
 export const MAX_POINTS = 64;
@@ -8,7 +8,8 @@ const STEP_RAD = (4 * Math.PI) / 180;
 const CHECK_SEGMENTS = 8;
 
 const round = (value) => Math.round(value * 10) / 10;
-const keptBy = (points) => (points.some((each) => each.bend) ? round : exactMm);
+const tenthsUnlessInches = (value) => inchGridValue(value) ?? round(value);
+const keptBy = (points) => (points.some((each) => each.bend) ? tenthsUnlessInches : exactMm);
 const next = (points, i) => points[(i + 1) % points.length];
 
 export function point(x, y, bend = 0) {

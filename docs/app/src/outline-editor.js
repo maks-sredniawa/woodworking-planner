@@ -15,21 +15,16 @@ import {
   removePoint,
   setBend,
 } from './free.js';
-import { dims, fieldText, floorLen, floorToGrid, inInches, isRounded, len, lengthField, lenUnit, parseLength, unitName } from './format.js';
-import { roundMm } from './model.js';
+import { dims, exactMm, fieldText, floorLen, floorToGrid, inInches, len, lengthField, lenUnit, parseLength, unitName, units } from './format.js';
 
-const SNAP_MM = 10;
-const NUDGE_MM = 10;
-const FINE_NUDGE_MM = 1;
 const MERGE_MS = 1200;
 const MARGIN = 0.25;
-const MAJOR_MM = 100;
-const MINOR_MM = 10;
 const MINOR_MIN_PX = 8;
 const STRAIGHT_CATCH_PX = 6;
 const EDGE_HIT_PX = 10;
 const LABEL_PX = 15;
 const hitRadius = (pointerType) => (pointerType === 'mouse' ? 10 : 22);
+const onStep = (value, step) => exactMm(Math.round(exactMm(value / step)) * step);
 const PICK_FIRST = 'Pick a point first.';
 const HISTORY = {
   undo: { hint: 'Undo (Ctrl+Z)', empty: 'Nothing to undo.' },
@@ -53,6 +48,7 @@ export function createOutlineEditor({ maxSize, announce, offWithReason, snap, on
     ['add', 'remove', 'straighten', 'draw', 'undo', 'redo', 'snap', 'cancel', 'done', 'discard-yes', 'keep'].map((name) => [name, $(`outline-${name}`)]),
   );
   let state = null;
+  let unit = units();
   let view = { width: 0, height: 0, scale: 1, ox: 0, oy: 0 };
   let drag = null;
   let shownProblem = '';
@@ -80,8 +76,9 @@ export function createOutlineEditor({ maxSize, announce, offWithReason, snap, on
 
   function open({ name, color, dark, points, returnFocus }) {
     state = { color, dark, original: points, points, picked: null, undo: [], redo: [], last: null, drawing: false, stroke: null, returnFocus };
+    unit = units();
     $('outline-title').textContent = `Outline of ${name || 'Unnamed'}`;
-    $('outline-snap').title = `Points land on a ${isRounded(SNAP_MM) ? 'roughly ' : ''}${lenUnit(SNAP_MM)} grid while dragging (hold Alt for the opposite)`;
+    $('outline-snap').title = `Points land on a ${lenUnit(unit.snap)} grid while dragging (hold Alt for the opposite)`;
     showDiscard(false);
     list.replaceChildren();
     announce(note, '');
@@ -101,6 +98,8 @@ export function createOutlineEditor({ maxSize, announce, offWithReason, snap, on
     if (dialog.open) dialog.close();
     returnFocus?.()?.focus();
   }
+
+  const landed = (points, i) => movePoint(points, i, onStep(points[i].x, unit.fine), onStep(points[i].y, unit.fine));
 
   const changed = () => JSON.stringify(state.points) !== JSON.stringify(state.original);
 
@@ -146,19 +145,19 @@ export function createOutlineEditor({ maxSize, announce, offWithReason, snap, on
   const fixed = (value) => value.toFixed(1);
   const pathOf = (corners, closed = true) => `M${corners.map((corner) => toPx(corner).map(fixed).join(' ')).join('L')}${closed ? 'Z' : ''}`;
 
-  function gridPath(stepMm, skipEvery) {
+  function gridPath(stepMm, skipEvery = 0) {
     const left = Math.ceil(-view.ox / view.scale / stepMm);
     const right = Math.floor((view.width - view.ox) / view.scale / stepMm);
     const bottom = Math.ceil((view.oy - view.height) / view.scale / stepMm);
     const top = Math.floor(view.oy / view.scale / stepMm);
     const lines = [];
     for (let k = left; k <= right; k++) {
-      if (skipEvery && (k * stepMm) % skipEvery === 0) continue;
+      if (skipEvery && k % skipEvery === 0) continue;
       const x = fixed(view.ox + k * stepMm * view.scale);
       lines.push(`M${x} 0V${fixed(view.height)}`);
     }
     for (let k = bottom; k <= top; k++) {
-      if (skipEvery && (k * stepMm) % skipEvery === 0) continue;
+      if (skipEvery && k % skipEvery === 0) continue;
       const y = fixed(view.oy - k * stepMm * view.scale);
       lines.push(`M0 ${y}H${fixed(view.width)}`);
     }
@@ -176,8 +175,8 @@ export function createOutlineEditor({ maxSize, announce, offWithReason, snap, on
     const { points, picked } = state;
     const problem = outlineProblem(points, maxSize);
     const nodes = [];
-    if (MINOR_MM * view.scale >= MINOR_MIN_PX) nodes.push(element('path', { class: 'grid-minor', d: gridPath(MINOR_MM, MAJOR_MM) }));
-    nodes.push(element('path', { class: 'grid-major', d: gridPath(MAJOR_MM) }));
+    if (unit.snap * view.scale >= MINOR_MIN_PX) nodes.push(element('path', { class: 'grid-minor', d: gridPath(unit.snap, Math.round(unit.outline / unit.snap)) }));
+    nodes.push(element('path', { class: 'grid-major', d: gridPath(unit.outline) }));
     const size = box(points);
     const [left, top] = toPx([size.minX, size.maxY]);
     const [right, bottom] = toPx([size.maxX, size.minY]);
@@ -327,7 +326,7 @@ export function createOutlineEditor({ maxSize, announce, offWithReason, snap, on
 
   buttons.add.addEventListener('click', () => {
     if (refused(buttons.add)) return;
-    change(addPoint(state.points, state.picked));
+    change(landed(addPoint(state.points, state.picked), state.picked + 1));
     pick(state.picked + 1);
   });
   buttons.remove.addEventListener('click', removePicked);
@@ -395,7 +394,7 @@ export function createOutlineEditor({ maxSize, announce, offWithReason, snap, on
       event.preventDefault();
       if (picked === null) return tell(note, PICK_FIRST);
       const [dx, dy] = ARROWS[event.key];
-      const amount = event.shiftKey ? FINE_NUDGE_MM : NUDGE_MM;
+      const amount = event.shiftKey ? unit.fineNudge : unit.nudge;
       const point = points[picked];
       change(movePoint(points, picked, point.x + dx * amount, point.y + dy * amount), `nudge:${picked}`);
       tell(note, describe(picked), true);
@@ -507,12 +506,12 @@ export function createOutlineEditor({ maxSize, announce, offWithReason, snap, on
     }
     if (drag.kind === 'point') {
       const snapping = snap.get() !== event.altKey;
-      const at = snapping ? [Math.round(x / SNAP_MM) * SNAP_MM, Math.round(y / SNAP_MM) * SNAP_MM] : [roundMm(x), roundMm(y)];
+      const at = [x, y].map((value) => onStep(value, snapping ? unit.snap : unit.fine));
       state.points = movePoint(drag.base, drag.index, ...at);
       if (drag.pointerType !== 'mouse') showChip();
     } else {
       const bend = bendToward(drag.base, drag.index, [x, y]);
-      state.points = setBend(drag.base, drag.index, Math.abs(bend) * view.scale < STRAIGHT_CATCH_PX ? 0 : roundMm(bend));
+      state.points = setBend(drag.base, drag.index, Math.abs(bend) * view.scale < STRAIGHT_CATCH_PX ? 0 : onStep(bend, unit.fine));
     }
     draw();
     renderTable(null);
@@ -527,7 +526,8 @@ export function createOutlineEditor({ maxSize, announce, offWithReason, snap, on
     if (ended.kind === 'stroke') {
       const stroke = state.stroke;
       state.stroke = null;
-      const points = stroke && fromStroke(stroke);
+      const drawn = stroke && fromStroke(stroke);
+      const points = drawn && drawn.reduce((kept, _, i) => landed(kept, i), drawn);
       if (!points) {
         render({ refit: false });
         tell(note, 'That was too small to be an outline. Draw a bigger one.');
@@ -562,7 +562,7 @@ export function createOutlineEditor({ maxSize, announce, offWithReason, snap, on
     });
     if (!best) return;
     state.picked = best.index + 1;
-    change(insertPoint(state.points, best.index, toMm(event)));
+    change(landed(insertPoint(state.points, best.index, toMm(event)), best.index + 1));
   });
 
   new ResizeObserver(() => {

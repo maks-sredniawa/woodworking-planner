@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cutList, duplicatePart, legacyPose, makePart, makeShape, movePart, newPartBeside, overlaps, snapPosition, updatePart } from '../docs/app/src/model.js';
 import { changeJoint, cutAllowances, hardwareList, joinParts, jointProblem, rotateAssembly, touchingParts, updateJoint } from '../docs/app/src/joints.js';
-import { parseGauge, setUnits } from '../docs/app/src/format.js';
+import { exactMm, parseGauge, setUnits } from '../docs/app/src/format.js';
 import { parseProject, serialize } from '../docs/app/src/project.js';
 import { cuttingFromFile } from '../docs/app/src/cutplan.js';
 import { movePoint, rebase, scale, setBend } from '../docs/app/src/free.js';
@@ -71,6 +71,13 @@ test('outline points keep inch values exactly', () => {
   assert.equal(setBend(points, 0, 12.7)[0].bend, 12.7);
   assert.deepEqual(rebase(points.map((each) => ({ ...each, x: each.x + 19.05 })))[1], { x: 400, y: 0, bend: 0 });
   assert.equal(scale(points, 1.524, 1)[1].x, 609.6);
+});
+
+test('a bent outline in inch sizes keeps them when it is rebased; a 0.1 mm one rounds as before', () => {
+  const inches = [{ x: 25.4, y: 12.7, bend: 0 }, { x: 431.8, y: 12.7, bend: 1.5875 }, { x: 431.8, y: 317.5, bend: 0.79375 }, { x: 25.4, y: 317.5, bend: 0 }];
+  assert.deepEqual(rebase(inches), inches.map((each) => ({ x: exactMm(each.x - 25.4), y: exactMm(each.y - 12.7), bend: each.bend })));
+  const tenths = [{ x: 0.04, y: 0, bend: 0 }, { x: 300.06, y: 0, bend: 30.04 }, { x: 300, y: 200.11, bend: 0 }, { x: 0, y: 200, bend: 0 }];
+  assert.deepEqual(rebase(tenths), [{ x: 0, y: 0, bend: 0 }, { x: 300.1, y: 0, bend: 30 }, { x: 300, y: 200.1, bend: 0 }, { x: 0, y: 200, bend: 0 }]);
 });
 
 test('a project with inch sizes saves at version 8 and loads back identical', () => {

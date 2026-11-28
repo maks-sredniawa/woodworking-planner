@@ -2893,7 +2893,7 @@ try:
         shown.click('[data-add-shape=free]')
         expect(shown.locator('#outline-dialog')).to_be_visible()
         expect(shown.locator('.points-head')).to_contain_text('From left (in)')
-        expect(shown.locator('#outline-snap')).to_have_attribute('title', 'Points land on a roughly 3/8 in grid while dragging (hold Alt for the opposite)')
+        expect(shown.locator('#outline-snap')).to_have_attribute('title', 'Points land on a 1/2 in grid while dragging (hold Alt for the opposite)')
         point = lambda n, axis: shown.get_by_label(f'Point {n}, {axis}, in inches', exact=True)
         expect(point(2, 'from left')).to_have_value('16')
         point(2, 'from left').fill('16 1/2')
@@ -2994,6 +2994,76 @@ try:
         fresh.reload()
         expect(fresh.locator('#overall')).to_have_text(INCH_OVERALL)
         fresh.close()
+
+        ON_GRID = '(step) => woodworkingPlanner.project.parts.at(-1).points.flatMap((p) => [p.x, p.y]).filter((v) => Math.abs(v / step - Math.round(v / step)) > 1e-6)'
+        stepped = browser.new_page(viewport={'width': 1280, 'height': 900})
+        stepped.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+        stepped.on('pageerror', lambda e: errors.append(str(e)))
+        stepped.goto(URL)
+        stepped.get_by_role('combobox', name='Units', exact=True).select_option('in16')
+        stepped.click('[data-add-shape=free]')
+        expect(stepped.locator('#outline-snap')).to_have_attribute('title', 'Points land on a 1/2 in grid while dragging (hold Alt for the opposite)')
+        point = lambda n, axis: stepped.get_by_label(f'Point {n}, {axis}, in inches', exact=True)
+        expect(point(1, 'from left')).to_have_value('0')
+        expect(point(2, 'from left')).to_have_value('16')
+        grid = stepped.evaluate('''(() => {
+            const xs = (cls) => [...document.querySelector(`#outline-svg .${cls}`).getAttribute("d").matchAll(/M([\\d.-]+) 0V/g)].map((m) => +m[1]);
+            const [a, b] = [...document.querySelectorAll("#outline-svg circle.pt")].map((c) => +c.getAttribute("cx"));
+            return { major: xs("grid-major"), minor: xs("grid-minor"), scale: (b - a) / 406.4 };
+        })()''')
+        major = grid['major']
+        assert len(major) >= 2 and grid['minor'], grid
+        assert all(abs((b - a) / grid['scale'] - 152.4) < 0.5 for a, b in zip(major, major[1:])), f'heavy grid lines are not 6 in apart: {grid}'
+        assert not any(abs(m - n) < 0.2 for m in major for n in grid['minor']), 'a fine grid line is drawn on top of a heavy one'
+        assert abs((grid['minor'][1] - grid['minor'][0]) / grid['scale'] - 12.7) < 0.3, f'fine grid lines are not 1/2 in apart: {grid}'
+        stepped.focus('#outline-svg')
+        stepped.keyboard.press('PageDown')
+        stepped.keyboard.press('ArrowRight')
+        expect(point(1, 'from left')).to_have_value('1/2')
+        stepped.keyboard.press('Shift+ArrowUp')
+        expect(point(1, 'from bottom')).to_have_value('1/16')
+        circles = lambda: stepped.evaluate('[...document.querySelectorAll("#outline-svg circle.pt")].map((c) => [+c.getAttribute("cx"), +c.getAttribute("cy")])')
+        box = stepped.locator('#outline-svg').bounding_box()
+        def drag(index, dx, dy, alt=False):
+            x, y = circles()[index]
+            stepped.mouse.move(box['x'] + x, box['y'] + y)
+            stepped.mouse.down()
+            if alt:
+                stepped.keyboard.down('Alt')
+            stepped.mouse.move(box['x'] + x + dx, box['y'] + y + dy, steps=5)
+            stepped.mouse.up()
+            if alt:
+                stepped.keyboard.up('Alt')
+        drag(2, 23.3, -17.9)
+        for axis in ('from left', 'from bottom'):
+            assert re.fullmatch(r'\d+( 1/2)?|1/2', point(3, axis).input_value()), f'a snapped drag left point 3 {axis} at {point(3, axis).input_value()}'
+        drag(3, 17.3, 11.1, alt=True)
+        count = stepped.locator('#outline-points li').count()
+        (x1, y1), (x2, y2) = circles()[0], circles()[1]
+        stepped.mouse.dblclick(box['x'] + x1 + (x2 - x1) * 0.3 + 1.7, box['y'] + y1 + (y2 - y1) * 0.3)
+        expect(stepped.locator('#outline-points li')).to_have_count(count + 1)
+        point(1, 'bend').fill('1/16')
+        stepped.click('#outline-done')
+        expect(stepped.locator('#outline-dialog')).to_be_hidden()
+        assert stepped.evaluate('woodworkingPlanner.project.parts.at(-1).points[0].bend') == 1.5875, 'a 1/16 in bend did not keep its value through Done'
+        assert stepped.evaluate(ON_GRID, 25.4 / 16) == [], 'a point of the outline is off the 1/16 in grid'
+        stepped.click('#edit-outline')
+        expect(point(1, 'bend')).to_have_value('1/16')
+        stepped.click('#outline-cancel')
+        stepped.close()
+
+        fine = browser.new_page(viewport={'width': 1280, 'height': 900})
+        fine.on('pageerror', lambda e: errors.append(str(e)))
+        fine.goto(URL)
+        fine.get_by_role('combobox', name='Units', exact=True).select_option('in32')
+        fine.click('[data-add-shape=free]')
+        fine.focus('#outline-svg')
+        fine.keyboard.press('PageDown')
+        fine.keyboard.press('Shift+ArrowRight')
+        fine.click('#outline-done')
+        expect(fine.locator('#outline-dialog')).to_be_hidden()
+        assert fine.evaluate('woodworkingPlanner.project.parts.at(-1).points[0].x') == 0.79375, 'Shift+arrow in 1/32 in did not move 1/32 in'
+        fine.close()
 
         for width in (1280, 360):
             for scheme in ('light', 'dark'):
