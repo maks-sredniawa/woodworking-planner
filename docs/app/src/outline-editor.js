@@ -78,8 +78,8 @@ export function createOutlineEditor({ maxSize, announce, offWithReason, snap, on
     return `The outline can be at most ${floorLen(maxSize)} across.`;
   }
 
-  function open({ name, color, points, returnFocus }) {
-    state = { color, original: points, points, picked: null, undo: [], redo: [], last: null, drawing: false, stroke: null, returnFocus };
+  function open({ name, color, dark, points, returnFocus }) {
+    state = { color, dark, original: points, points, picked: null, undo: [], redo: [], last: null, drawing: false, stroke: null, returnFocus };
     $('outline-title').textContent = `Outline of ${name || 'Unnamed'}`;
     $('outline-snap').title = `Points land on a ${isRounded(SNAP_MM) ? 'roughly ' : ''}${lenUnit(SNAP_MM)} grid while dragging (hold Alt for the opposite)`;
     showDiscard(false);
@@ -184,7 +184,7 @@ export function createOutlineEditor({ maxSize, announce, offWithReason, snap, on
     nodes.push(element('rect', { class: 'blank', x: fixed(left), y: fixed(top), width: fixed(right - left), height: fixed(bottom - top) }));
     const labelY = top - 8 >= 12 ? top - 8 : top + 14;
     nodes.push(element('text', { class: 'blank-label', x: fixed(left), y: fixed(labelY) }, `Blank ${dims([size.maxX - size.minX, size.maxY - size.minY])}`));
-    nodes.push(element('path', { class: problem ? 'shape bad' : 'shape', d: pathOf(polygon(points)), fill: state.color }));
+    nodes.push(element('path', { class: ['shape', state.dark && 'dark-wood', problem && 'bad'].filter(Boolean).join(' '), d: pathOf(polygon(points)), fill: state.color }));
     const badEdges = problem?.kind === 'crossing' ? problem.edges : problem?.kind === 'together' ? problem.points : [];
     for (const i of badEdges) nodes.push(element('path', { class: 'edge-bad', d: pathOf(edgePath(points, i), false) }));
     if (state.stroke) nodes.push(element('path', { class: 'stroke', d: pathOf(state.stroke, false) }));
