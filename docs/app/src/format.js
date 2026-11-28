@@ -30,6 +30,10 @@ export function inExactMm(work) {
 
 export const exactMm = (value) => Math.round(value * 1e5) / 1e5 + 0;
 
+const SIZE_REACH_MM = 1e-4;
+const wholeOf = (value, step) => Math.abs(value / step - Math.round(value / step)) * step < SIZE_REACH_MM;
+export const inchSize = (mm) => wholeOf(mm, INCH / 32) && !wholeOf(mm, 1);
+
 const roundAway = (value) => Math.sign(value) * Math.floor(Math.abs(value) + 0.5 + 1e-9);
 const tenths = (value) => roundAway(exactMm(value * 10)) / 10 + 0;
 const sixteenths = (value, den) => roundAway(exactMm((value / INCH) * den));

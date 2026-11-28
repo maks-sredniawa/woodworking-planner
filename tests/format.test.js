@@ -11,6 +11,7 @@ import {
   gaugeError,
   gaugeText,
   inExactMm,
+  inchSize,
   isRounded,
   len,
   lenUnit,
@@ -330,6 +331,13 @@ test('inExactMm prints every kept decimal in millimetres with no ≈ and puts th
   assert.equal(nailSize(2.25, 50.8), '2.3 × 50.8');
   setUnits('in16');
   assert.equal(nailSize(2.3, 50.8), '2.3 mm × 2');
+});
+
+test('a size is an inch size when it is a whole number of 1/32 in and not a whole number of millimetres', () => {
+  for (const mm of [19.05, 12.7, 6.35, 25.4, 38.1, 18.25625, 19.0500001]) assert.equal(inchSize(mm), true, `${mm} is an inch size`);
+  for (const mm of [18, 12, 12.5, 6, 25, 19, 127, 0, 19.06, 18.2]) assert.equal(inchSize(mm), false, `${mm} is not an inch size`);
+  setUnits('in16');
+  assert.equal(inchSize(18), false, 'the unit showing does not change it');
 });
 
 test('volume, face and weight read in timber units in inches', () => {
