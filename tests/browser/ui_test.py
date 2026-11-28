@@ -2011,6 +2011,20 @@ try:
         pine.locator('.own input').nth(0).fill('3000')
         expect(pine.locator('.own input').nth(0)).to_be_focused()
         expect(pine.locator('.dim').first).to_contain_text('3000 × 244')
+        REOPENS = 'import("./src/project.js").then(({ parseProject }) => { parseProject(localStorage.getItem("woodworking-planner:project")); return true; })'
+        pine.locator('select').select_option('2400x94')
+        pine.locator('select').select_option('own')
+        pine.locator('.own input').nth(0).fill('2540')
+        expect(pine.locator('.own .field-error').nth(1)).to_have_text('Enter a width from 100 to 10000.')
+        expect(pine.locator('.own input').nth(1)).to_have_attribute('aria-invalid', 'true')
+        assert planner.evaluate('woodworkingPlanner.project.cutting.stock["pine:18"]') == [{'length': 2400, 'width': 94, 'own': True}]
+        assert planner.evaluate(REOPENS), 'an own size with a preset width under 100 mm was saved and no longer opens'
+        pine.locator('.own input').nth(1).focus()
+        expect(pine.locator('.own input').nth(0)).to_have_value('2540')
+        pine.locator('.own input').nth(1).fill('150')
+        expect(pine.locator('.own .field-error')).to_have_text(['', ''])
+        assert planner.evaluate('woodworkingPlanner.project.cutting.stock["pine:18"]') == [{'length': 2540, 'width': 150, 'own': True}]
+        assert planner.evaluate(REOPENS)
         pine.locator('select').select_option('2400x144')
         expect(pine.locator('.own')).to_be_hidden()
         expect(pine.locator('p.warn')).to_have_count(6)

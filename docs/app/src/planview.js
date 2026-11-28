@@ -84,12 +84,14 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
 
   const readLength = (input) => parseLength(input.value, { typing: !('final' in input.dataset) });
 
+  const rangeError = (limits, word) => `Enter a ${word} from ${ceilLen(limits.min)} to ${floorLen(limits.max)}.`;
+
   function readWithin(input, limits, word) {
     const read = readLength(input);
     if (read.incomplete) return null;
     const value = read.empty ? NaN : read.mm;
     if (read.error || !(value >= limits.min && value <= limits.max)) {
-      showError(input, read.error ?? `Enter a ${word} from ${ceilLen(limits.min)} to ${floorLen(limits.max)}.`);
+      showError(input, read.error ?? rangeError(limits, word));
       return null;
     }
     showError(input, null);
@@ -114,6 +116,14 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
 
   const listOf = (key) => cachedGroup(key)?.stocks.map(({ length, width, own }) => ({ length, width, own }));
 
+  function pairedValue(input, saved) {
+    const typed = input.value !== fieldText(saved) && input.getAttribute('aria-invalid') !== 'true';
+    if (typed) return readWithin(input, STOCK_LIMITS, input.dataset.side);
+    if (saved >= STOCK_LIMITS.min && saved <= STOCK_LIMITS.max) return saved;
+    showError(input, rangeError(STOCK_LIMITS, input.dataset.side));
+    return null;
+  }
+
   function ownField(key, row, side, label) {
     const wrap = element('div', 'field');
     const input = lengthField(element('input', 'num'));
@@ -130,7 +140,11 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
       const value = readWithin(input, STOCK_LIMITS, side);
       const list = listOf(key);
       if (value === null || !list?.[row]) return;
-      const next = { ...list[row], [side]: value, own: true };
+      const pair = input.closest('.own').querySelector(`input:not([data-side="${side}"])`);
+      const paired = pairedValue(pair, list[row][pair.dataset.side]);
+      if (paired === null) return;
+      const sides = { [side]: value, [pair.dataset.side]: paired };
+      const next = { length: sides.length, width: sides.width, own: true };
       if (list.some((other, i) => i !== row && sameSize(other, next))) {
         showError(input, DUPLICATE_SIZE);
         return;
@@ -483,7 +497,8 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
     const cutting = cuttingOf(getProject());
     if (input === nodes.kerf || input === nodes.trim) input.value = fieldText(cutting[input === nodes.kerf ? 'kerf' : 'trim']);
     const stock = input.dataset.group && cachedGroup(input.dataset.group)?.stocks[Number(input.dataset.row)];
-    if (stock) input.value = fieldText(stock[input.dataset.side]);
+    const pairInvalid = input.closest('.own')?.querySelector('[aria-invalid=true]');
+    if (stock && !pairInvalid) input.value = fieldText(stock[input.dataset.side]);
   });
 
   let lastWidth = 0;
