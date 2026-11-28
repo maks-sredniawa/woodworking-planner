@@ -8,6 +8,7 @@ import {
   exactMm,
   fieldText,
   floorLen,
+  gaugeError,
   gaugeText,
   inExactMm,
   isRounded,
@@ -276,6 +277,11 @@ test('a gauge field shows the gauge and takes a gauge or a marked length', () =>
   assert.deepEqual(parseGauge(''), { empty: true });
   const refused = { error: 'Enter a gauge #3, #4, #6, #8, #9, #10, #12 or #14, or a diameter such as 4mm.' };
   for (const text of ['#7', '15', 'abc', '#', '5/32']) assert.deepEqual(parseGauge(text), refused, text);
+});
+
+test('a gauge refusal names the diameter cap when there is one', () => {
+  assert.equal(gaugeError(20), 'Enter a gauge #3, #4, #6, #8, #9, #10, #12 or #14, or a diameter above 0, up to 20 mm.');
+  assert.equal(gaugeError(), 'Enter a gauge #3, #4, #6, #8, #9, #10, #12 or #14, or a diameter such as 4mm.');
 });
 
 test('a gauge field waits while a gauge or a diameter is half typed', () => {
