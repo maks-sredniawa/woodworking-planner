@@ -73,10 +73,10 @@ test('outline points keep inch values exactly', () => {
   assert.equal(scale(points, 1.524, 1)[1].x, 609.6);
 });
 
-test('a project with inch sizes saves at version 7 and loads back identical', () => {
+test('a project with inch sizes saves at version 8 and loads back identical', () => {
   const project = { ...typedStack(), cutting: { kerf: INCH / 8, trim: INCH / 16, stock: {} } };
   const text = serialize(project);
-  assert.match(text, /"version": 7/);
+  assert.match(text, /"version": 8/);
   const loaded = parseProject(text);
   const sizes = (state) => state.parts.map(({ id, ...rest }) => rest);
   assert.deepEqual(sizes(loaded), sizes(project));
@@ -108,7 +108,7 @@ test('a file saved on the 0.1 mm grid loads every value as it did and saves back
 test('a cutting plan read from a file keeps a 1/8 in kerf and inch stock sizes', () => {
   const cutting = cuttingFromFile({ kerf: 3.175, trim: 0, stock: { 'pine:19.05': { length: 2438.4, width: 1219.2, own: true } } });
   assert.equal(cutting.kerf, 3.175);
-  assert.deepEqual(cutting.stock['pine:19.05'], { length: 2438.4, width: 1219.2, own: true });
+  assert.deepEqual(cutting.stock['pine:19.05'], [{ length: 2438.4, width: 1219.2, own: true }]);
 });
 
 test('cut-list rows group on millimetres, so the row count never depends on the unit', () => {

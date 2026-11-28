@@ -1,6 +1,6 @@
 import { SPECIES, cutList, darkWood } from './model.js';
 import { ceilLen, dims, fieldText, floorLen, isRounded, len, lengthField, parseLength, unitName } from './format.js';
-import { KERF_LIMITS, STOCK_LIMITS, STOCK_PRESETS, TRIM_LIMITS, cuttingOf, cuttingPlan, projectPieces } from './cutplan.js';
+import { KERF_LIMITS, MAX_STOCK_SIZES, STOCK_LIMITS, STOCK_PRESETS, TRIM_LIMITS, cuttingOf, cuttingPlan, projectPieces, sameSize } from './cutplan.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const OWN = 'own';
@@ -27,7 +27,10 @@ function svgNode(tag, attributes = {}, className) {
   return node;
 }
 
-export function createPlanView({ root, element, visible, getProject, onPick, onChange }) {
+const ADD_LIMIT = `A wood can have ${MAX_STOCK_SIZES} stock sizes at most. Remove one first.`;
+const DUPLICATE_SIZE = 'That size is already in the list.';
+
+export function createPlanView({ root, element, visible, getProject, onPick, onChange, announce, offWithReason }) {
   const $ = (id) => root.querySelector(`#${id}`);
   const nodes = {
     empty: $('plan-empty'),
@@ -43,7 +46,10 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
   let selected = null;
   let roundedSizes = false;
   const size = (length, width) => dims([length, width]);
-  const stockSizes = (group) => [group.stock.length, group.stock.width];
+  const stockSizes = (group) => group.stocks.flatMap((stock) => [stock.length, stock.width]);
+  const sizeOf = (stock) => size(stock.length, stock.width);
+  const usedStocks = (group) => group.stocks.filter((stock) => group.sheets.some((sheet) => sheet.stock === stock));
+  const sizeCount = (count) => counted(count, 'stock size', 'stock sizes');
 
   const measure = (() => {
     const context = document.createElement('canvas').getContext('2d');
@@ -101,27 +107,37 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
   sawField(nodes.kerf, 'kerf', KERF_LIMITS, 'kerf');
   sawField(nodes.trim, 'trim', TRIM_LIMITS, 'trim');
 
-  function setStock(key, stock, mergeKey = null) {
+  function setStock(key, list, mergeKey = null) {
     const cutting = cuttingOf(getProject());
-    onChange({ ...cutting, stock: { ...cutting.stock, [key]: stock } }, mergeKey);
+    onChange({ ...cutting, stock: { ...cutting.stock, [key]: list } }, mergeKey);
   }
 
-  function ownField(key, side, label) {
+  const listOf = (key) => cachedGroup(key)?.stocks.map(({ length, width, own }) => ({ length, width, own }));
+  const presetsOf = (kind) => STOCK_PRESETS[kind].flatMap((preset) => preset.sizes);
+
+  function ownField(key, row, side, label) {
     const wrap = element('div', 'field');
     const input = lengthField(element('input', 'num'));
-    input.id = `own-${side}-${key}`;
+    input.id = `own-${side}-${key}-${row}`;
     input.dataset.side = side;
     input.dataset.group = key;
+    input.dataset.row = String(row);
     const text = element('label', '', `${label} `);
     text.append(input);
-    const note = Object.assign(element('p', 'field-error'), { id: `own-${side}-${key}-error` });
+    const note = Object.assign(element('p', 'field-error'), { id: `${input.id}-error` });
     note.setAttribute('aria-live', 'polite');
     wrap.append(text, note);
     input.addEventListener('input', () => {
       const value = readWithin(input, STOCK_LIMITS, side);
-      if (value === null) return;
-      const current = cachedGroup(key)?.stock;
-      if (current) setStock(key, { length: current.length, width: current.width, [side]: value, own: true }, `own-${side}-${key}`);
+      const list = listOf(key);
+      if (value === null || !list?.[row]) return;
+      const next = { ...list[row], [side]: value, own: true };
+      if (list.some((other, i) => i !== row && sameSize(other, next))) {
+        showError(input, DUPLICATE_SIZE);
+        return;
+      }
+      list[row] = next;
+      setStock(key, list, `own-${side}-${key}-${row}`);
     });
     return wrap;
   }
@@ -136,21 +152,63 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
     });
   }
 
-  function stockSelect(group) {
+  function stockSelect(group, row) {
     const { key } = group;
     const select = document.createElement('select');
     select.append(...presetOptions(group), new Option('Own size…', OWN));
     select.addEventListener('change', () => {
-      const current = cachedGroup(key)?.stock;
-      if (!current) return;
+      const list = listOf(key);
+      if (!list?.[row]) return;
       if (select.value === OWN) {
-        setStock(key, { length: current.length, width: current.width, own: true });
-        return;
+        list[row] = { ...list[row], own: true };
+      } else {
+        const [length, width] = select.value.split('x').map(Number);
+        list[row] = { length, width, own: false };
       }
-      const [length, width] = select.value.split('x').map(Number);
-      setStock(key, { length, width, own: false });
+      setStock(key, list);
     });
     return select;
+  }
+
+  function addStock(controls, key) {
+    const group = cachedGroup(key);
+    if (!group) return;
+    if (group.stocks.length >= MAX_STOCK_SIZES) {
+      announce(controls.note, ADD_LIMIT);
+      return;
+    }
+    const list = listOf(key);
+    const added = presetsOf(group.kind).find((preset) => !list.some((stock) => sameSize(stock, preset)));
+    setStock(key, [...list, { length: added.length, width: added.width, own: false }]);
+    controls.rows.at(-1)?.select.focus();
+    announce(controls.note, `Added ${sizeOf(added)}. ${sizeCount(list.length + 1)}.`);
+  }
+
+  function removeStock(controls, key, row) {
+    const list = listOf(key);
+    if (!list?.[row] || list.length < 2) return;
+    const [removed] = list.splice(row, 1);
+    setStock(key, list);
+    controls.rows[Math.max(0, row - 1)]?.select.focus();
+    announce(controls.note, `Removed ${sizeOf(removed)}. ${sizeCount(list.length)} left.`);
+  }
+
+  function stockRow(controls, group, row, count) {
+    const node = element('div', 'stock-row');
+    const select = stockSelect(group, row);
+    node.append(select);
+    let remove = null;
+    if (count > 1) {
+      remove = element('button', '', 'Remove');
+      remove.type = 'button';
+      remove.addEventListener('click', () => removeStock(controls, group.key, row));
+      node.append(remove);
+    }
+    const own = element('div', 'duo own');
+    own.append(ownField(group.key, row, 'length', `Length (${unitName()})`), ownField(group.key, row, 'width', `Width (${unitName()})`));
+    const unused = element('p', 'help', 'Not needed for this plan.');
+    node.append(own, unused);
+    return { node, select, remove, own, unused };
   }
 
   function section(group) {
@@ -159,23 +217,31 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
     node.dataset.group = group.key;
     const heading = element('h3', 'stock-h');
     heading.append(element('span', 'jn'), ' ', element('span', 'dim'));
-    const select = stockSelect(group);
-    const pick = element('label', 'stock-pick', `Stock size (${unitName()}) `);
-    pick.append(select);
-    const own = element('div', 'duo own');
-    own.append(ownField(group.key, 'length', `Length (${unitName()})`), ownField(group.key, 'width', `Width (${unitName()})`));
+    const list = element('fieldset', 'stock-list');
+    const legend = element('legend');
+    const add = element('button', 'stock-add', 'Add a stock size');
+    add.type = 'button';
+    const note = element('p', 'help stock-note');
+    note.setAttribute('aria-live', 'polite');
     const warnings = Object.assign(element('div', 'stock-warnings'), { role: 'status' });
     const diagrams = element('div', 'stock-diagrams');
-    node.append(heading, pick, own, warnings, diagrams);
-    const controls = { node, heading, select, own, warnings, warned: null, diagrams };
+    node.append(heading, list, warnings, diagrams);
+    const controls = { node, heading, list, legend, rows: [], add, note, warnings, warned: null, diagrams };
+    add.addEventListener('click', () => addStock(controls, group.key));
     sections.set(group.key, controls);
     return controls;
   }
 
   function misfitText(misfit, group) {
-    const word = stockWord(group.kind, 1);
-    const stock = size(group.stock.length, group.stock.width);
     const piece = `${misfit.name} (${size(misfit.length, misfit.width)})`;
+    if (group.stocks.length > 1) {
+      if (misfit.reason === 'grain') {
+        return `${piece} is too wide for every stock size listed with its grain along the length. Untick Keep the grain along the length for it, or add a bigger stock size.`;
+      }
+      return `${piece} is bigger than every stock size listed. Add a bigger stock size or make the piece smaller.`;
+    }
+    const word = stockWord(group.kind, 1);
+    const stock = sizeOf(group.stocks[0]);
     if (misfit.reason === 'grain') {
       return `${piece} is too wide for the ${stock} ${word} with its grain along the length. Untick Keep the grain along the length for it, or pick a bigger stock size.`;
     }
@@ -187,21 +253,47 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
   function buyLine(group) {
     const count = group.sheets.length;
     const waste = count ? ` · ${percent(group.waste)} waste` : '';
-    return `Buy ${count} ${stockWord(group.kind, count)} · ${size(group.stock.length, group.stock.width)}${waste}`;
+    const used = usedStocks(group);
+    const sizes = used.length > 1
+      ? used.map((stock) => `${group.sheets.filter((sheet) => sheet.stock === stock).length} of ${sizeOf(stock)}`).join(', ')
+      : sizeOf(used[0] ?? group.stocks[0]);
+    return `Buy ${count} ${stockWord(group.kind, count)} · ${sizes}${waste}`;
+  }
+
+  function fillStockList(controls, group) {
+    const count = group.stocks.length;
+    controls.legend.textContent = `${count > 1 ? 'Stock sizes' : 'Stock size'} (${unitName()})`;
+    if (controls.rows.length !== count) {
+      controls.rows = group.stocks.map((_, row) => stockRow(controls, group, row, count));
+      controls.list.replaceChildren(controls.legend, ...controls.rows.map((row) => row.node), controls.add, controls.note);
+    }
+    const used = usedStocks(group);
+    const presets = presetsOf(group.kind);
+    group.stocks.forEach((stock, row) => {
+      const each = controls.rows[row];
+      const preset = presets.some((one) => sameSize(one, stock));
+      each.select.value = stock.own || !preset ? OWN : presetValue(stock);
+      each.select.setAttribute('aria-label', count > 1 ? `Stock size ${row + 1} of ${count}` : 'Stock size');
+      for (const option of each.select.options) {
+        option.disabled = option.value !== OWN && group.stocks.some((other, i) => i !== row && presetValue(other) === option.value);
+      }
+      each.own.hidden = each.select.value !== OWN;
+      for (const input of each.own.querySelectorAll('input')) {
+        if (input === document.activeElement) continue;
+        input.value = fieldText(stock[input.dataset.side]);
+        showError(input, null);
+      }
+      each.remove?.setAttribute('aria-label', `Remove stock size ${sizeOf(stock)}`);
+      each.unused.hidden = count < 2 || used.includes(stock);
+    });
+    offWithReason(controls.add, count >= MAX_STOCK_SIZES ? ADD_LIMIT : null);
   }
 
   function fillSection(controls, group) {
     const [name, summary] = controls.heading.querySelectorAll('span');
     name.textContent = groupTitle(group);
     summary.textContent = buyLine(group);
-    const preset = STOCK_PRESETS[group.kind].some((each) => each.sizes.some((one) => presetValue(one) === presetValue(group.stock)));
-    controls.select.value = group.stock.own || !preset ? OWN : presetValue(group.stock);
-    controls.own.hidden = controls.select.value !== OWN;
-    for (const input of controls.own.querySelectorAll('input')) {
-      if (input === document.activeElement) continue;
-      input.value = fieldText(group.stock[input.dataset.side]);
-      showError(input, null);
-    }
+    fillStockList(controls, group);
     const warned = group.misfits.map((misfit) => misfitText(misfit, group));
     if (warned.join('\n') !== controls.warned) {
       controls.warned = warned.join('\n');
@@ -214,14 +306,15 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
 
   function caption(run, group) {
     const total = group.sheets.length;
-    const where = size(group.stock.length, group.stock.width);
+    const where = sizeOf(run.sheet.stock);
     const pieces = run.sheet.placements.length;
     const waste = `${percent(run.sheet.waste)} waste`;
     if (run.first === run.last) {
       return `${capital(stockWord(group.kind, 1))} ${run.first} of ${total} · ${where} · ${counted(pieces, 'piece', 'pieces')} · ${waste}`;
     }
     const copies = run.last - run.first + 1;
-    return `${capital(stockWord(group.kind, 2))} ${run.first}–${run.last} of ${total} · same layout, ${copies} × · ${counted(pieces, 'piece', 'pieces')} each · ${waste}`;
+    const sizes = usedStocks(group).length > 1 ? ` · ${where}` : '';
+    return `${capital(stockWord(group.kind, 2))} ${run.first}–${run.last} of ${total}${sizes} · same layout, ${copies} × · ${counted(pieces, 'piece', 'pieces')} each · ${waste}`;
   }
 
   function figure(run, group) {
@@ -314,16 +407,18 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
     const available = Math.floor(svg.parentElement.clientWidth);
     if (!available) return;
     const { kerf, trim } = cuttingOf(getProject());
-    const scale = (available - 2 * MARGIN_PX) / group.stock.length;
-    const height = group.stock.width * scale + 2 * MARGIN_PX;
+    const { stock } = sheet;
+    const longest = Math.max(...group.sheets.map((each) => each.stock.length));
+    const scale = (available - 2 * MARGIN_PX) / longest;
+    const height = stock.width * scale + 2 * MARGIN_PX;
     const at = (mmValue) => MARGIN_PX + mmValue * scale;
     Object.entries({ width: available, height: height.toFixed(1), viewBox: `0 0 ${available} ${height.toFixed(1)}` }).forEach(([name, value]) =>
       svg.setAttribute(name, value),
     );
-    const outline = { x: MARGIN_PX, y: MARGIN_PX, width: group.stock.length * scale, height: group.stock.width * scale };
+    const outline = { x: MARGIN_PX, y: MARGIN_PX, width: stock.length * scale, height: stock.width * scale };
     const layers = [svgNode('rect', outline, trim > 0 ? 'trim' : 'stock')];
     if (trim > 0) {
-      layers.push(svgNode('rect', { x: at(trim), y: at(trim), width: (group.stock.length - 2 * trim) * scale, height: (group.stock.width - 2 * trim) * scale }, 'usable'));
+      layers.push(svgNode('rect', { x: at(trim), y: at(trim), width: (stock.length - 2 * trim) * scale, height: (stock.width - 2 * trim) * scale }, 'usable'));
     }
     const inset = kerf > 0 ? Math.max(0, (2 - kerf * scale) / 2) : 0;
     const boxes = sheet.placements.map((placement) => ({
@@ -374,7 +469,7 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
     if (!('length' in input.dataset) || input.getAttribute('aria-invalid') === 'true') return;
     const cutting = cuttingOf(getProject());
     if (input === nodes.kerf || input === nodes.trim) input.value = fieldText(cutting[input === nodes.kerf ? 'kerf' : 'trim']);
-    const stock = input.dataset.group && cachedGroup(input.dataset.group)?.stock;
+    const stock = input.dataset.group && cachedGroup(input.dataset.group)?.stocks[Number(input.dataset.row)];
     if (stock) input.value = fieldText(stock[input.dataset.side]);
   });
 

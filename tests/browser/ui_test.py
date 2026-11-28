@@ -1329,7 +1329,7 @@ try:
             framed.click('#save-file')
         saved = HERE / 'framed.json'
         download.value.save_as(saved)
-        assert json.loads(saved.read_text())['version'] == 7
+        assert json.loads(saved.read_text())['version'] == 8
         framed.click('#new-project')
         framed.set_input_files('#file-input', str(saved))
         saved.unlink()
@@ -1985,6 +1985,10 @@ try:
 
         pine = groups.nth(1)
         expect(pine.locator('select')).to_have_value('2400x244')
+        expect(pine.locator('.stock-list legend')).to_have_text('Stock size (mm)')
+        expect(pine.locator('.stock-row button')).to_have_count(0)
+        expect(pine.get_by_role('combobox', name='Stock size', exact=True)).to_have_count(1)
+        expect(pine.locator('.stock-add')).to_have_text('Add a stock size')
         assert pine.locator('optgroup').evaluate_all('(groups) => groups.map((g) => g.label)') == ['Boards', 'Glued panels']
         assert groups.nth(0).locator('optgroup').evaluate_all('(groups) => groups.map((g) => g.label)') == ['Sheets']
         expect(pine.locator('.own')).to_be_hidden()
@@ -1992,7 +1996,7 @@ try:
         expect(pine.locator('.own')).to_be_visible()
         expect(pine.locator('.own input').nth(0)).to_have_value('2400')
         expect(pine.locator('.own input').nth(1)).to_have_value('244')
-        assert planner.evaluate('woodworkingPlanner.project.cutting.stock["pine:18"]') == {'length': 2400, 'width': 244, 'own': True}
+        assert planner.evaluate('woodworkingPlanner.project.cutting.stock["pine:18"]') == [{'length': 2400, 'width': 244, 'own': True}]
         pine.locator('.own input').nth(0).fill('50')
         expect(pine.locator('.own .field-error').nth(0)).to_have_text('Enter a length from 100 to 10,000.')
         pine.locator('.own input').nth(0).fill('3000')
@@ -2097,14 +2101,14 @@ try:
         planner.reload()
         expect(planner.locator('#view-plan')).to_have_attribute('aria-pressed', 'true')
         expect(planner.locator('#plan')).to_be_visible()
-        assert planner.evaluate('woodworkingPlanner.project.cutting') == {'kerf': 0, 'trim': 0, 'stock': {'pine:18': {'length': 2400, 'width': 244, 'own': False}}}
+        assert planner.evaluate('woodworkingPlanner.project.cutting') == {'kerf': 0, 'trim': 0, 'stock': {'pine:18': [{'length': 2400, 'width': 244, 'own': False}]}}
         with planner.expect_download() as download:
             planner.click('#save-file')
         planned = HERE / 'planned.json'
         download.value.save_as(planned)
         saved_plan = json.loads(planned.read_text())
         planned.unlink()
-        assert saved_plan['version'] == 7 and saved_plan['cutting']['kerf'] == 0, saved_plan.get('cutting')
+        assert saved_plan['version'] == 8 and saved_plan['cutting']['kerf'] == 0, saved_plan.get('cutting')
         assert all('grain' in part for part in saved_plan['parts'])
         planner.click('#view-list')
         expect(planner.locator('#plan')).to_be_hidden()
@@ -2125,6 +2129,143 @@ try:
         expect(planner.locator('#plan .empty')).to_have_text('No pieces yet. Add a piece and its cutting plan shows here.')
         expect(planner.locator('#plan-totals')).to_be_hidden()
         planner.close()
+
+        long_wide = json.dumps({'format': 'woodworking-planner', 'version': 8, 'name': 'Rails', 'parts': [
+            {'name': 'Long', 'length': 2600, 'width': 90, 'thickness': 18, 'species': 'pine'},
+            {'name': 'Wide', 'length': 500, 'width': 300, 'thickness': 18, 'species': 'pine', 'x': 3000}],
+            'joints': [], 'cutting': {'kerf': 3, 'trim': 0, 'stock': {'pine:18': [{'length': 3000, 'width': 194, 'own': False}]}}})
+
+        def stock_page(width, scheme='light', project=long_wide):
+            page = browser.new_page(viewport={'width': width, 'height': 900 if width > 720 else 800}, color_scheme=scheme)
+            page.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+            page.on('pageerror', lambda e: errors.append(str(e)))
+            page.goto(URL)
+            page.evaluate(f'localStorage.setItem("woodworking-planner:project", {json.dumps(project)}); localStorage.setItem("woodworking-planner:cut-view", "plan")')
+            page.reload()
+            if width <= 720:
+                page.click('.tabs [data-tab=cut]')
+            expect(page.locator('section.stock-group')).to_have_count(1)
+            return page
+
+        stocked = stock_page(1280)
+        group = stocked.locator('section.stock-group')
+        rows = group.locator('.stock-row')
+        note = group.locator('.stock-note')
+        stock_of = lambda: stocked.evaluate('woodworkingPlanner.project.cutting.stock["pine:18"].map((s) => [s.length, s.width, s.own])')
+        expect(group.locator('p.warn')).to_have_text('Wide (500 × 300) is bigger than the 3,000 × 194 board. Pick a bigger stock size or make the piece smaller.')
+        expect(stocked.locator('#parts li .warn', has_text='Doesn’t fit its stock')).to_have_count(1)
+        expect(stocked.locator('#rounded-note')).to_be_hidden()
+        group.locator('.stock-add').click()
+        expect(rows).to_have_count(2)
+        expect(rows.nth(1).locator('select')).to_be_focused()
+        expect(rows.nth(1).locator('select')).to_have_value('2400x94')
+        expect(note).to_have_text('Added 2,400 × 94. 2 stock sizes.')
+        expect(group.locator('.stock-list legend')).to_have_text('Stock sizes (mm)')
+        expect(group.get_by_role('button', name='Remove stock size 3,000 × 194', exact=True)).to_have_count(1)
+        expect(group.get_by_role('button', name='Remove stock size 2,400 × 94', exact=True)).to_have_count(1)
+        expect(group.get_by_role('combobox', name='Stock size 1 of 2', exact=True)).to_have_value('3000x194')
+        assert rows.nth(1).locator('option[value="3000x194"]').evaluate('(o) => o.disabled'), 'a size listed above is offered again'
+        assert rows.nth(0).locator('option[value="2400x94"]').evaluate('(o) => o.disabled'), 'a size listed below is offered again'
+        expect(group.locator('p.warn')).to_have_text('Wide (500 × 300) is bigger than every stock size listed. Add a bigger stock size or make the piece smaller.')
+        expect(rows.nth(1).locator('.help')).to_have_text('Not needed for this plan.')
+        expect(rows.nth(1).locator('.help')).to_be_visible()
+        stocked.keyboard.press('Control+z')
+        expect(rows).to_have_count(1)
+        assert stock_of() == [[3000, 194, False]]
+        group.locator('.stock-add').click()
+        rows.nth(1).locator('select').select_option('2000x400')
+        expect(group.locator('p.warn')).to_have_count(0)
+        expect(stocked.locator('#parts li .warn', has_text='Doesn’t fit its stock')).to_have_count(0)
+        expect(group.locator('.stock-h .dim')).to_have_text(re.compile(r'^Buy 2 boards · 1 of 3,000 × 194, 1 of 2,000 × 400 · \d+% waste$'))
+        expect(group.locator('figcaption')).to_have_text([re.compile(r'^Board 1 of 2 · 3,000 × 194 · 1 piece · \d+% waste$'), re.compile(r'^Board 2 of 2 · 2,000 × 400 · 1 piece · \d+% waste$')])
+        expect(rows.locator('.help:visible')).to_have_count(0)
+        drawn = group.locator('figure.stock-sheet svg rect.edge').evaluate_all('(edges) => edges.map((e) => [e.width.baseVal.value, e.height.baseVal.value])')
+        assert abs(drawn[1][0] / drawn[0][0] - 2000 / 3000) < 0.01 and abs(drawn[1][1] / drawn[0][0] - 400 / 3000) < 0.01, f'the two boards are not drawn to one scale: {drawn}'
+        group.locator('.stock-add').click()
+        expect(rows).to_have_count(3)
+        expect(rows.nth(2).locator('.help')).to_have_text('Not needed for this plan.')
+        expect(rows.nth(2).locator('.help')).to_be_visible()
+        rows.nth(2).get_by_role('button', name='Remove stock size 2,400 × 94').click()
+        expect(rows).to_have_count(2)
+        expect(rows.nth(1).locator('select')).to_be_focused()
+        expect(note).to_have_text('Removed 2,400 × 94. 2 stock sizes left.')
+        rows.nth(0).get_by_role('button').click()
+        expect(rows).to_have_count(1)
+        expect(rows.nth(0).locator('select')).to_be_focused()
+        expect(note).to_have_text('Removed 3,000 × 194. 1 stock size left.')
+        stocked.keyboard.press('Control+z')
+        expect(rows).to_have_count(2)
+        for _ in range(2):
+            group.locator('.stock-add').click()
+        expect(rows).to_have_count(4)
+        add = group.locator('.stock-add')
+        expect(add).to_have_attribute('aria-disabled', 'true')
+        expect(add).to_have_attribute('title', 'A wood can have 4 stock sizes at most. Remove one first.')
+        add.click(force=True)
+        expect(rows).to_have_count(4)
+        expect(note).to_have_text('A wood can have 4 stock sizes at most. Remove one first.')
+        assert stock_of() == [[3000, 194, False], [2000, 400, False], [2400, 94, False], [2400, 144, False]]
+        rows.nth(3).locator('select').select_option('own')
+        own_length, own_width = rows.nth(3).locator('.own input').nth(0), rows.nth(3).locator('.own input').nth(1)
+        expect(own_width).to_have_value('144')
+        own_length.fill('3000')
+        expect(own_length).to_be_focused()
+        assert stock_of()[3] == [3000, 144, True]
+        own_width.fill('194')
+        expect(rows.nth(3).locator('.own .field-error').nth(1)).to_have_text('That size is already in the list.')
+        expect(own_width).to_have_attribute('aria-invalid', 'true')
+        assert stock_of()[3] == [3000, 144, True]
+        own_length.fill('2500.0')
+        expect(own_length).to_be_focused()
+        expect(own_width).to_have_value('144')
+        assert stock_of()[3] == [2500, 144, True]
+        stocked.keyboard.press('Tab')
+        expect(own_length).to_have_value('2500')
+        expect(stocked.locator('#rounded-note')).to_be_hidden()
+        own_length.fill('96 1/32"')
+        expect(stocked.locator('#rounded-note')).to_be_visible()
+        own_length.fill('2500')
+        expect(stocked.locator('#rounded-note')).to_be_hidden()
+        with stocked.expect_download() as download:
+            stocked.click('#save-file')
+        listed_file = HERE / 'listed.json'
+        download.value.save_as(listed_file)
+        listed = json.loads(listed_file.read_text())
+        listed_file.unlink()
+        assert listed['version'] == 8 and listed['cutting']['stock']['pine:18'] == [
+            {'length': 3000, 'width': 194, 'own': False}, {'length': 2000, 'width': 400, 'own': False},
+            {'length': 2400, 'width': 94, 'own': False}, {'length': 2500, 'width': 144, 'own': True}], listed['cutting']
+        stocked.reload()
+        expect(rows).to_have_count(4)
+        assert stock_of()[3] == [2500, 144, True]
+        stocked.select_option('#units', 'in16')
+        expect(rows.nth(1).locator('select option:checked')).to_have_text('≈ 78 3/4 × 15 3/4')
+        rows.nth(2).locator('select').select_option('2400x244')
+        expect(rows.nth(2).locator('select option:checked')).to_have_text('≈ 94 1/2 × 9 5/8')
+        stocked.close()
+
+        three_rows = json.loads(long_wide)
+        three_rows['cutting']['stock']['pine:18'] = [{'length': 3000, 'width': 194, 'own': False}, {'length': 2000, 'width': 400, 'own': False}, {'length': 2500, 'width': 144, 'own': True}]
+        for width in (1280, 360, 320):
+            for scheme in ('light', 'dark'):
+                shown = stock_page(width, scheme, json.dumps(three_rows))
+                expect(shown.locator('.stock-row')).to_have_count(3)
+                expect(shown.locator('.stock-row .own:visible')).to_have_count(1)
+                assert shown.evaluate('document.documentElement.scrollWidth') <= width, f'at {width} px three stock sizes scroll sideways'
+                tall = shown.evaluate('[...document.querySelectorAll(".stock-row button, .stock-add")].map((b) => b.getBoundingClientRect().height)')
+                if width < 1280:
+                    assert min(tall) >= 36, f'at {width} px a stock button is under 36 px tall: {tall}'
+                inside = shown.evaluate('''(() => {
+                    const list = document.querySelector(".stock-list").getBoundingClientRect();
+                    return [...document.querySelectorAll(".stock-list select, .stock-list button, .stock-list input")].every((n) => {
+                        const r = n.getBoundingClientRect();
+                        return r.width === 0 || (r.left >= list.left - 0.5 && r.right <= list.right + 0.5);
+                    });
+                })()''')
+                assert inside, f'at {width} px a stock control runs out of its list'
+                shown.wait_for_timeout(300)
+                shown.locator('.cut').screenshot(path=str(HERE / f'plan-stock-{width}-{scheme}.png'))
+                shown.close()
 
         for scheme, wood in (('light', 'walnut'), ('dark', 'spruce')):
             themed = browser.new_page(viewport={'width': 1280, 'height': 900}, color_scheme=scheme)
@@ -2508,7 +2649,7 @@ try:
         shown.locator('.stock-group select').first.select_option('own')
         shown.locator('.stock-group .own input').first.fill('96')
         shown.locator('.stock-group .own input').nth(1).fill('48')
-        assert list(shown.evaluate('Object.values(woodworkingPlanner.project.cutting.stock)[0]').values())[:2] == [2438.4, 1219.2]
+        assert list(shown.evaluate('Object.values(woodworkingPlanner.project.cutting.stock)[0][0]').values())[:2] == [2438.4, 1219.2]
         expect(shown.locator('.stock-h').first).to_contain_text('96 × 48')
         shown.click('#view-list')
 

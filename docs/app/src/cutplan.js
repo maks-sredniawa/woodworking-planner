@@ -64,10 +64,19 @@ export function defaultStock(kind, pieces, trim = 0) {
   return best?.fitting ? best.stock : FALLBACK_STOCK[kind];
 }
 
-function stockFor(group, settings) {
+function stocksFor(group, settings) {
   const chosen = settings.stock?.[group.key];
-  if (chosen) return { length: chosen.length, width: chosen.width, own: Boolean(chosen.own), chosen: true };
-  return { ...defaultStock(group.kind, group.pieces, settings.trim, group.thickness), own: false, chosen: false };
+  if (chosen?.length) return chosen.map((each) => ({ length: each.length, width: each.width, own: Boolean(each.own), chosen: true }));
+  return [{ ...defaultStock(group.kind, group.pieces, settings.trim, group.thickness), own: false, chosen: false }];
+}
+
+export const MAX_STOCK_SIZES = 4;
+export const sameSize = (a, b) => a.length === b.length && a.width === b.width;
+
+function fitAny(piece, stocks, trim) {
+  const reasons = stocks.map((stock) => fit(piece, stock, trim));
+  if (reasons.includes(null)) return null;
+  return reasons.includes('grain') ? 'grain' : 'big';
 }
 
 export function stockGroups(pieces, settings = DEFAULT_CUTTING) {
@@ -79,7 +88,7 @@ export function stockGroups(pieces, settings = DEFAULT_CUTTING) {
   }
   const kindOrder = { sheet: 0, board: 1 };
   return [...byKey.values()]
-    .map((group) => ({ ...group, stock: stockFor(group, settings) }))
+    .map((group) => ({ ...group, stocks: stocksFor(group, settings) }))
     .sort(
       (a, b) =>
         kindOrder[a.kind] - kindOrder[b.kind] ||
@@ -90,7 +99,7 @@ export function stockGroups(pieces, settings = DEFAULT_CUTTING) {
 
 export function misfitIds(pieces, settings = DEFAULT_CUTTING) {
   return new Set(
-    stockGroups(pieces, settings).flatMap((group) => group.pieces.filter((piece) => fit(piece, group.stock, settings.trim)).map((piece) => piece.id)),
+    stockGroups(pieces, settings).flatMap((group) => group.pieces.filter((piece) => fitAny(piece, group.stocks, settings.trim)).map((piece) => piece.id)),
   );
 }
 
@@ -105,6 +114,8 @@ const SPLITS = [
   (rect, w, h) => rect.w - w >= rect.h - h,
   (rect, w, h) => (rect.w - w) * rect.h < rect.w * (rect.h - h),
 ];
+
+const NEAR_LEAST_AREA = 1.05;
 
 function splitRect(rect, w, h, kerf, alongLength) {
   const right = { x: exactMm(rect.x + w + kerf), y: rect.y, w: exactMm(rect.w - w - kerf), h: alongLength ? h : rect.h };
@@ -132,14 +143,25 @@ function bestSpot(sheets, piece) {
   return best;
 }
 
-function pack(pieces, stock, { kerf, trim }, order, split) {
-  const room = usable(stock, trim);
-  const fresh = () => ({ placements: [], free: [{ x: trim, y: trim, w: room.length, h: room.width }] });
+const areaOf = (stock) => stock.length * stock.width;
+const leastArea = (stocks, start = null) => stocks.reduce((best, each) => (!best || areaOf(each) < areaOf(best) ? each : best), start);
+
+function openingRules(stocks, trim) {
+  const smallest = (piece) => leastArea(stocks.filter((stock) => !fit(piece, stock, trim)));
+  if (stocks.length === 1) return [smallest];
+  return [smallest, ...stocks.map((stock) => (piece) => (fit(piece, stock, trim) ? smallest(piece) : stock))];
+}
+
+function pack(pieces, opening, { kerf, trim }, order, split) {
+  const fresh = (stock) => {
+    const room = usable(stock, trim);
+    return { stock, placements: [], free: [{ x: trim, y: trim, w: room.length, h: room.width }] };
+  };
   const sheets = [];
   for (const piece of [...pieces].sort((a, b) => order(a, b) || a.index - b.index)) {
     let spot = bestSpot(sheets, piece);
     if (!spot) {
-      sheets.push(fresh());
+      sheets.push(fresh(opening(piece)));
       spot = bestSpot(sheets.slice(-1), piece);
       spot.s = sheets.length - 1;
     }
@@ -151,24 +173,50 @@ function pack(pieces, stock, { kerf, trim }, order, split) {
   return sheets;
 }
 
-const spreadOut = (sheets) => sheets.reduce((sum, sheet) => sum + sheet.free.reduce((each, rect) => each + (rect.w * rect.h) ** 2, 0), 0);
+function shrunk(sheet, stocks, trim) {
+  const end = { length: Math.max(...sheet.placements.map((p) => p.x + p.length)), width: Math.max(...sheet.placements.map((p) => p.y + p.width)) };
+  const holds = (stock) =>
+    stock.length <= sheet.stock.length && stock.width <= sheet.stock.width && end.length <= stock.length - trim + EPSILON && end.width <= stock.width - trim + EPSILON;
+  const stock = leastArea(stocks.filter(holds), sheet.stock);
+  if (stock === sheet.stock) return sheet;
+  const free = sheet.free
+    .map((rect) => ({ ...rect, w: exactMm(Math.min(rect.x + rect.w, stock.length - trim) - rect.x), h: exactMm(Math.min(rect.y + rect.h, stock.width - trim) - rect.y) }))
+    .filter((rect) => rect.w > EPSILON && rect.h > EPSILON);
+  return { stock, placements: sheet.placements, free };
+}
 
-function bestPacking(pieces, stock, settings) {
-  let best = null;
-  for (const order of ORDERS) {
-    for (const split of SPLITS) {
-      const sheets = pack(pieces, stock, settings, order, split);
-      if (!best || sheets.length < best.length || (sheets.length === best.length && spreadOut(sheets) > spreadOut(best))) best = sheets;
+const spreadOut = (sheets) => sheets.reduce((sum, sheet) => sum + sheet.free.reduce((each, rect) => each + (rect.w * rect.h) ** 2, 0), 0);
+const bought = (sheets) => sheets.reduce((sum, sheet) => sum + areaOf(sheet.stock), 0);
+
+function better(sheets, best) {
+  if (sheets.length !== best.length) return sheets.length < best.length;
+  const [area, bestArea] = [bought(sheets), bought(best)];
+  if (Math.abs(area - bestArea) > EPSILON) return area < bestArea;
+  return spreadOut(sheets) > spreadOut(best);
+}
+
+function bestPacking(pieces, stocks, settings) {
+  const tries = [];
+  for (const opening of openingRules(stocks, settings.trim)) {
+    for (const order of ORDERS) {
+      for (const split of SPLITS) tries.push(pack(pieces, opening, settings, order, split).map((sheet) => shrunk(sheet, stocks, settings.trim)));
     }
+  }
+  const least = Math.min(...tries.map(bought));
+  let best = null;
+  for (const sheets of tries) {
+    if (bought(sheets) > least * NEAR_LEAST_AREA + EPSILON) continue;
+    if (!best || better(sheets, best)) best = sheets;
   }
   return best ?? [];
 }
 
 const area = (items) => items.reduce((sum, item) => sum + item.length * item.width, 0);
 const wasteOf = (stockArea, used) => (stockArea > 0 ? (stockArea - used) / stockArea : 0);
-const signature = (sheet) => sheet.placements.map((p) => [p.x, p.y, p.length, p.width, p.name].join(':')).join('|');
+const signature = (sheet) =>
+  [`${sheet.stock.length}x${sheet.stock.width}`, ...sheet.placements.map((p) => [p.x, p.y, p.length, p.width, p.name].join(':'))].join('|');
 
-function finish(sheet, stock) {
+function finish(sheet) {
   const placements = [...sheet.placements]
     .sort((a, b) => a.y - b.y || a.x - b.x)
     .map((placement, i) => ({ ...placement, number: i + 1 }));
@@ -176,7 +224,7 @@ function finish(sheet, stock) {
     .filter((rect) => rect.w >= KEEP_OFFCUT_MM && rect.h >= KEEP_OFFCUT_MM)
     .sort((a, b) => a.y - b.y || a.x - b.x)
     .map((rect) => ({ x: rect.x, y: rect.y, length: rect.w, width: rect.h }));
-  return { placements, offcuts, waste: wasteOf(stock.length * stock.width, area(placements)) };
+  return { stock: sheet.stock, placements, offcuts, waste: wasteOf(areaOf(sheet.stock), area(placements)) };
 }
 
 function runsOf(sheets) {
@@ -193,21 +241,22 @@ function planGroup(group, settings) {
   const misfits = [];
   const fitting = [];
   group.pieces.forEach((piece, index) => {
-    const reason = fit(piece, group.stock, settings.trim);
+    const reason = fitAny(piece, group.stocks, settings.trim);
     if (reason) misfits.push({ id: piece.id, name: piece.name, length: piece.length, width: piece.width, reason });
     else fitting.push({ ...piece, index });
   });
-  const sheets = bestPacking(fitting, group.stock, settings)
-    .map((sheet) => finish(sheet, group.stock))
-    .sort((a, b) => a.waste - b.waste || signature(a).localeCompare(signature(b)));
-  const stockArea = sheets.length * group.stock.length * group.stock.width;
+  const place = (sheet) => group.stocks.indexOf(sheet.stock);
+  const sheets = bestPacking(fitting, group.stocks, settings)
+    .map(finish)
+    .sort((a, b) => place(a) - place(b) || a.waste - b.waste || signature(a).localeCompare(signature(b)));
+  const stockArea = bought(sheets);
   const used = area(sheets.flatMap((sheet) => sheet.placements));
   return {
     key: group.key,
     species: group.species,
     kind: group.kind,
     thickness: group.thickness,
-    stock: group.stock,
+    stocks: group.stocks,
     sheets,
     runs: runsOf(sheets),
     misfits,
@@ -232,20 +281,28 @@ export function cuttingPlan(pieces, settings = DEFAULT_CUTTING) {
 }
 
 const within = (value, { min, max }) => typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-function stockFromFile(key, raw) {
+function sizeFromFile(key, raw) {
   const [species, thickness] = key.split(':');
   const sound =
     Object.hasOwn(SPECIES, species) &&
     Number(thickness) > 0 &&
-    within(raw?.length, STOCK_LIMITS) &&
-    within(raw?.width, STOCK_LIMITS) &&
+    ((within(raw?.length, STOCK_LIMITS) && within(raw?.width, STOCK_LIMITS)) || presetsOf(stockKind(species)).some((preset) => sameSize(preset, raw ?? {}))) &&
     (raw.own === undefined || typeof raw.own === 'boolean');
   if (!sound) throw new Error(`This project has an invalid stock size for ${key}.`);
   return { length: exactMm(raw.length), width: exactMm(raw.width), own: Boolean(raw.own) };
 }
 
-const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+function stockFromFile(key, raw) {
+  if (isRecord(raw)) return [sizeFromFile(key, raw)];
+  if (!Array.isArray(raw) || raw.length > MAX_STOCK_SIZES) throw new Error(`This project has an invalid stock size for ${key}.`);
+  const list = [];
+  for (const size of raw.map((each) => sizeFromFile(key, each))) {
+    if (!list.some((kept) => sameSize(kept, size))) list.push(size);
+  }
+  return list;
+}
 
 export function cuttingFromFile(raw) {
   if (raw === undefined) return { ...DEFAULT_CUTTING, stock: {} };
@@ -254,7 +311,11 @@ export function cuttingFromFile(raw) {
   const trim = raw.trim ?? DEFAULT_CUTTING.trim;
   if (!within(kerf, KERF_LIMITS)) throw new Error('This project has an invalid saw kerf.');
   if (!within(trim, TRIM_LIMITS)) throw new Error('This project has an invalid edge trim.');
-  const stock = Object.fromEntries(Object.entries(raw.stock ?? {}).map(([key, value]) => [key, stockFromFile(key, value)]));
+  const stock = Object.fromEntries(
+    Object.entries(raw.stock ?? {})
+      .map(([key, value]) => [key, stockFromFile(key, value)])
+      .filter(([, list]) => list.length),
+  );
   return { kerf: exactMm(kerf), trim: exactMm(trim), stock };
 }
 

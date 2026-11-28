@@ -201,7 +201,7 @@ test('a version 3 project with a flush inset door open 90° loads without being 
 test('a door with cutting settings in the project stops the same, is laid out flat at its own size, and keeps both on saving', () => {
   const wall = block('Wall', [-100, -18], [244, 700]);
   const { project, joint } = hungWith(wall);
-  const cutting = { kerf: 4, trim: 2, stock: { 'pine:18': { length: 3000, width: 500, own: true } } };
+  const cutting = { kerf: 4, trim: 2, stock: { 'pine:18': [{ length: 3000, width: 500, own: true }] } };
   const opened = changeJoint({ ...project, cutting }, joint.id, 'open', 150);
   assert.deepEqual(opened.stopped, { angle: 90, by: wall.id });
   const laid = projectPieces(opened.project).find((piece) => piece.name === 'Door');
