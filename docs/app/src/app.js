@@ -43,6 +43,7 @@ import {
   joineryXray,
   jointFace,
   jointFaces,
+  jointLimit,
   jointProblem,
   jointRemoval,
   moveAssembly,
@@ -1071,10 +1072,6 @@ function stopNote(joint) {
 const JOINT_ERRORS = {
   count: 'Enter a whole number, at least 1.',
   whole: 'Enter a whole number, 0 or more.',
-  get length() {
-    return `Enter a size above 0 ${unitName()}.`;
-  },
-  fixed: 'Enter a size above 0 mm.',
   gauge: GAUGE_ERROR,
   deg: 'Enter an angle from 1° to 270°.',
   open: 'Enter an angle from 0° up to how far it opens.',
@@ -1402,12 +1399,19 @@ function showJointError(control, message) {
   note.textContent = [...new Set(messages)].join(' ');
 }
 
+function jointSizeError(control) {
+  const most = jointLimit(jointById(project, control.dataset.joint)?.kind, control.dataset.jf);
+  if (most === undefined) return `Enter a size above 0 ${unitName()}.`;
+  if (control.dataset.check === 'fixed') return `Enter a size above 0, up to ${num(most)} mm.`;
+  return `Enter a size above 0, up to ${floorLen(most)} ${unitName()}.`;
+}
+
 function refusalMessage({ refused, piece, reason }, control) {
   if (refused === 'locked') return lockedMoveMessage(piece);
   if (refused === 'apart') return JOINT_ERRORS.apart;
   if (reason) return reason;
   if (control.dataset.jf === 'open') return JOINT_ERRORS.open;
-  return JOINT_ERRORS[control.dataset.check] ?? JOINT_ERRORS.length;
+  return JOINT_ERRORS[control.dataset.check] ?? jointSizeError(control);
 }
 
 $('joints').addEventListener('input', (event) => {

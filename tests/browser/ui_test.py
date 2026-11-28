@@ -2546,6 +2546,57 @@ try:
         assert pointed.evaluate('woodworkingPlanner.project.joints[0].diameter') == 4
         pointed.close()
 
+        capped_file = json.dumps({'format': 'woodworking-planner', 'version': 4, 'name': 'Capped', 'joints': [], 'parts': [
+            {'name': 'Leg', 'length': 700, 'width': 45, 'thickness': 45, 'pose': '+y+z+x'},
+            {'name': 'Rail', 'length': 600, 'width': 80, 'thickness': 24, 'pose': '+x+y+z', 'x': 45, 'y': 600, 'z': 10},
+            {'name': 'Far leg', 'length': 700, 'width': 45, 'thickness': 45, 'pose': '+y+z+x', 'x': 645},
+            {'name': 'Cap', 'length': 45, 'width': 45, 'thickness': 18, 'pose': '+z+x+y', 'x': 645, 'y': 700}]})
+        capped = browser.new_page(viewport={'width': 1280, 'height': 900})
+        capped.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+        capped.on('pageerror', lambda e: errors.append(str(e)))
+        capped.goto(URL)
+        capped.evaluate(f'localStorage.setItem("woodworking-planner:project", {json.dumps(capped_file)})')
+        capped.reload()
+        def pick(name):
+            row = capped.locator('#parts li').filter(has=capped.locator('.nm', has_text=re.compile(f'^{name}$')))
+            if 'sel' not in (row.get_attribute('class') or '').split():
+                row.locator('.row-main').click()
+            expect(row).to_have_class(re.compile(r'\bsel\b'))
+
+        card_of = lambda title: capped.locator('details.joint').filter(has=capped.locator('summary', has_text=title))
+
+        def refused(title, field, typed, message):
+            card = card_of(title)
+            if card.get_attribute('open') is None:
+                card.locator('summary').click()
+            control = card.locator(f'[data-jf={field}]')
+            control.fill(typed)
+            expect(card.locator('.joint-error')).to_have_text(message)
+            expect(control).to_have_attribute('aria-invalid', 'true')
+            expect(control).to_have_value(typed)
+
+        for piece, kind, other in [('Rail', 'tenon', 'Leg'), ('Rail', 'screws', 'Far leg'), ('Cap', 'nails', 'Far leg')]:
+            pick(piece)
+            capped.click('#joint-add-open')
+            capped.select_option('#joint-kind', kind)
+            capped.select_option('#joint-other', label=other)
+            capped.click('#joint-add-ok')
+        refused('Nails', 'diameter', '25', 'Enter a size above 0, up to 20 mm.')
+        pick('Rail')
+        refused('Mortise and tenon', 'length', '20000', 'Enter a length up to 45, the depth of Leg there, or tick Through tenon.')
+        refused('Mortise and tenon', 'length', '0', 'Enter a size above 0, up to 10000 mm.')
+        refused('Screws', 'length', '600', 'Enter a size above 0, up to 500 mm.')
+        capped.get_by_role('combobox', name='Units', exact=True).select_option('in16')
+        refused('Screws', 'length', '600mm', 'Enter a size above 0, up to 19 5/8 in.')
+        pick('Cap')
+        refused('Nails', 'diameter', '25', 'Enter a size above 0, up to 20 mm.')
+        capped.get_by_role('combobox', name='Units', exact=True).select_option('mm')
+        pick('Leg')
+        capped.fill('#editor [name=thickness]', '30')
+        assert capped.evaluate('woodworkingPlanner.project.parts[0].thickness') == 30
+        refused('Mortise and tenon', 'length', '20000', 'Enter a size above 0, up to 10000 mm.')
+        capped.close()
+
         inch = browser.new_page(viewport={'width': 1280, 'height': 900})
         inch.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         inch.on('pageerror', lambda e: errors.append(str(e)))
