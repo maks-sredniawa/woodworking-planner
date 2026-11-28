@@ -26,7 +26,7 @@ anything.
   Add, copy, delete and edit them.
 - **Millimetres or inches.** Pick the unit in the top bar. In inches every size is a fraction to the
   nearest 1/16 or 1/32 (`3 1/2`), and you can type `3 1/2`, `6' 3"`, `6'-3"` or `89mm` in any size
-  field.
+  field. Pieces sized in inches get inch stock, screws by gauge and nails by penny size.
 - **More than boards.** A part can be a board, a round disc, a dowel, a curved arc, a triangle or a
   free shape, and a board can have rounded or cut corners.
 - **Free shapes.** Draw an outline point by point or in one freehand stroke, bend any edge into a
@@ -55,14 +55,13 @@ anything.
   `.woodplan.json` file.
 - **Works on slow computers.** Potato mode draws with fewer details to keep the view smooth.
 
-It opens with an example bookshelf to look around in.
+It opens with an example bookshelf to look around in, in inch sizes when you pick inches.
 
 ## Known limitations
 
-- In inches, the stock sizes in the cutting plan, the saw kerf, the suggested screw, plate and dowel
-  sizes, the example bookshelf and the grid of the outline editor are still metric. They are shown
-  in inches, rounded: fields and gauges show the nearest step, and sizes in the lists and the
-  cutting plan carry `≈` in front. You can type your own stock size.
+- Inch stock sizes and inch hardware are chosen by a piece's thickness, not by the unit showing: a
+  3/4 in board gets them, an 18 mm board gets metric ones, shown in inches with `≈` in front.
+  Fields and gauges show the nearest step, and you can type your own stock size.
 - The unit is remembered by your browser, not saved in the project file.
 - Joints are offered only between faces that meet square on, so two parts meeting on a slope, or a
   disc set inside a ring, are not offered for a joint. Two parts take one joint.
