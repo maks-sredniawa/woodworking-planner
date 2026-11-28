@@ -3167,6 +3167,15 @@ try:
             expect(length).not_to_have_attribute('aria-invalid', 'true')
         length.press_sequentially('d')
         assert nailed.evaluate('woodworkingPlanner.project.joints[0].length') == 101.6
+        for typed in ['600mm', '19 11/16', '20']:
+            length.fill(typed)
+            nailed.keyboard.press('Tab')
+            expect(card.locator('.joint-error')).to_have_text('Enter a size above 0, up to 19 5/8 in.')
+            length.focus()
+        length.fill('19 5/8')
+        expect(length).not_to_have_attribute('aria-invalid', 'true')
+        length.fill('20d')
+        assert nailed.evaluate('woodworkingPlanner.project.joints[0].length') == 101.6
         nailed.get_by_role('combobox', name='Units', exact=True).select_option('mm')
         nailed.locator('details.joint').first.evaluate('(card) => { card.open = true; }')
         card = nailed.locator('details.joint[open]')
