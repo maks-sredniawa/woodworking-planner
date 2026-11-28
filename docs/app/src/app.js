@@ -136,6 +136,7 @@ setUnits(loadUnits());
 const saved = loadSaved();
 let project = saved.project ?? starterProject({ inches: inInches() });
 let untouchedExample = saved.project ? null : project;
+let unreadableStored = Boolean(saved.error);
 let selectedId = null;
 const undoStack = [];
 const redoStack = [];
@@ -272,6 +273,7 @@ function commit(next, editKey = null) {
 }
 
 function persist() {
+  unreadableStored = false;
   const saved = save(project);
   $('save-state').textContent = saved ? 'Saved in this browser' : 'Could not save in this browser';
   $('save-state').classList.toggle('failed', !saved);
@@ -1892,7 +1894,7 @@ function swapUntouchedExample() {
   project = starterProject({ inches: inInches() });
   untouchedExample = project;
   selectedId = null;
-  persist();
+  if (!unreadableStored) persist();
   return true;
 }
 

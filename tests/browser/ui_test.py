@@ -449,6 +449,12 @@ try:
         expect(page.locator('#file-error')).to_contain_text('A copy of it is kept in this browser')
         stored = page.evaluate('[localStorage.getItem("woodworking-planner:project"), localStorage.getItem("woodworking-planner:unreadable-project")]')
         assert stored == [unreadable, unreadable], f'the unreadable save was overwritten: {stored}'
+        page.get_by_role('combobox', name='Units', exact=True).select_option('in16')
+        expect(page.locator('#parts li')).to_have_count(7)
+        stored = page.evaluate('[localStorage.getItem("woodworking-planner:project"), localStorage.getItem("woodworking-planner:unreadable-project")]')
+        assert stored == [unreadable, unreadable], f'the unreadable save was overwritten by a Units switch: {stored}'
+        expect(page.locator('#save-state')).to_have_text('Saved project could not be opened')
+        page.get_by_role('combobox', name='Units', exact=True).select_option('mm')
         page.click('#add')
         assert page.evaluate('localStorage.getItem("woodworking-planner:unreadable-project")') == unreadable
         page.evaluate('localStorage.clear()')
@@ -466,6 +472,9 @@ try:
         expect(full.locator('#file-error')).to_contain_text('could not be opened')
         expect(full.locator('#file-error')).to_contain_text('A copy of it could not be kept in this browser')
         expect(full.locator('#file-error')).not_to_contain_text('A copy of it is kept')
+        full.get_by_role('combobox', name='Units', exact=True).select_option('in16')
+        full.get_by_role('combobox', name='Units', exact=True).select_option('mm')
+        assert full.evaluate('localStorage.getItem("woodworking-planner:project")') == unreadable, 'a Units switch replaced the only copy of the unreadable save'
         full.close()
 
         old = browser.new_page(viewport={'width': 1280, 'height': 900})
