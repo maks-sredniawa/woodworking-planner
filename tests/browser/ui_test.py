@@ -2597,6 +2597,35 @@ try:
         refused('Mortise and tenon', 'length', '20000', 'Enter a size above 0, up to 10000 mm.')
         capped.close()
 
+        drawn = browser.new_page(viewport={'width': 1280, 'height': 900})
+        drawn.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+        drawn.on('pageerror', lambda e: errors.append(str(e)))
+        drawn.goto(URL)
+        drawn.evaluate('localStorage.setItem("woodworking-planner:cut-view", "plan")')
+        drawn.reload()
+        sheet = drawn.locator('.stock-group').first.locator('figure.stock-sheet').first
+        drawing_texts = lambda: drawn.evaluate('[...document.querySelectorAll("figure.stock-sheet svg text")].map((t) => t.textContent)')
+        expect(sheet.locator('.piece-label text.mono')).to_have_count(1)
+        assert not any('≈' in text for text in drawing_texts()), f'a millimetre drawing shows ≈: {drawing_texts()}'
+        drawn.get_by_role('combobox', name='Units', exact=True).select_option('in16')
+        expect(sheet.locator('.piece-label text.mono')).to_have_text(re.compile(r'^≈ \d'))
+        offcut_texts = sheet.locator('text.note').all_text_contents()
+        assert offcut_texts and all(text.startswith('≈ ') for text in offcut_texts), f'an offcut label rounded to 1/16 in has no ≈: {offcut_texts}'
+        expect(drawn.locator('#rounded-note')).to_be_visible()
+
+        drawn.click('#new-project')
+        drawn.click('#add')
+        drawn.select_option('#field-species', 'birchPlywood')
+        drawn.fill('#editor [name=width]', '16')
+        drawn.fill('#kerf', '1/8')
+        drawn.locator('.stock-group select').first.select_option('own')
+        drawn.locator('.stock-group .own input').first.fill('96')
+        drawn.locator('.stock-group .own input').nth(1).fill('48')
+        expect(drawn.locator('.stock-h').first).to_contain_text('96 × 48')
+        expect(sheet.locator('text.note')).not_to_have_count(0)
+        assert not any('≈' in text for text in drawing_texts()), f'an inch project on an inch sheet shows ≈ in its drawing: {drawing_texts()}'
+        drawn.close()
+
         inch = browser.new_page(viewport={'width': 1280, 'height': 900})
         inch.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         inch.on('pageerror', lambda e: errors.append(str(e)))
@@ -2791,13 +2820,15 @@ try:
         expect(shown.locator('#editor [name=length]')).to_have_value('16 1/2')
         shown.close()
 
-        for width, scheme in [(360, 'light'), (320, 'dark')]:
+        for width, scheme in [(1280, 'light'), (360, 'light'), (320, 'dark')]:
             narrow = browser.new_page(viewport={'width': width, 'height': 800}, color_scheme=scheme)
             narrow.on('pageerror', lambda e: errors.append(str(e)))
             narrow.goto(URL)
-            narrow.click('#menu-toggle')
+            if width < 1000:
+                narrow.click('#menu-toggle')
             narrow.get_by_role('combobox', name='Units', exact=True).select_option('in16')
-            narrow.click('.tabs [data-tab=cut]')
+            if width < 1000:
+                narrow.click('.tabs [data-tab=cut]')
             expect(narrow.locator('#rounded-note')).to_be_visible()
             narrow.wait_for_timeout(300)
             if width == 320:
@@ -2809,6 +2840,18 @@ try:
                 return [...g.querySelectorAll('text')].some((t) => t.getBBox().width > chip.width + 0.5);
             }).length""")
             assert overflow == 0, f'at {width} px a drawing label overflows its chip in inches'
+            too_wide = narrow.evaluate("""[...document.querySelectorAll('figure.stock-sheet svg')].flatMap((svg) => {
+                const pieces = [...svg.querySelectorAll('rect.piece')].map((rect) => rect.getBBox());
+                const chips = [...svg.querySelectorAll('.piece-label')].filter((g) => {
+                    const chip = g.querySelector('rect.chip').getBBox();
+                    const [x, y] = [chip.x + chip.width / 2, chip.y + chip.height / 2];
+                    const piece = pieces.find((box) => x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height);
+                    return !piece || chip.width > piece.width + 0.5;
+                });
+                const offcuts = [...svg.querySelectorAll('text.note')].filter((text) => text.getBBox().width > text.previousElementSibling.getBBox().width + 0.5);
+                return [...chips, ...offcuts].map((node) => node.textContent);
+            })""")
+            assert too_wide == [], f'at {width} px a drawing label is wider than its piece or offcut in inches: {too_wide}'
             assert narrow.evaluate('document.documentElement.scrollWidth') <= width, f'at {width} px inches scroll sideways'
             narrow.close()
 
