@@ -1988,8 +1988,9 @@ try:
         expect(pine.locator('.stock-row button')).to_have_count(0)
         expect(pine.get_by_role('combobox', name='Stock size', exact=True)).to_have_count(1)
         expect(pine.locator('.stock-add')).to_have_text('Add a stock size')
-        assert pine.locator('optgroup').evaluate_all('(groups) => groups.map((g) => g.label)') == ['Boards', 'Glued panels']
-        assert groups.nth(0).locator('optgroup').evaluate_all('(groups) => groups.map((g) => g.label)') == ['Sheets']
+        assert pine.locator('optgroup').evaluate_all('(groups) => groups.map((g) => g.label)') == ['Boards', 'Glued panels', 'Boards (inches)', 'Glued panels (inches)']
+        assert groups.nth(0).locator('optgroup').evaluate_all('(groups) => groups.map((g) => g.label)') == ['Sheets', 'Sheets (inches)']
+        assert pine.locator('optgroup').nth(2).locator('option').nth(5).text_content() == '≈ 2438.4 × 235'
         expect(pine.locator('.own')).to_be_hidden()
         pine.locator('select').select_option('own')
         expect(pine.locator('.own')).to_be_visible()
@@ -2900,6 +2901,50 @@ try:
         assert shown.evaluate('woodworkingPlanner.project.parts.at(-1).points[1].x') == 419.1
         expect(shown.locator('#editor [name=length]')).to_have_value('16 1/2')
         shown.close()
+
+        stocked = browser.new_page(viewport={'width': 1280, 'height': 900})
+        stocked.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+        stocked.on('pageerror', lambda e: errors.append(str(e)))
+        stocked.goto(URL)
+        stocked.click('#view-plan')
+        metric_stock = stocked.evaluate('[...document.querySelectorAll(".stock-group select")].map((s) => s.value)')
+        metric_totals = stocked.locator('#plan-totals').text_content()
+        stocked.get_by_role('combobox', name='Units', exact=True).select_option('in16')
+        expect(stocked.locator('.stock-h .dim').first).to_contain_text('≈ ')
+        assert stocked.evaluate('[...document.querySelectorAll(".stock-group select")].map((s) => s.value)') == metric_stock
+        assert stocked.locator('#plan-totals').text_content() == metric_totals
+        assert stocked.locator('.stock-group').nth(1).locator('optgroup').first.get_attribute('label') == 'Boards'
+        stocked.click('#new-project')
+        expect(stocked.locator('#kerf')).to_have_value('1/8')
+        assert stocked.evaluate('woodworkingPlanner.project.cutting.kerf') == 3.175
+        stocked.click('#add')
+        inch_group = stocked.locator('.stock-group').first
+        assert inch_group.locator('optgroup').evaluate_all('(groups) => groups.map((g) => g.label)') == ['Boards (inches)', 'Glued panels (inches)', 'Boards', 'Glued panels']
+        expect(inch_group.locator('select')).to_have_value('2438.4x234.95')
+        expect(inch_group.locator('option:checked')).to_have_text('96 × 9 1/4 · 1×10')
+        inch_options = inch_group.locator('optgroup').first.locator('option').all_text_contents()
+        assert inch_options[0] == '96 × 1\xa01/2 · 1×2' and not any('≈' in text for text in inch_options), inch_options
+        expect(inch_group.locator('.stock-h .dim')).to_have_text(re.compile(r'^Buy 1 board · 96 × 9\s1/4 · '))
+        inch_group.locator('.stock-add').click()
+        expect(inch_group.get_by_role('combobox', name='Stock size 2 of 2', exact=True)).to_have_value('2438.4x38.1')
+        expect(inch_group.get_by_role('combobox', name='Stock size 2 of 2', exact=True)).to_be_focused()
+        expect(inch_group.locator('.stock-note')).to_have_text('Added 96 × 1\xa01/2. 2 stock sizes.')
+        assert stocked.evaluate('woodworkingPlanner.project.cutting.stock')['pine:19.05'] == [
+            {'length': 2438.4, 'width': 234.95, 'own': False},
+            {'length': 2438.4, 'width': 38.1, 'own': False},
+        ]
+        inch_group.locator('.stock-add').click()
+        expect(inch_group.get_by_role('combobox', name='Stock size 3 of 3', exact=True)).to_have_value('2438.4x63.5')
+        stocked.reload()
+        reopened = stocked.locator('.stock-group').first
+        stocked.click('#view-plan')
+        expect(reopened.locator('.stock-row select')).to_have_count(3)
+        assert reopened.locator('.stock-row select').evaluate_all('(all) => all.map((s) => s.value)') == ['2438.4x234.95', '2438.4x38.1', '2438.4x63.5']
+        stocked.get_by_role('combobox', name='Units', exact=True).select_option('mm')
+        stocked.click('#new-project')
+        expect(stocked.locator('#kerf')).to_have_value('3')
+        assert stocked.evaluate('woodworkingPlanner.project.cutting.kerf') == 3
+        stocked.close()
 
         for width, scheme in [(1280, 'light'), (360, 'light'), (320, 'dark')]:
             narrow = browser.new_page(viewport={'width': width, 'height': 800}, color_scheme=scheme)

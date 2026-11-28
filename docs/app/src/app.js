@@ -61,7 +61,7 @@ import {
   updateJoint,
 } from './joints.js';
 import { starterProject } from './project.js';
-import { cuttingOf, misfitIds, projectPieces } from './cutplan.js';
+import { cuttingOf, misfitIds, newCutting, projectPieces } from './cutplan.js';
 import { createPlanView } from './planview.js';
 import { createScene } from './scene.js';
 import {
@@ -1847,7 +1847,7 @@ $('file-input').addEventListener('change', async (event) => {
   }
 });
 $('new-project').addEventListener('click', () => {
-  commit({ name: 'Untitled project', parts: [], joints: [] });
+  commit({ name: 'Untitled project', parts: [], joints: [], cutting: newCutting(inInches()) });
   view.fit();
   $('file-error').hidden = true;
 });
