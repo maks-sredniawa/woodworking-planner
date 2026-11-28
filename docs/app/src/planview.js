@@ -1,6 +1,6 @@
 import { SPECIES, cutList, darkWood } from './model.js';
 import { ceilLen, dims, fieldText, floorLen, isRounded, len, lengthField, parseLength, unitName } from './format.js';
-import { KERF_LIMITS, MAX_STOCK_SIZES, STOCK_LIMITS, STOCK_PRESETS, TRIM_LIMITS, cuttingOf, cuttingPlan, projectPieces, sameSize } from './cutplan.js';
+import { KERF_LIMITS, MAX_STOCK_SIZES, STOCK_LIMITS, STOCK_PRESETS, TRIM_LIMITS, cuttingOf, cuttingPlan, presetsOf, projectPieces, sameSize } from './cutplan.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const OWN = 'own';
@@ -113,7 +113,6 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
   }
 
   const listOf = (key) => cachedGroup(key)?.stocks.map(({ length, width, own }) => ({ length, width, own }));
-  const presetsOf = (kind) => STOCK_PRESETS[kind].flatMap((preset) => preset.sizes);
 
   function ownField(key, row, side, label) {
     const wrap = element('div', 'field');
