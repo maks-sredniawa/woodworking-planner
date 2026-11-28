@@ -1,13 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   LIES,
   ORIENTATIONS,
   POSES,
   SHAPES,
+  SPECIES,
   blank,
   bounds,
   cutList,
+  darkWood,
   duplicatePart,
   describePose,
   extents,
@@ -611,4 +614,23 @@ test('the Lies list keeps its six choices and names every other pose after the n
   const others = POSES.filter((pose) => !LIES[pose]).map(describePose);
   assert.equal(others.length, 18);
   assert.equal(new Set(others).size, 18, 'every pose has its own name');
+});
+
+const luminance = (hex) => {
+  const [r, g, b] = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a, b) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+test('only walnut is a dark wood, and every wood gets a line it can be seen by', () => {
+  assert.deepEqual(Object.keys(SPECIES).filter(darkWood), ['walnut']);
+  const css = readFileSync(new URL('../docs/app/styles.css', import.meta.url), 'utf8');
+  const token = (name) => css.match(new RegExp(`--${name}: (#[0-9a-f]{6});`))[1];
+  for (const [species, { color }] of Object.entries(SPECIES)) {
+    const line = token(darkWood(species) ? 'wood-line-pale' : 'wood-line');
+    assert.ok(contrast(line, color) >= 3, `${species}: ${contrast(line, color).toFixed(2)}`);
+  }
 });

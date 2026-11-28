@@ -1,4 +1,4 @@
-import { SPECIES, cutList } from './model.js';
+import { SPECIES, cutList, darkWood } from './model.js';
 import { ceilLen, dims, fieldText, floorLen, isRounded, len, lengthField, parseLength, unitName } from './format.js';
 import { KERF_LIMITS, STOCK_LIMITS, STOCK_PRESETS, TRIM_LIMITS, cuttingOf, cuttingPlan, projectPieces } from './cutplan.js';
 
@@ -304,7 +304,8 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
   }
 
   function pieceRect(placement, box, group, picked) {
-    return svgNode('rect', { ...box, fill: SPECIES[group.species].color, 'data-id': placement.id }, placement.number === picked ? 'piece sel' : 'piece');
+    const className = ['piece', darkWood(group.species) && 'dark-wood', placement.number === picked && 'sel'].filter(Boolean).join(' ');
+    return svgNode('rect', { ...box, fill: SPECIES[group.species].color, 'data-id': placement.id }, className);
   }
 
   function draw(svg, { sheet, group, picked }) {

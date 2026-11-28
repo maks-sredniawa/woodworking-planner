@@ -36,6 +36,15 @@ export const SPECIES = {
   mdf: { label: 'MDF', color: '#a88b6c', density: 750, stock: 'sheet', grain: false },
 };
 
+const DARK_WOOD_LUMINANCE = 0.18;
+const channel = (hex, at) => {
+  const value = parseInt(hex.slice(at, at + 2), 16) / 255;
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+};
+const luminance = (hex) => 0.2126 * channel(hex, 1) + 0.7152 * channel(hex, 3) + 0.0722 * channel(hex, 5);
+
+export const darkWood = (species) => luminance(SPECIES[species].color) < DARK_WOOD_LUMINANCE;
+
 export const ORIENTATIONS = {
   xzy: 'Lying flat, length left–right',
   zxy: 'Lying flat, length front–back',

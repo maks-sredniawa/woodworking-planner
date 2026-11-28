@@ -9,6 +9,7 @@ import {
   cornerLayout,
   cutList,
   cutSize,
+  darkWood,
   describePose,
   freeSwitchProblem,
   poseHalfTurn,
@@ -499,7 +500,7 @@ const SILHOUETTE_PX = 14;
 
 function silhouette(part) {
   const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('class', 'sil');
+  svg.setAttribute('class', darkWood(part.species) ? 'sil dark-wood' : 'sil');
   svg.setAttribute('viewBox', `-1 -1 ${SILHOUETTE_PX + 2} ${SILHOUETTE_PX + 2}`);
   svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('focusable', 'false');
@@ -650,6 +651,7 @@ function renderEditor() {
   $('lock').textContent = part.locked ? '🔒 Locked · unlock' : 'Lock in place';
   $('locked-note').hidden = !part.locked;
   $('wood-swatch').style.background = SPECIES[part.species].color;
+  $('wood-swatch').classList.toggle('dark-wood', darkWood(part.species));
   $('grain-box').hidden = part.shape === 'dowel';
   renderShapeFields(part);
   renderJoints(part);
@@ -767,7 +769,7 @@ function editOutline(returnFocus) {
     announce($('editor-note'), outlineLockedMessage(part));
     return;
   }
-  outlineEditor.open({ name: part.name, color: SPECIES[part.species].color, points: part.points, returnFocus });
+  outlineEditor.open({ name: part.name, color: SPECIES[part.species].color, dark: darkWood(part.species), points: part.points, returnFocus });
 }
 
 $('edit-outline').addEventListener('click', () => editOutline(() => $('edit-outline')));

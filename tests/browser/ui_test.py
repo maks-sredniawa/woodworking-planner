@@ -2074,6 +2074,57 @@ try:
             assert chips, 'a piece label sits straight on the wood'
             themed.close()
 
+        backdrop = '''(node) => {
+            for (let at = node; at; at = at.parentElement) {
+                const colour = getComputedStyle(at).backgroundColor;
+                if (!/rgba\\(.*, 0\\)$/.test(colour) && colour !== 'transparent') return colour;
+            }
+            return getComputedStyle(document.body).backgroundColor;
+        }'''
+        for scheme in ('light', 'dark'):
+            woods = browser.new_page(viewport={'width': 1280, 'height': 900}, color_scheme=scheme)
+            woods.on('pageerror', lambda e: errors.append(str(e)))
+            woods.goto(URL)
+            woods.evaluate('localStorage.setItem("woodworking-planner:cut-view", "plan")')
+            woods.reload()
+            kinds = woods.evaluate('[...document.querySelectorAll("#field-species option")].map((o) => o.value)')
+            assert len(kinds) == 7, kinds
+            kinds.sort(key=lambda kind: kind != 'birchPlywood')
+            for index, wood in enumerate(kinds):
+                woods.locator('#parts li').nth(index).locator('.row-main').click()
+                woods.select_option('#field-species', wood)
+                swatch = woods.evaluate('(() => { const s = getComputedStyle(document.getElementById("wood-swatch")); return [s.borderTopColor, s.backgroundColor]; })()')
+                assert contrast(*swatch) >= 3, f'{scheme}: the {wood} swatch border is lost on its colour: {swatch}'
+            woods.keyboard.press('Escape')
+            expect(woods.locator('section.stock-group')).to_have_count(7)
+            for trim in ('0', '10'):
+                woods.fill('#trim', trim)
+                expect(woods.locator('figure.stock-sheet rect.trim')).to_have_count(7 if trim == '10' else 0)
+                pieces = woods.evaluate('''[...document.querySelectorAll("figure.stock-sheet rect.piece")].map((r) => {
+                    const sheet = r.ownerSVGElement.querySelector(".usable, .stock");
+                    return [r.closest("section").dataset.group, getComputedStyle(r).stroke, getComputedStyle(r).fill, getComputedStyle(sheet).fill];
+                })''')
+                assert len(pieces) == 7, pieces
+                for group, stroke, fill, sheet in pieces:
+                    assert contrast(stroke, fill) >= 3, f'{scheme}, trim {trim}: the {group} outline is lost on its wood: {stroke} on {fill}'
+                    assert max(contrast(fill, sheet), contrast(stroke, sheet)) >= 3, f'{scheme}, trim {trim}: the {group} piece is lost on its sheet'
+            woods.fill('#trim', '0')
+            woods.locator('.stock-key button').first.click()
+            assert woods.evaluate('getComputedStyle(document.querySelector("figure.stock-sheet rect.piece.sel")).strokeWidth') == '3px'
+            for index in range(7):
+                row = woods.locator('#parts li').nth(index)
+                for picked in (False, True):
+                    if picked:
+                        row.locator('.row-main').click()
+                    else:
+                        woods.keyboard.press('Escape')
+                    stroke, fill = row.locator('.sil path').evaluate('(p) => [getComputedStyle(p).stroke, getComputedStyle(p).fill]')
+                    under = row.locator('.sil').evaluate(backdrop)
+                    where = f'{scheme}, row {index + 1}{" picked" if picked else ""}'
+                    assert contrast(stroke, fill) >= 3, f'{where}: the silhouette outline is lost on its wood: {stroke} on {fill}'
+                    assert max(contrast(fill, under), contrast(stroke, under)) >= 3, f'{where}: the silhouette is lost on its row'
+            woods.close()
+
         for width in (360, 320):
             for scheme in ('light', 'dark'):
                 handheld = browser.new_page(viewport={'width': width, 'height': 800}, color_scheme=scheme)
