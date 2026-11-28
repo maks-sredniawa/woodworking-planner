@@ -131,8 +131,10 @@ const HISTORY_LIMIT = 100;
 const TYPING_MERGE_MS = 1200;
 const $ = (id) => document.getElementById(id);
 
+setUnits(loadUnits());
 const saved = loadSaved();
-let project = saved.project ?? starterProject();
+let project = saved.project ?? starterProject({ inches: inInches() });
+let untouchedExample = saved.project ? null : project;
 let selectedId = null;
 const undoStack = [];
 const redoStack = [];
@@ -253,6 +255,7 @@ function nudge(axis, amount) {
 }
 
 function commit(next, editKey = null) {
+  untouchedExample = null;
   const now = Date.now();
   const sameEdit = editKey && lastEdit?.key === editKey && now - lastEdit.at < TYPING_MERGE_MS;
   lastEdit = editKey ? { key: editKey, at: now } : null;
@@ -288,6 +291,7 @@ const redo = keepingFocus(() => {
 });
 
 function afterHistoryMove() {
+  untouchedExample = null;
   lastEdit = null;
   if (!project.parts.some((part) => part.id === selectedId)) selectedId = null;
   persist();
@@ -1852,7 +1856,9 @@ $('new-project').addEventListener('click', () => {
   $('file-error').hidden = true;
 });
 $('starter').addEventListener('click', () => {
-  commit(starterProject());
+  const example = starterProject({ inches: inInches() });
+  commit(example);
+  untouchedExample = example;
   view.fit();
   $('file-error').hidden = true;
 });
@@ -1878,17 +1884,28 @@ function renderUnitTexts() {
   $('units').value = unit.id;
 }
 
+function swapUntouchedExample() {
+  if (project !== untouchedExample) return false;
+  project = starterProject({ inches: inInches() });
+  untouchedExample = project;
+  selectedId = null;
+  persist();
+  return true;
+}
+
 function changeUnits(id) {
+  const wasInches = inInches();
   setUnits(id);
   saveUnits(units().id);
+  const swapped = wasInches !== inInches() && swapUntouchedExample();
   renderUnitTexts();
   jointsShape = '';
   planView.reset();
   view.setFloorGrid(units().floor, units().block);
   render();
+  if (swapped) view.fit();
 }
 $('units').addEventListener('change', (event) => changeUnits(event.target.value));
-setUnits(loadUnits());
 renderUnitTexts();
 view.setFloorGrid(units().floor, units().block);
 

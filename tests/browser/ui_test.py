@@ -2712,6 +2712,7 @@ try:
         inch.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         inch.on('pageerror', lambda e: errors.append(str(e)))
         inch.goto(URL)
+        inch.reload()
         units = inch.get_by_role('combobox', name='Units', exact=True)
         expect(units).to_have_value('mm')
         expect(inch.locator('#menu-toggle')).to_have_attribute('aria-label', 'Undo, files, units and more')
@@ -2808,6 +2809,7 @@ try:
         shown.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         shown.on('pageerror', lambda e: errors.append(str(e)))
         shown.goto(URL)
+        shown.reload()
         expect(shown.locator('#rounded-note')).to_be_hidden()
         shown.get_by_role('combobox', name='Units', exact=True).select_option('in16')
         expect(shown.locator('#rounded-note')).to_have_text('≈ marks a size rounded to the nearest 1/16 in.')
@@ -2906,6 +2908,7 @@ try:
         stocked.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         stocked.on('pageerror', lambda e: errors.append(str(e)))
         stocked.goto(URL)
+        stocked.reload()
         stocked.click('#view-plan')
         metric_stock = stocked.evaluate('[...document.querySelectorAll(".stock-group select")].map((s) => s.value)')
         metric_totals = stocked.locator('#plan-totals').text_content()
@@ -2946,10 +2949,69 @@ try:
         assert stocked.evaluate('woodworkingPlanner.project.cutting.kerf') == 3
         stocked.close()
 
+        INCH_OVERALL = 'Overall 32 wide × 39\u00a03/4 high × 9\u00a01/2 deep (in)'
+        ROUNDED_ANYWHERE = '[...document.querySelectorAll("#parts .dim, #cut-rows td, #plan .stock-h, #plan figure, #plan-rods")].map((n) => n.textContent).filter((t) => t.includes("≈"))'
+        example = browser.new_page(viewport={'width': 1280, 'height': 900})
+        example.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+        example.on('pageerror', lambda e: errors.append(str(e)))
+        example.goto(URL)
+        example.reload()
+        example.get_by_role('combobox', name='Units', exact=True).select_option('in16')
+        expect(example.locator('#overall')).to_contain_text('≈')
+        example.click('#starter')
+        expect(example.locator('#overall')).to_have_text(INCH_OVERALL)
+        expect(example.locator('#parts li')).to_have_count(7)
+        assert example.evaluate('woodworkingPlanner.project.cutting.kerf') == 3.175
+        expect(example.locator('#rounded-note')).to_be_hidden()
+        example.click('#view-plan')
+        expect(example.locator('#plan-totals')).to_contain_text('Buy 1 sheet and 3 boards')
+        expect(example.locator('figure.stock-sheet').first).to_be_visible()
+        expect(example.locator('#rounded-note')).to_be_hidden()
+        assert example.evaluate(ROUNDED_ANYWHERE) == [], 'the inch example shows a rounded size'
+        example.click('#view-list')
+        assert example.evaluate(ROUNDED_ANYWHERE) == [], 'the inch example shows a rounded size'
+        example.close()
+
+        fresh = browser.new_page(viewport={'width': 1280, 'height': 900})
+        fresh.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+        fresh.on('pageerror', lambda e: errors.append(str(e)))
+        fresh.goto(URL)
+        fresh.locator('#parts li').first.locator('.row-main').click()
+        fresh.get_by_role('combobox', name='Units', exact=True).select_option('in16')
+        expect(fresh.locator('#overall')).to_have_text(INCH_OVERALL)
+        expect(fresh.locator('#undo')).to_be_disabled()
+        first_id = fresh.evaluate('woodworkingPlanner.project.parts[0].id')
+        fresh.get_by_role('combobox', name='Units', exact=True).select_option('in32')
+        assert fresh.evaluate('woodworkingPlanner.project.parts[0].id') == first_id, 'switching between 1/16 and 1/32 replaced the example'
+        fresh.get_by_role('combobox', name='Units', exact=True).select_option('mm')
+        expect(fresh.locator('#overall')).to_have_text('Overall 800 wide × 1000 high × 250 deep (mm)')
+        fresh.locator('#parts li').first.locator('.row-main').click()
+        fresh.fill('#editor [name=name]', 'Plywood back')
+        fresh.get_by_role('combobox', name='Units', exact=True).select_option('in16')
+        expect(fresh.locator('#overall')).to_contain_text('≈ 31')
+        assert fresh.evaluate('woodworkingPlanner.project.parts[0].name') == 'Plywood back'
+        fresh.evaluate('localStorage.removeItem("woodworking-planner:project")')
+        fresh.reload()
+        expect(fresh.locator('#overall')).to_have_text(INCH_OVERALL)
+        fresh.close()
+
+        for width in (1280, 360):
+            for scheme in ('light', 'dark'):
+                pictured = browser.new_page(viewport={'width': width, 'height': 800}, color_scheme=scheme)
+                pictured.on('pageerror', lambda e: errors.append(str(e)))
+                pictured.add_init_script('localStorage.getItem("woodworking-planner:units") || localStorage.setItem("woodworking-planner:units", "in16")')
+                pictured.goto(URL)
+                expect(pictured.locator('#overall')).to_have_text(INCH_OVERALL)
+                pictured.wait_for_timeout(300)
+                pictured.screenshot(path=str(HERE / f'inch-example-{width}-{scheme}.png'), full_page=True)
+                assert pictured.evaluate('document.documentElement.scrollWidth') <= width, f'at {width} px the inch example scrolls sideways'
+                pictured.close()
+
         for width, scheme in [(1280, 'light'), (360, 'light'), (320, 'dark')]:
             narrow = browser.new_page(viewport={'width': width, 'height': 800}, color_scheme=scheme)
             narrow.on('pageerror', lambda e: errors.append(str(e)))
             narrow.goto(URL)
+            narrow.reload()
             if width < 1000:
                 narrow.click('#menu-toggle')
             narrow.get_by_role('combobox', name='Units', exact=True).select_option('in16')
