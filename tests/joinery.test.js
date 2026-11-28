@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cutList, legacyPose, makePart, makeShape, totals, updatePart } from '../docs/app/src/model.js';
-import { assemblyOverlaps, changeJoint, changePart, cutAllowances, hardwareList, hardwarePieces, jointProblem, joineryXray, joinParts, suggestedSizes, updateJoint } from '../docs/app/src/joints.js';
+import { assemblyOverlaps, changeJoint, changePart, cutAllowances, hardwareList, hardwarePieces, jointLimit, jointProblem, joineryXray, joinParts, suggestedSizes, updateJoint } from '../docs/app/src/joints.js';
 
 const leg = (fields = {}) => makePart({ name: 'Leg', length: 700, width: 45, thickness: 45, pose: legacyPose('yzx'), ...fields });
 const rail = (fields = {}) => makePart({ name: 'Rail', length: 600, width: 80, thickness: 24, pose: legacyPose('xyz'), x: 45, y: 600, z: 10, ...fields });
@@ -170,6 +170,23 @@ test('a tenon on a rail with rounded corners is checked and drawn at the size it
   const [wood] = hardwarePieces(rounded).filter((piece) => piece.type === 'wood');
   assert.deepEqual([wood.min, wood.max], [[15, 610, 18], [45, 670, 26]]);
   assert.equal(suggestedSizes(rounded, rounded.joints[0]).width, 20.3);
+});
+
+test('a tenon length over the field cap is refused with the depth the joint allows, and the caps are exported', () => {
+  const housing = leg();
+  const end = rail();
+  const { project, joint } = joinParts({ name: 'Cap', parts: [housing, end], joints: [] }, 'tenon', housing.id, end.id);
+  assert.equal(changeJoint(project, joint.id, 'length', '20000').reason, 'Enter a length up to 45, the depth of Leg there, or tick Through tenon.');
+  assert.deepEqual(changeJoint(project, joint.id, 'length', '0'), { refused: 'invalid' });
+  assert.deepEqual(changeJoint(project, joint.id, 'length', ''), { refused: 'invalid' });
+  const apart = { ...project, parts: project.parts.map((part) => (part.id === end.id ? { ...part, x: 2000 } : part)) };
+  assert.deepEqual(changeJoint(apart, joint.id, 'length', '20000'), { refused: 'invalid' });
+  assert.equal(jointLimit('screws', 'length'), 500);
+  assert.equal(jointLimit('tenon', 'length'), 10000);
+  assert.equal(jointLimit('nails', 'diameter'), 20);
+  assert.equal(jointLimit('screws', 'count'), undefined);
+  assert.equal(jointLimit('screws', 'glued'), undefined);
+  assert.equal(jointLimit('nowhere', 'length'), undefined);
 });
 
 const triangle = (fields = {}) => ({ ...makeShape('triangle'), name: 'Triangle', length: 400, width: 400, thickness: 45, pose: legacyPose('xyz'), y: 600, ...fields });

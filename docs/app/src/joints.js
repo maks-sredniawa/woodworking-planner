@@ -846,10 +846,14 @@ const counted = (most) => (raw) => {
   const value = whole(most)(raw);
   return value >= 1 ? value : undefined;
 };
-const millimetres = (most) => (raw) => {
-  const value = exactMm(Number(raw));
-  return raw !== '' && Number.isFinite(value) && value >= MIN_SIZE_MM && value <= most ? value : undefined;
-};
+const millimetres = (most) =>
+  Object.assign(
+    (raw) => {
+      const value = exactMm(Number(raw));
+      return raw !== '' && Number.isFinite(value) && value >= MIN_SIZE_MM && value <= most ? value : undefined;
+    },
+    { most },
+  );
 const face = (raw) => (Object.hasOwn(FACES, raw) ? raw : undefined);
 const degrees = (least, most) => (raw) => {
   const value = Math.round(Number(raw) * 10) / 10;
@@ -914,6 +918,8 @@ export function jointFieldValue(kind, field, raw) {
   return JOINT_FIELDS[kind]?.[field]?.(raw);
 }
 
+export const jointLimit = (kind, field) => JOINT_FIELDS[kind]?.[field]?.most;
+
 export function suggestedSizes(project, joint) {
   const part = findPart(project, joint.part);
   const to = findPart(project, joint.to);
@@ -964,7 +970,11 @@ function unlessLockedMoves(project, next) {
 export function changeJoint(project, jointId, field, raw) {
   const joint = jointsOf(project).find((each) => each.id === jointId);
   const value = joint && jointFieldValue(joint.kind, field, raw);
-  if (value === undefined) return { refused: 'invalid' };
+  if (value === undefined) {
+    const typed = exactMm(Number(raw));
+    const reason = joint && raw !== '' && typed > 0 && cutLimit(project, joint, field, typed);
+    return reason ? { refused: 'invalid', reason } : { refused: 'invalid' };
+  }
   const reason = cutLimit(project, joint, field, value);
   if (reason) return { refused: 'invalid', reason };
   let next = { ...joint, [field]: value };
