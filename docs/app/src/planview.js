@@ -1,5 +1,5 @@
 import { SPECIES, cutList, darkWood } from './model.js';
-import { ceilLen, dims, fieldText, floorLen, isRounded, len, lengthField, parseLength, unitName } from './format.js';
+import { ceilLen, dims, fieldText, floorLen, isRounded, lengthField, parseLength, unitName } from './format.js';
 import { KERF_LIMITS, MAX_STOCK_SIZES, STOCK_LIMITS, STOCK_PRESETS, TRIM_LIMITS, cuttingOf, cuttingPlan, presetsOf, projectPieces, sameSize } from './cutplan.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -379,10 +379,10 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
     return `${kept.trimEnd()}…`;
   }
 
-  const drawnSizes = (sheet) => sheet.placements.flatMap((each) => [each.length, each.width]);
+  const drawnSizes = (sheet) => [...sheet.placements, ...sheet.offcuts].flatMap((each) => [each.length, each.width]);
 
   function offcutLabel(offcut, box) {
-    const text = `${len(offcut.length)} × ${len(offcut.width)}`;
+    const text = dims([offcut.length, offcut.width]);
     if (measure(text, true) + 2 * CHIP_PAD_PX > box.width || LINE_PX + 4 > box.height) return null;
     const label = svgNode('text', { x: box.x + box.width / 2, y: box.y + box.height / 2 + 4, 'text-anchor': 'middle' }, 'mono muted note');
     label.textContent = text;
@@ -394,7 +394,7 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
     const room = box.width - 2 * CHIP_PAD_PX - 4;
     if (box.width >= FULL_LABEL.width && box.height >= FULL_LABEL.height) {
       const title = clipped(`${placement.number} ${placement.name}`, room);
-      const sizes = `${len(placement.length)} × ${len(placement.width)}`;
+      const sizes = dims([placement.length, placement.width]);
       const lines = [{ text: title, width: measure(title) }];
       if (measure(sizes, true) <= room) lines.push({ text: sizes, width: measure(sizes, true), mono: true });
       return chip(...centre, lines, box, keepClear);
