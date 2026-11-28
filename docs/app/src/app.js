@@ -498,6 +498,18 @@ function outlinePath(part, { width, height, smallest }) {
 
 const SILHOUETTE_PX = 14;
 
+const GRAIN_NOTE_SHAPES = new Set(['board', 'triangle', 'free']);
+
+function grainNote(part) {
+  const across = part.grain && SPECIES[part.species].grain && GRAIN_NOTE_SHAPES.has(part.shape) && part.width > part.length;
+  return across ? `The grain runs along the length (${lenUnit(part.length)}), this piece’s shorter side. If it should run the long way, make the longer side the length.` : '';
+}
+
+function showText(node, text) {
+  if (node.textContent !== text) node.textContent = text;
+  node.hidden = !text;
+}
+
 function silhouette(part) {
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('class', darkWood(part.species) ? 'sil dark-wood' : 'sil');
@@ -653,6 +665,7 @@ function renderEditor() {
   $('wood-swatch').style.background = SPECIES[part.species].color;
   $('wood-swatch').classList.toggle('dark-wood', darkWood(part.species));
   $('grain-box').hidden = part.shape === 'dowel';
+  showText($('grain-note'), grainNote(part));
   renderShapeFields(part);
   renderJoints(part);
   const focused = document.activeElement;
@@ -1247,11 +1260,8 @@ function fillJointCard(card, joint, part) {
   title.textContent = jointTitle(joint, part);
   summary.textContent = jointSummary(joint);
   summary.hidden = !summary.textContent;
-  warn.textContent = problem ? problem.split(/\.(?=\s|$)|;/)[0] : '';
-  warn.hidden = !problem;
-  const note = card.querySelector('.joint-body > .warn');
-  note.textContent = problem ?? '';
-  note.hidden = !problem;
+  showText(warn, problem ? problem.split(/\.(?=\s|$)|;/)[0] : '');
+  showText(card.querySelector('.joint-body > .warn'), problem ?? '');
   const stuck = joint.kind === 'hinge' && dragMode(project, joint.part) !== 'swing';
   for (const control of card.querySelectorAll('[data-jf]')) {
     const field = control.dataset.jf;
