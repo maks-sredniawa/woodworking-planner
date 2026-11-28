@@ -1757,7 +1757,7 @@ function showTab(name) {
 for (const tab of document.querySelectorAll('.tabs [data-tab]')) tab.addEventListener('click', () => showTab(tab.dataset.tab));
 
 document.addEventListener('focusin', (event) => {
-  if (!event.target.closest('.parts, .inspector, .cut') || !document.querySelector('.add-bar').getBoundingClientRect().height) return;
+  if (!event.target.closest('.parts, .inspector, .cut') || !document.querySelector('.tabs').getBoundingClientRect().height) return;
   const page = getComputedStyle(document.documentElement);
   const box = event.target.getBoundingClientRect();
   if (box.top < parseFloat(page.scrollPaddingTop) || box.bottom > innerHeight - parseFloat(page.scrollPaddingBottom)) {

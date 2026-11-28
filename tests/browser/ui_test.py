@@ -52,6 +52,8 @@ try:
                 page.screenshot(path=str(HERE / 'menu-360.png'))
                 page.click('#starter')
                 expect(page.locator('#save-file')).to_be_hidden()
+                expect(page.locator('.add-bar')).to_be_hidden()
+                page.click('.tabs [data-tab=parts]')
                 page.click('#add-phone')
                 expect(page.locator('#editor')).to_be_visible()
                 expect(page.locator('#view-sel')).to_contain_text('Board')
@@ -526,6 +528,7 @@ try:
         status = phone.evaluate('getComputedStyle(document.getElementById("save-state")).display')
         assert status != 'none', 'the save status is removed on phones'
         phone.evaluate('() => { Storage.prototype.setItem = () => { throw new Error("full") }; }')
+        phone.click('.tabs [data-tab=parts]')
         phone.click('#add-phone')
         expect(phone.locator('#save-state')).to_have_text('Could not save in this browser')
         size = phone.locator('#save-state').bounding_box()
@@ -640,6 +643,8 @@ try:
                 return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
             }})()''')
             assert reachable, f'at 320 × 256 the end of the {tab} panel cannot be scrolled into view'
+        expect(zoomed.locator('.add-bar')).to_be_hidden()
+        zoomed.click('.tabs [data-tab=parts]')
         last_item = zoomed.locator('.add-bar [data-add-shape=free]')
         box = last_item.bounding_box()
         assert box and box['y'] >= 0 and box['y'] + box['height'] <= 256 and box['x'] + box['width'] <= 320, f'at 320 × 256 the last shape button is cut off: {box}'
@@ -2206,12 +2211,49 @@ try:
                 })()""")
                 assert same_line, f'at {width} px the heading and the switch do not share a line with Overall below'
                 assert handheld.evaluate('document.documentElement.scrollWidth') <= width, f'at {width} px the plan scrolls sideways'
-                handheld.evaluate('window.scrollTo(0, document.documentElement.scrollHeight)')
-                last = handheld.locator('.stock-key button').last.bounding_box()
-                bar = handheld.locator('.add-bar').bounding_box()
-                assert last['y'] + last['height'] <= bar['y'], f'at {width} px the last key button stays under the Add bar'
+                expect(handheld.locator('.add-bar')).to_be_hidden()
+                bottom_clear = '''(() => {
+                    const strip = document.querySelector("#save-state.failed");
+                    return strip ? strip.getBoundingClientRect().top : innerHeight;
+                })()'''
+                for failing in (False, True):
+                    if failing:
+                        handheld.evaluate('() => { Storage.prototype.setItem = () => { throw new Error("full") }; }')
+                        handheld.fill('#kerf', '4')
+                        expect(handheld.locator('#save-state')).to_have_text('Could not save in this browser')
+                        expect(handheld.locator('#save-state')).to_be_visible()
+                    handheld.evaluate('window.scrollTo(0, document.documentElement.scrollHeight)')
+                    last = handheld.locator('.stock-key button').last.bounding_box()
+                    floor = handheld.evaluate(bottom_clear)
+                    assert last['y'] + last['height'] <= floor - 16, f'at {width} px the last key button ends {floor - last["y"] - last["height"]:.0f} px above the bottom{" and the strip" if failing else ""}'
+                    assert handheld.evaluate('document.documentElement.scrollWidth') <= width, f'at {width} px the plan scrolls sideways'
+                    handheld.evaluate('window.scrollTo(0, 0)')
+                    handheld.focus('#view-list')
+                    seen = 0
+                    while handheld.evaluate('!!document.activeElement.closest(".cut")') and seen < 60:
+                        covered = handheld.evaluate('''(() => {
+                            const el = document.activeElement, r = el.getBoundingClientRect();
+                            const strip = document.querySelector("#save-state.failed");
+                            const bottom = strip ? strip.getBoundingClientRect().top : innerHeight;
+                            const top = document.querySelector(".tabs").getBoundingClientRect().bottom;
+                            return r.top - 1 >= top && r.bottom + 1 <= bottom ? null : `${el.id || el.textContent} at ${r.top}–${r.bottom}`;
+                        })()''')
+                        assert covered is None, f'at {width} px a focused plan control is not clear of the tabs and the bottom: {covered}'
+                        handheld.keyboard.press('Tab')
+                        seen += 1
+                    assert seen > 10, f'at {width} px Tab left the plan after {seen} controls'
+                handheld.click('#view-list')
+                expect(handheld.locator('#cut-rows')).to_be_visible()
+                expect(handheld.locator('.add-bar')).to_be_hidden()
+                handheld.click('#view-plan')
                 handheld.wait_for_timeout(300)
                 handheld.screenshot(path=str(HERE / f'plan-{width}-{scheme}.png'), full_page=True)
+                handheld.click('.tabs [data-tab=parts]')
+                expect(handheld.locator('.add-bar')).to_be_visible()
+                handheld.click('#add-phone')
+                expect(handheld.locator('#editor')).to_be_visible()
+                expect(handheld.locator('.add-bar')).to_be_visible()
+                expect(handheld.locator('#parts li')).to_have_count(8)
                 handheld.close()
 
         clipped_keys = '[...document.querySelectorAll(".stock-key button")].filter((b) => b.scrollWidth > b.clientWidth + 1 || b.scrollHeight > b.clientHeight + 1).map((b) => b.textContent)'

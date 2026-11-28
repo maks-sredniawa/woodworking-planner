@@ -436,6 +436,7 @@ main {
 @media (max-width: 720px) {
   :root { --view-h: min(300px, 40vh); --tabs-h: 46px; --add-bar-h: 88px; --status-h: 0px; --bottom-clear: calc(var(--add-bar-h) + var(--status-h) + 16px); }
   :root:has(#save-state.failed) { --status-h: 34px; }
+  :root:has(main[data-tab="cut"]) { --add-bar-h: 0px; }
   html { scroll-padding-top: calc(var(--view-h) + var(--tabs-h)); scroll-padding-bottom: var(--bottom-clear); }
   body { display: block; height: auto; padding-bottom: var(--bottom-clear); }
   .bar { min-height: 52px; }
@@ -507,6 +508,7 @@ main {
   .row-acts button { height: 36px; padding: 0 12px; font-size: 14px; }
   .fields input, .fields select { height: 40px; font-size: 16px; }
   .add-bar { display: block; position: fixed; left: 0; right: 0; bottom: 0; height: var(--add-bar-h); padding: 6px 16px 10px; background: var(--panel); border-top: 1px solid var(--line); z-index: 3; }
+  main[data-tab="cut"] ~ .add-bar { display: none; }
   .add-bar .add-shapes { gap: 6px; }
   .add-bar .add-shapes button { min-height: 48px; font-size: 12px; }
   .fields label.choice { min-height: 44px; }
