@@ -1,5 +1,5 @@
 import { SPECIES, cutList } from './model.js';
-import { exactMm } from './format.js';
+import { exactMm, inchSize } from './format.js';
 import { cutAllowances } from './joints.js';
 
 export const KERF_LIMITS = { min: 0, max: 10 };
@@ -7,18 +7,46 @@ export const TRIM_LIMITS = { min: 0, max: 100 };
 export const STOCK_LIMITS = { min: 100, max: 10000 };
 export const KEEP_OFFCUT_MM = 100;
 export const DEFAULT_CUTTING = { kerf: 3, trim: 0, stock: {} };
+export const newCutting = (inches) => ({ kerf: inches ? 3.175 : 3, trim: 0, stock: {} });
 
+const INCH = 25.4;
 const sizes = (list) => list.map(([length, width]) => ({ length, width }));
+const inches = (list) =>
+  list.map(([length, width, nominal]) => ({ length: exactMm(length * INCH), width: exactMm(width * INCH), ...(nominal && { nominal }) }));
 
 export const STOCK_PRESETS = {
-  sheet: [{ label: 'Sheets', sizes: sizes([[2440, 1220], [2500, 1250], [1525, 1525], [1220, 610], [2800, 2070]]) }],
+  sheet: [
+    { label: 'Sheets', system: 'mm', sizes: sizes([[2440, 1220], [2500, 1250], [1525, 1525], [1220, 610], [2800, 2070]]) },
+    { label: 'Sheets (inches)', system: 'in', sizes: inches([[96, 48], [47.75, 47.75], [47.75, 23.75], [60, 60], [97, 49]]) },
+  ],
   board: [
-    { label: 'Boards', sizes: sizes([[2400, 94], [2400, 144], [2400, 194], [2400, 244], [3000, 194], [3000, 244]]) },
-    { label: 'Glued panels', sizes: sizes([[2000, 400], [2000, 600]]) },
+    { label: 'Boards', system: 'mm', sizes: sizes([[2400, 94], [2400, 144], [2400, 194], [2400, 244], [3000, 194], [3000, 244]]) },
+    { label: 'Glued panels', system: 'mm', sizes: sizes([[2000, 400], [2000, 600]]) },
+    {
+      label: 'Boards (inches)',
+      system: 'in',
+      sizes: inches([
+        [96, 1.5, 2], [96, 2.5, 3], [96, 3.5, 4], [96, 5.5, 6], [96, 7.25, 8], [96, 9.25, 10], [96, 11.25, 12],
+        [120, 7.25, 8], [120, 9.25, 10], [120, 11.25, 12],
+      ]),
+    },
+    { label: 'Glued panels (inches)', system: 'in', sizes: inches([[72, 15.25], [72, 19.25], [48, 23.25]]) },
   ],
 };
 
-const FALLBACK_STOCK = { sheet: { length: 2440, width: 1220 }, board: { length: 2400, width: 244 } };
+const FALLBACK_STOCK = {
+  mm: { sheet: { length: 2440, width: 1220 }, board: { length: 2400, width: 244 } },
+  in: { sheet: { length: 2438.4, width: 1219.2 }, board: { length: 2438.4, width: 234.95 } },
+};
+const NOMINAL_THICKNESS = [[19.05, 1], [38.1, 2]];
+
+export const stockSystem = (thickness) => (inchSize(thickness) ? 'in' : 'mm');
+
+export function nominalName(size, thickness) {
+  const named = NOMINAL_THICKNESS.find(([mm]) => Math.abs(mm - thickness) < 1e-4);
+  return named && size.nominal ? `${named[1]}×${size.nominal}` : null;
+}
+
 const EPSILON = 1e-6;
 
 export const stockKind = (species) => SPECIES[species].stock;
@@ -51,17 +79,25 @@ function fit(piece, stock, trim) {
   return turnedFits ? 'grain' : 'big';
 }
 
-export const presetsOf = (kind) => STOCK_PRESETS[kind].flatMap((group) => group.sizes);
+const systemFirst = (groups, system) => [...groups.filter((group) => group.system === system), ...groups.filter((group) => group.system !== system)];
 
-export function defaultStock(kind, pieces, trim = 0) {
-  if (kind === 'sheet') return FALLBACK_STOCK.sheet;
+export const presetGroups = (kind, thickness = 0) => systemFirst(STOCK_PRESETS[kind], stockSystem(thickness));
+
+export const presetsOf = (kind, thickness = 0) => presetGroups(kind, thickness).flatMap((group) => group.sizes);
+
+const systemPresets = (kind, system) => STOCK_PRESETS[kind].filter((group) => group.system === system).flatMap((group) => group.sizes);
+
+export function defaultStock(kind, pieces, trim = 0, thickness = 0) {
+  const system = stockSystem(thickness);
+  const fallback = FALLBACK_STOCK[system][kind];
+  if (kind === 'sheet') return fallback;
   let best = null;
-  for (const stock of presetsOf(kind)) {
+  for (const stock of systemPresets(kind, system)) {
     const fitting = pieces.filter((piece) => !fit(piece, stock, trim)).length;
     const smaller = best && fitting === best.fitting && stock.length * stock.width < best.stock.length * best.stock.width;
     if (!best || fitting > best.fitting || smaller) best = { stock, fitting };
   }
-  return best?.fitting ? best.stock : FALLBACK_STOCK[kind];
+  return best?.fitting ? best.stock : fallback;
 }
 
 function stocksFor(group, settings) {

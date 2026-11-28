@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SPECIES, cutList, legacyPose, makePart, makeShape, partFromFile, updatePart } from '../docs/app/src/model.js';
-import { DEFAULT_CUTTING, cuttingFromFile, cuttingPlan, defaultStock, misfitIds, planPieces, presetsOf, projectPieces } from '../docs/app/src/cutplan.js';
+import { DEFAULT_CUTTING, STOCK_PRESETS, cuttingFromFile, cuttingPlan, defaultStock, misfitIds, newCutting, nominalName, planPieces, presetsOf, projectPieces } from '../docs/app/src/cutplan.js';
 import { joinParts } from '../docs/app/src/joints.js';
 import { point } from '../docs/app/src/free.js';
 import { parseProject, serialize, starterProject } from '../docs/app/src/project.js';
@@ -230,10 +230,20 @@ test('a board group defaults to the smallest preset every piece fits on; a sheet
   assert.deepEqual(size(defaultStock('sheet', pieces([2600, 1500]))), [2440, 1220]);
 });
 
-test('presetsOf lists every preset of a kind in menu order, across its groups', () => {
+test('presetsOf lists every preset of a kind in menu order, the group thickness system first', () => {
   const size = (stock) => [stock.length, stock.width];
-  assert.deepEqual(presetsOf('board').map(size), [[2400, 94], [2400, 144], [2400, 194], [2400, 244], [3000, 194], [3000, 244], [2000, 400], [2000, 600]]);
-  assert.deepEqual(presetsOf('sheet').map(size), [[2440, 1220], [2500, 1250], [1525, 1525], [1220, 610], [2800, 2070]]);
+  const metricBoards = [[2400, 94], [2400, 144], [2400, 194], [2400, 244], [3000, 194], [3000, 244], [2000, 400], [2000, 600]];
+  const inchBoards = [
+    [2438.4, 38.1], [2438.4, 63.5], [2438.4, 88.9], [2438.4, 139.7], [2438.4, 184.15], [2438.4, 234.95], [2438.4, 285.75],
+    [3048, 184.15], [3048, 234.95], [3048, 285.75], [1828.8, 387.35], [1828.8, 488.95], [1219.2, 590.55],
+  ];
+  const metricSheets = [[2440, 1220], [2500, 1250], [1525, 1525], [1220, 610], [2800, 2070]];
+  const inchSheets = [[2438.4, 1219.2], [1212.85, 1212.85], [1212.85, 603.25], [1524, 1524], [2463.8, 1244.6]];
+  assert.deepEqual(presetsOf('board').map(size), [...metricBoards, ...inchBoards]);
+  assert.deepEqual(presetsOf('board', 18).map(size), [...metricBoards, ...inchBoards]);
+  assert.deepEqual(presetsOf('board', 19.05).map(size), [...inchBoards, ...metricBoards]);
+  assert.deepEqual(presetsOf('sheet').map(size), [...metricSheets, ...inchSheets]);
+  assert.deepEqual(presetsOf('sheet', 6.35).map(size), [...inchSheets, ...metricSheets]);
 });
 
 test('a board group with a piece no preset fits takes the smallest preset that fits the most of the rest', () => {
@@ -251,6 +261,41 @@ test('a board group with a piece no preset fits takes the smallest preset that f
   assert.deepEqual(size(defaultStock('board', pieces([1000, 800], [900, 300], [600, 280]))), [2000, 400]);
   assert.deepEqual(size(defaultStock('board', pieces([2600, 150], [1500, 300]))), [3000, 194], 'a tie goes to the smaller preset');
   assert.deepEqual(size(defaultStock('board', pieces([2600, 150], [1500, 300], [1600, 350]))), [2000, 400]);
+});
+
+test('an inch-sized group defaults to inch presets and a millimetre group never does', () => {
+  const size = (stock) => [stock.length, stock.width];
+  const pieces = (...list) => list.map(([length, width, grain = true]) => ({ length, width, grain }));
+  const inches = (...list) => pieces(...list.map(([length, width, grain]) => [length * 25.4, width * 25.4, grain]));
+  assert.deepEqual(size(defaultStock('board', inches([96, 9.25], [30.5, 9.25]), 0, 19.05)), [2438.4, 234.95]);
+  assert.deepEqual(size(defaultStock('board', inches([30.5, 3.5]), 0, 19.05)), [2438.4, 88.9]);
+  assert.deepEqual(size(defaultStock('board', inches([110, 7]), 0, 19.05)), [3048, 184.15]);
+  assert.deepEqual(size(defaultStock('board', inches([60, 18]), 0, 19.05)), [1828.8, 488.95]);
+  assert.deepEqual(size(defaultStock('board', pieces([2000, 590]), 0, 19.05)), [2438.4, 234.95], 'a metric preset is never the default of an inch-sized group');
+  assert.deepEqual(size(defaultStock('board', inches([96, 9.25]), 0, 18)), [3000, 244], 'an inch preset is never the default of a millimetre group');
+  assert.deepEqual(size(defaultStock('sheet', inches([40, 32]), 0, 6.35)), [2438.4, 1219.2]);
+  assert.deepEqual(size(defaultStock('sheet', pieces([1000, 800]), 0, 18)), [2440, 1220]);
+});
+
+test('inch presets are kept in exact millimetres, boards carry their nominal width and every group names its system', () => {
+  const labels = (kind) => STOCK_PRESETS[kind].map((group) => [group.label, group.system]);
+  assert.deepEqual(labels('sheet'), [['Sheets', 'mm'], ['Sheets (inches)', 'in']]);
+  assert.deepEqual(labels('board'), [['Boards', 'mm'], ['Glued panels', 'mm'], ['Boards (inches)', 'in'], ['Glued panels (inches)', 'in']]);
+  const inchSheets = STOCK_PRESETS.sheet[1].sizes.map((each) => [each.length, each.width]);
+  assert.deepEqual(inchSheets, [[2438.4, 1219.2], [1212.85, 1212.85], [1212.85, 603.25], [1524, 1524], [2463.8, 1244.6]]);
+  const boards = STOCK_PRESETS.board[2].sizes;
+  assert.deepEqual(boards.map((each) => each.nominal), [2, 3, 4, 6, 8, 10, 12, 8, 10, 12]);
+  assert.deepEqual(boards.map((each) => each.width), [38.1, 63.5, 88.9, 139.7, 184.15, 234.95, 285.75, 184.15, 234.95, 285.75]);
+  assert.equal(nominalName(boards[5], 19.05), '1×10');
+  assert.equal(nominalName(boards[5], 38.1), '2×10');
+  assert.equal(nominalName(boards[5], 25.4), null);
+  assert.equal(nominalName(STOCK_PRESETS.board[0].sizes[0], 19.05), null);
+});
+
+test('a new project in inches has a 1/8 in kerf and one in millimetres 3 mm; a file with no cutting settings still opens at 3 mm', () => {
+  assert.deepEqual(newCutting(true), { kerf: 3.175, trim: 0, stock: {} });
+  assert.deepEqual(newCutting(false), { kerf: 3, trim: 0, stock: {} });
+  assert.equal(cuttingFromFile(undefined).kerf, 3);
 });
 
 test('a tenoned rail is laid out, counted and checked at its cut-list length', () => {
@@ -514,6 +559,8 @@ test('stock lists load from a file: an old single size, up to four sizes, no rep
   const narrow = { length: 2400, width: 94, own: false };
   assert.deepEqual(cuttingFromFile({ stock: { 'pine:18': [narrow] } }).stock, { 'pine:18': [narrow] }, 'the narrowest board preset opens again');
   assert.throws(() => cuttingFromFile({ stock: { 'birchPlywood:18': [narrow] } }), /invalid stock size/);
+  const inchNarrow = [{ length: 2438.4, width: 38.1, own: false }, { length: 2438.4, width: 63.5, own: false }];
+  assert.deepEqual(cuttingFromFile({ stock: { 'pine:19.05': inchNarrow } }).stock, { 'pine:19.05': inchNarrow }, 'the narrow inch board presets open again');
   const five = [[2400, 94], [2400, 144], [2400, 194], [2400, 244], [3000, 194]].map(([length, width]) => ({ length, width }));
   for (const bad of [five, [one, { length: 99, width: 244 }], 'big', 7, null, true]) {
     assert.throws(() => cuttingFromFile({ stock: { 'pine:18': bad } }), { message: 'This project has an invalid stock size for pine:18.' }, JSON.stringify(bad));

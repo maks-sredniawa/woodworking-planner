@@ -1,6 +1,6 @@
 import { SPECIES, cutList, darkWood } from './model.js';
 import { ceilLen, dims, fieldText, floorLen, inExactMm, isRounded, len, lenUnit, lengthField, parseLength, unitName } from './format.js';
-import { KERF_LIMITS, MAX_STOCK_SIZES, STOCK_LIMITS, STOCK_PRESETS, TRIM_LIMITS, cuttingOf, cuttingPlan, presetsOf, projectPieces, sameSize } from './cutplan.js';
+import { KERF_LIMITS, MAX_STOCK_SIZES, STOCK_LIMITS, TRIM_LIMITS, cuttingOf, cuttingPlan, nominalName, presetGroups, presetsOf, projectPieces, sameSize } from './cutplan.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const OWN = 'own';
@@ -144,9 +144,10 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
   const cachedGroup = (key) => cached.plan?.groups.find((group) => group.key === key);
 
   function presetOptions(group) {
-    return STOCK_PRESETS[group.kind].map((preset) => {
+    const text = (each) => [size(each.length, each.width), nominalName(each, group.thickness)].filter(Boolean).join(' · ');
+    return presetGroups(group.kind, group.thickness).map((preset) => {
       const node = Object.assign(document.createElement('optgroup'), { label: preset.label });
-      node.append(...preset.sizes.map((each) => new Option(size(each.length, each.width), presetValue(each))));
+      node.append(...preset.sizes.map((each) => new Option(text(each), presetValue(each))));
       return node;
     });
   }
@@ -177,7 +178,7 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
       return;
     }
     const list = listOf(key);
-    const added = presetsOf(group.kind).find((preset) => !list.some((stock) => sameSize(stock, preset)));
+    const added = presetsOf(group.kind, group.thickness).find((preset) => !list.some((stock) => sameSize(stock, preset)));
     setStock(key, [...list, { length: added.length, width: added.width, own: false }]);
     controls.rows.at(-1)?.select.focus();
     announce(controls.note, `Added ${sizeOf(added)}. ${sizeCount(list.length + 1)}.`);
