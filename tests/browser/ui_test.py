@@ -2259,6 +2259,20 @@ try:
         expect(rows.nth(2).locator('select option:checked')).to_have_text('≈ 94 1/2 × 9 5/8')
         stocked.close()
 
+        full = json.loads(long_wide)
+        full['parts'].append({'name': 'Across', 'length': 100, 'width': 400, 'thickness': 18, 'species': 'pine', 'x': 4000})
+        full['cutting']['stock']['pine:18'] = [{'length': 3000, 'width': 194, 'own': False}, {'length': 2400, 'width': 94, 'own': False}, {'length': 2400, 'width': 144, 'own': False}, {'length': 2400, 'width': 244, 'own': False}]
+        limited = stock_page(1280, project=json.dumps(full))
+        limited_group = limited.locator('section.stock-group')
+        expect(limited_group.locator('.stock-row')).to_have_count(4)
+        expect(limited_group.locator('p.warn', has_text=re.compile('^Wide'))).to_have_text('Wide (500 × 300) is bigger than every stock size listed. Replace one with a bigger stock size or make the piece smaller.')
+        expect(limited_group.locator('p.warn', has_text=re.compile('^Across'))).to_have_text('Across (100 × 400) is too wide for every stock size listed with its grain along the length. Untick Keep the grain along the length for it, or replace one with a bigger stock size.')
+        limited_group.get_by_role('button', name='Remove stock size 2,400 × 94', exact=True).click()
+        expect(limited_group.locator('.stock-row')).to_have_count(3)
+        expect(limited_group.locator('p.warn', has_text=re.compile('^Wide'))).to_have_text('Wide (500 × 300) is bigger than every stock size listed. Add a bigger stock size or make the piece smaller.')
+        expect(limited_group.locator('p.warn', has_text=re.compile('^Across'))).to_have_text('Across (100 × 400) is too wide for every stock size listed with its grain along the length. Untick Keep the grain along the length for it, or add a bigger stock size.')
+        limited.close()
+
         three_rows = json.loads(long_wide)
         three_rows['cutting']['stock']['pine:18'] = [{'length': 3000, 'width': 194, 'own': False}, {'length': 2000, 'width': 400, 'own': False}, {'length': 2500, 'width': 144, 'own': True}]
         for width in (1280, 360, 320):
