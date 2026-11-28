@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SPECIES, cutList, legacyPose, makePart, makeShape, partFromFile, updatePart } from '../docs/app/src/model.js';
-import { DEFAULT_CUTTING, cuttingFromFile, cuttingPlan, defaultStock, misfitIds, planPieces, projectPieces } from '../docs/app/src/cutplan.js';
+import { DEFAULT_CUTTING, cuttingFromFile, cuttingPlan, defaultStock, misfitIds, planPieces, presetsOf, projectPieces } from '../docs/app/src/cutplan.js';
 import { joinParts } from '../docs/app/src/joints.js';
 import { point } from '../docs/app/src/free.js';
 import { parseProject, serialize, starterProject } from '../docs/app/src/project.js';
@@ -228,6 +228,12 @@ test('a board group defaults to the smallest preset every piece fits on; a sheet
   assert.deepEqual(size(defaultStock('board', pieces([300, 1500, false]))), [2000, 400]);
   assert.deepEqual(size(defaultStock('board', pieces([5000, 100]))), [2400, 244]);
   assert.deepEqual(size(defaultStock('sheet', pieces([2600, 1500]))), [2440, 1220]);
+});
+
+test('presetsOf lists every preset of a kind in menu order, across its groups', () => {
+  const size = (stock) => [stock.length, stock.width];
+  assert.deepEqual(presetsOf('board').map(size), [[2400, 94], [2400, 144], [2400, 194], [2400, 244], [3000, 194], [3000, 244], [2000, 400], [2000, 600]]);
+  assert.deepEqual(presetsOf('sheet').map(size), [[2440, 1220], [2500, 1250], [1525, 1525], [1220, 610], [2800, 2070]]);
 });
 
 test('a board group with a piece no preset fits takes the smallest preset that fits the most of the rest', () => {

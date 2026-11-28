@@ -51,7 +51,7 @@ function fit(piece, stock, trim) {
   return turnedFits ? 'grain' : 'big';
 }
 
-const presetsOf = (kind) => STOCK_PRESETS[kind].flatMap((group) => group.sizes);
+export const presetsOf = (kind) => STOCK_PRESETS[kind].flatMap((group) => group.sizes);
 
 export function defaultStock(kind, pieces, trim = 0) {
   if (kind === 'sheet') return FALLBACK_STOCK.sheet;
