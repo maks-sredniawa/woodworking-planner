@@ -24,7 +24,6 @@ import {
 } from '../docs/app/src/format.js';
 
 const nb = (text) => text.replaceAll(' ', ' ');
-const oldMm = (value) => `${Number(value).toLocaleString('en-GB', { maximumFractionDigits: 1 })}`;
 
 afterEach(() => setUnits('mm'));
 
@@ -45,12 +44,16 @@ test('exactMm keeps five decimals and never gives -0', () => {
   assert.ok(Object.is(exactMm(-0.000001), 0));
 });
 
-test('in millimetres len and num print what mm() printed', () => {
-  for (const value of [0, 18, 612.3, 2440, -5, 10000, 88.9]) {
-    assert.equal(len(value), oldMm(value));
-    assert.equal(num(value), oldMm(value));
+test('in millimetres a length has at most one decimal and no thousands separator', () => {
+  const shown = [[0, '0'], [18, '18'], [612.3, '612.3'], [612.34, '612.3'], [2440, '2440'], [-5, '-5'], [10000, '10000'], [88.9, '88.9']];
+  for (const [value, text] of shown) {
+    assert.equal(len(value), text);
+    assert.equal(num(value), text);
   }
+  assert.equal(num(123.45), '123.5');
+  assert.equal(dims([2440, 1220, 18]), '2440 × 1220 × 18');
   assert.equal(lenUnit(89), '89 mm');
+  assert.deepEqual(parseLength('2,440'), { mm: 2440 });
 });
 
 test('in inches a length is a reduced fraction to the nearest 1/16', () => {
@@ -98,7 +101,7 @@ test('dims leads a rounded chain with one ≈', () => {
 });
 
 test('limits floor and ceil to the grid so the number shown is accepted', () => {
-  assert.equal(floorLen(10000), '10,000');
+  assert.equal(floorLen(10000), '10000');
   assert.equal(floorLen(122), '122');
   assert.equal(ceilLen(0.1), '0.1');
   setUnits('in16');

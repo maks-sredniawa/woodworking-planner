@@ -38,7 +38,7 @@ try:
             page.goto(URL)
             expect(page.locator('#parts li')).to_have_count(7)
             expect(page.locator('#totals')).to_contain_text('7 boards')
-            expect(page.locator('#overall')).to_contain_text('800 wide × 1,000 high × 250 deep')
+            expect(page.locator('#overall')).to_contain_text('800 wide × 1000 high × 250 deep')
             page.wait_for_timeout(600)
             page.screenshot(path=str(HERE / f'start-{width}.png'), full_page=True)
             assert page.evaluate('document.documentElement.scrollWidth') <= width, 'horizontal scroll'
@@ -329,7 +329,7 @@ try:
 
         expect(page.locator('#viewport canvas')).to_have_attribute('role', 'application')
         expect(page.locator('#viewport canvas')).to_have_attribute('aria-roledescription', '3D view')
-        expect(page.locator('#viewport canvas')).to_have_attribute('aria-label', re.compile(r'7 boards, 800 wide × 1,000 high × 250 deep'))
+        expect(page.locator('#viewport canvas')).to_have_attribute('aria-label', re.compile(r'7 boards, 800 wide × 1000 high × 250 deep'))
         assert page.get_attribute('.view', 'aria-label') is None, 'the label belongs on the canvas, not the role-less div'
 
         page.locator('#parts li').nth(2).locator('.row-main').focus()
@@ -409,7 +409,7 @@ try:
         expect(page.locator('#length-error')).to_contain_text('above 0')
         expect(page.locator('#editor [name=length]')).to_have_attribute('aria-describedby', 'length-error')
         page.fill('#editor [name=x]', '20000')
-        expect(page.locator('#x-error')).to_contain_text('10,000')
+        expect(page.locator('#x-error')).to_contain_text('10000')
         page.fill('#editor [name=length]', '700')
         expect(page.locator('#length-error')).to_be_hidden()
         assert page.get_attribute('#editor [name=length]', 'aria-describedby') is None
@@ -825,7 +825,7 @@ try:
         shaped.click('.parts [data-add-shape=arc]')
         for name, value in [('outerRadius', '1234.5'), ('bandWidth', '234.5'), ('sweep', '123.5'), ('thickness', '45.5')]:
             shaped.fill(f'#editor [name={name}]', value)
-        expect(shaped.locator('.row.sel .dim')).to_have_text('Arc R1,234.5 × 234.5 × 123.5° × 45.5')
+        expect(shaped.locator('.row.sel .dim')).to_have_text('Arc R1234.5 × 234.5 × 123.5° × 45.5')
         for target in ['.row.sel .dim', '#view-sel']:
             fits = shaped.evaluate(f'(() => {{ const e = document.querySelector("{target}"); return e.scrollWidth <= e.clientWidth && e.getBoundingClientRect().right <= e.parentElement.getBoundingClientRect().right; }})()')
             assert fits, f'{target} cuts off a long size'
@@ -1049,7 +1049,7 @@ try:
         row('Door').locator('.row-main').click()
         door_spot = spots('Door')
         joined.fill('#editor [name=x]', '-10000')
-        expect(joined.locator('#x-error')).to_have_text('That would move Door past ±10,000 mm.')
+        expect(joined.locator('#x-error')).to_have_text('That would move Door past ±10000 mm.')
         assert spots('Door') == door_spot, f'a move that takes the open door itself past the limit moved it: {spots("Door")}'
         joined.fill('#editor [name=x]', '0')
         expect(joined.locator('#x-error')).to_be_empty()
@@ -1915,14 +1915,14 @@ try:
         groups = planner.locator('section.stock-group')
         expect(groups).to_have_count(2)
         expect(groups.nth(0).locator('.jn')).to_have_text('Birch plywood · 6 mm')
-        expect(groups.nth(0).locator('.dim').first).to_have_text(re.compile(r'^Buy 1 sheet · 2,440 × 1,220 · \d+% waste$'))
+        expect(groups.nth(0).locator('.dim').first).to_have_text(re.compile(r'^Buy 1 sheet · 2440 × 1220 · \d+% waste$'))
         expect(groups.nth(1).locator('.jn')).to_have_text('Pine · 18 mm')
-        expect(groups.nth(1).locator('.dim').first).to_have_text(re.compile(r'^Buy 3 boards · 2,400 × 244 · \d+% waste$'))
+        expect(groups.nth(1).locator('.dim').first).to_have_text(re.compile(r'^Buy 3 boards · 2400 × 244 · \d+% waste$'))
         expect(planner.locator('figure.stock-sheet')).to_have_count(4)
-        expect(planner.locator('figure.stock-sheet figcaption').first).to_have_text(re.compile(r'^Sheet 1 of 1 · 2,440 × 1,220 · 1 piece · \d+% waste$'))
-        expect(groups.nth(1).locator('figcaption').first).to_have_text(re.compile(r'^Board 1 of 3 · 2,400 × 244 · \d pieces? · \d+% waste$'))
+        expect(planner.locator('figure.stock-sheet figcaption').first).to_have_text(re.compile(r'^Sheet 1 of 1 · 2440 × 1220 · 1 piece · \d+% waste$'))
+        expect(groups.nth(1).locator('figcaption').first).to_have_text(re.compile(r'^Board 1 of 3 · 2400 × 244 · \d pieces? · \d+% waste$'))
         expect(planner.locator('.stock-key button')).to_have_count(7)
-        expect(planner.locator('.stock-key button').first).to_have_text('1 Back panel 1,000 × 800')
+        expect(planner.locator('.stock-key button').first).to_have_text('1 Back panel 1000 × 800')
         assert planner.evaluate('[...document.querySelectorAll("figure.stock-sheet svg")].every((svg) => svg.getAttribute("aria-hidden") === "true")')
         sizes = planner.evaluate('[...new Set([...document.querySelectorAll("figure.stock-sheet svg text")].map((t) => getComputedStyle(t).fontSize))]')
         assert sizes == ['11px'], f'diagram text is not all 11 px: {sizes}'
@@ -1998,16 +1998,16 @@ try:
         expect(pine.locator('.own input').nth(1)).to_have_value('244')
         assert planner.evaluate('woodworkingPlanner.project.cutting.stock["pine:18"]') == [{'length': 2400, 'width': 244, 'own': True}]
         pine.locator('.own input').nth(0).fill('50')
-        expect(pine.locator('.own .field-error').nth(0)).to_have_text('Enter a length from 100 to 10,000.')
+        expect(pine.locator('.own .field-error').nth(0)).to_have_text('Enter a length from 100 to 10000.')
         pine.locator('.own input').nth(0).fill('3000')
         expect(pine.locator('.own input').nth(0)).to_be_focused()
-        expect(pine.locator('.dim').first).to_contain_text('3,000 × 244')
+        expect(pine.locator('.dim').first).to_contain_text('3000 × 244')
         pine.locator('select').select_option('2400x144')
         expect(pine.locator('.own')).to_be_hidden()
         expect(pine.locator('p.warn')).to_have_count(6)
-        expect(pine.locator('p.warn').first).to_have_text(re.compile(r'^\w+ \([\d,]+ × 244\) is bigger than the 2,400 × 144 board\. Pick a bigger stock size or make the piece smaller\.$'))
+        expect(pine.locator('p.warn').first).to_have_text(re.compile(r'^\w+ \(\d+ × 244\) is bigger than the 2400 × 144 board\. Pick a bigger stock size or make the piece smaller\.$'))
         expect(planner.locator('#plan-totals')).to_contain_text('6 pieces don’t fit')
-        expect(pine.locator('.dim').first).to_have_text('Buy 0 boards · 2,400 × 144')
+        expect(pine.locator('.dim').first).to_have_text('Buy 0 boards · 2400 × 144')
         expect(pine.locator('figure.stock-sheet')).to_have_count(0)
         expect(planner.locator('#parts li .warn', has_text='Doesn’t fit its stock')).to_have_count(6)
         expect(pine.locator('.stock-warnings')).to_have_attribute('role', 'status')
@@ -2042,10 +2042,10 @@ try:
         expect(grain).to_be_checked()
         expect(planner.locator('#grain-help')).to_have_text('Unticked, the cutting plan may turn this piece a quarter turn to waste less.')
         planner.fill('#editor [name=width]', '2400')
-        expect(groups.nth(0).locator('p.warn')).to_have_text('Back panel (1,000 × 2,400) is too wide for the 2,440 × 1,220 sheet with its grain along the length. Untick Keep the grain along the length for it, or pick a bigger stock size.')
+        expect(groups.nth(0).locator('p.warn')).to_have_text('Back panel (1000 × 2400) is too wide for the 2440 × 1220 sheet with its grain along the length. Untick Keep the grain along the length for it, or pick a bigger stock size.')
         grain.uncheck()
         expect(groups.nth(0).locator('p.warn')).to_have_count(0)
-        expect(planner.locator('.stock-key button', has_text='Back panel')).to_have_text('1 Back panel 2,400 × 1,000')
+        expect(planner.locator('.stock-key button', has_text='Back panel')).to_have_text('1 Back panel 2400 × 1000')
         planner.click('#undo')
         expect(grain).to_be_checked()
         planner.select_option('#field-species', 'mdf')
@@ -2152,7 +2152,7 @@ try:
         rows = group.locator('.stock-row')
         note = group.locator('.stock-note')
         stock_of = lambda: stocked.evaluate('woodworkingPlanner.project.cutting.stock["pine:18"].map((s) => [s.length, s.width, s.own])')
-        expect(group.locator('p.warn')).to_have_text('Wide (500 × 300) is bigger than the 3,000 × 194 board. Pick a bigger stock size or make the piece smaller.')
+        expect(group.locator('p.warn')).to_have_text('Wide (500 × 300) is bigger than the 3000 × 194 board. Pick a bigger stock size or make the piece smaller.')
         expect(stocked.locator('#parts li .warn', has_text='Doesn’t fit its stock')).to_have_count(1)
         warnings_box = '(node) => [getComputedStyle(node).display, node.getBoundingClientRect().width]'
         shown_display, shown_width = group.locator('.stock-warnings').evaluate(warnings_box)
@@ -2169,10 +2169,10 @@ try:
             expect(group.get_by_role('group', name=f'Stock size {row + 1} of 2', exact=True).locator('.own input')).to_have_count(2)
         expect(rows.nth(1).locator('select')).to_be_focused()
         expect(rows.nth(1).locator('select')).to_have_value('2400x94')
-        expect(note).to_have_text('Added 2,400 × 94. 2 stock sizes.')
+        expect(note).to_have_text('Added 2400 × 94. 2 stock sizes.')
         expect(group.locator('.stock-list legend')).to_have_text('Stock sizes (mm)')
-        expect(group.get_by_role('button', name='Remove stock size 3,000 × 194', exact=True)).to_have_count(1)
-        expect(group.get_by_role('button', name='Remove stock size 2,400 × 94', exact=True)).to_have_count(1)
+        expect(group.get_by_role('button', name='Remove stock size 3000 × 194', exact=True)).to_have_count(1)
+        expect(group.get_by_role('button', name='Remove stock size 2400 × 94', exact=True)).to_have_count(1)
         expect(group.get_by_role('combobox', name='Stock size 1 of 2', exact=True)).to_have_value('3000x194')
         assert rows.nth(1).locator('option[value="3000x194"]').evaluate('(o) => o.disabled'), 'a size listed above is offered again'
         assert rows.nth(0).locator('option[value="2400x94"]').evaluate('(o) => o.disabled'), 'a size listed below is offered again'
@@ -2190,8 +2190,8 @@ try:
         assert empty_display != 'none', 'the empty warnings status region left the accessibility tree, so its next warning may go unannounced'
         assert empty_width <= 1, f'the empty warnings region takes up room: {empty_width} px'
         expect(stocked.locator('#parts li .warn', has_text='Doesn’t fit its stock')).to_have_count(0)
-        expect(group.locator('.stock-h .dim')).to_have_text(re.compile(r'^Buy 2 boards · 1 of 3,000 × 194, 1 of 2,000 × 400 · \d+% waste$'))
-        expect(group.locator('figcaption')).to_have_text([re.compile(r'^Board 1 of 2 · 3,000 × 194 · 1 piece · \d+% waste$'), re.compile(r'^Board 2 of 2 · 2,000 × 400 · 1 piece · \d+% waste$')])
+        expect(group.locator('.stock-h .dim')).to_have_text(re.compile(r'^Buy 2 boards · 1 of 3000 × 194, 1 of 2000 × 400 · \d+% waste$'))
+        expect(group.locator('figcaption')).to_have_text([re.compile(r'^Board 1 of 2 · 3000 × 194 · 1 piece · \d+% waste$'), re.compile(r'^Board 2 of 2 · 2000 × 400 · 1 piece · \d+% waste$')])
         expect(rows.locator('.help:visible')).to_have_count(0)
         drawn = group.locator('figure.stock-sheet svg rect.edge').evaluate_all('(edges) => edges.map((e) => [e.width.baseVal.value, e.height.baseVal.value])')
         assert abs(drawn[1][0] / drawn[0][0] - 2000 / 3000) < 0.01 and abs(drawn[1][1] / drawn[0][0] - 400 / 3000) < 0.01, f'the two boards are not drawn to one scale: {drawn}'
@@ -2199,14 +2199,14 @@ try:
         expect(rows).to_have_count(3)
         expect(rows.nth(2).locator('.help')).to_have_text('Not needed for this plan.')
         expect(rows.nth(2).locator('.help')).to_be_visible()
-        rows.nth(2).get_by_role('button', name='Remove stock size 2,400 × 94').click()
+        rows.nth(2).get_by_role('button', name='Remove stock size 2400 × 94').click()
         expect(rows).to_have_count(2)
         expect(rows.nth(1).locator('select')).to_be_focused()
-        expect(note).to_have_text('Removed 2,400 × 94. 2 stock sizes left.')
+        expect(note).to_have_text('Removed 2400 × 94. 2 stock sizes left.')
         rows.nth(0).get_by_role('button').click()
         expect(rows).to_have_count(1)
         expect(rows.nth(0).locator('select')).to_be_focused()
-        expect(note).to_have_text('Removed 3,000 × 194. 1 stock size left.')
+        expect(note).to_have_text('Removed 3000 × 194. 1 stock size left.')
         stocked.keyboard.press('Control+z')
         expect(rows).to_have_count(2)
         for _ in range(2):
@@ -2267,7 +2267,7 @@ try:
         expect(limited_group.locator('.stock-row')).to_have_count(4)
         expect(limited_group.locator('p.warn', has_text=re.compile('^Wide'))).to_have_text('Wide (500 × 300) is bigger than every stock size listed. Replace one with a bigger stock size or make the piece smaller.')
         expect(limited_group.locator('p.warn', has_text=re.compile('^Across'))).to_have_text('Across (100 × 400) is too wide for every stock size listed with its grain along the length. Untick Keep the grain along the length for it, or replace one with a bigger stock size.')
-        limited_group.get_by_role('button', name='Remove stock size 2,400 × 94', exact=True).click()
+        limited_group.get_by_role('button', name='Remove stock size 2400 × 94', exact=True).click()
         expect(limited_group.locator('.stock-row')).to_have_count(3)
         expect(limited_group.locator('p.warn', has_text=re.compile('^Wide'))).to_have_text('Wide (500 × 300) is bigger than every stock size listed. Add a bigger stock size or make the piece smaller.')
         expect(limited_group.locator('p.warn', has_text=re.compile('^Across'))).to_have_text('Across (100 × 400) is too wide for every stock size listed with its grain along the length. Untick Keep the grain along the length for it, or add a bigger stock size.')
@@ -2437,7 +2437,7 @@ try:
         keyed.locator('#parts li').first.locator('.row-main').click()
         keyed.fill('#editor [name=name]', long_name)
         keyed.keyboard.press('Escape')
-        expect(keyed.locator('.stock-key button').first).to_have_text(f'1 {long_name} 1,000 × 800')
+        expect(keyed.locator('.stock-key button').first).to_have_text(f'1 {long_name} 1000 × 800')
         assert keyed.evaluate(clipped_keys) == [], 'at 1280 px a key button cuts off its label'
         keyed.add_style_tag(content='.stock-key button { font-size: 24px !important; }')
         assert keyed.evaluate(clipped_keys) == [], 'with text at 200% a key button cuts off its label'
