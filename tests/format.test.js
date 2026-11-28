@@ -9,9 +9,11 @@ import {
   fieldText,
   floorLen,
   gaugeText,
+  inExactMm,
   isRounded,
   len,
   lenUnit,
+  nailSize,
   num,
   parseGauge,
   parseLength,
@@ -299,6 +301,29 @@ test('a gauge field takes a gauge with a trailing point once typing is over', ()
   const refused = { error: 'Enter a gauge #3, #4, #6, #8, #9, #10, #12 or #14, or a diameter such as 4mm.' };
   for (const text of ['#7.', '7.', '8..']) assert.deepEqual(parseGauge(text), refused, text);
   assert.deepEqual(parseGauge('#7.', { typing: true }), refused);
+});
+
+test('inExactMm prints every kept decimal in millimetres with no ≈ and puts the unit back', () => {
+  for (const unit of ['mm', 'in16', 'in32']) {
+    setUnits(unit);
+    assert.equal(inExactMm(() => len(630.5)), '630.5');
+    assert.equal(inExactMm(() => len(17.4625)), '17.4625');
+    assert.equal(inExactMm(() => dims([600.04, 244, 19.05])), '600.04 × 244 × 19.05');
+    assert.equal(inExactMm(() => isRounded(17.4625)), false);
+    assert.equal(inExactMm(() => screwSize(4, 40.5)), '4 × 40.5');
+    assert.equal(inExactMm(() => nailSize(2.3, 50.8)), '2.3 × 50.8');
+    assert.equal(units().id, unit);
+    assert.throws(() => inExactMm(() => {
+      throw new Error('stop');
+    }), /stop/);
+    assert.equal(units().id, unit);
+  }
+  setUnits('mm');
+  assert.equal(len(17.4625), '17.5');
+  assert.equal(screwSize(4, 40.55), '4 × 40.6');
+  assert.equal(nailSize(2.25, 50.8), '2.3 × 50.8');
+  setUnits('in16');
+  assert.equal(nailSize(2.3, 50.8), '2.3 mm × 2');
 });
 
 test('volume, face and weight read in timber units in inches', () => {
