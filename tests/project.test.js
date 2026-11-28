@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { legacyPose, makePart, makeShape } from '../docs/app/src/model.js';
+import { legacyPose, makePart, makeShape, overlaps, projectBounds } from '../docs/app/src/model.js';
+import { inchSize } from '../docs/app/src/format.js';
+import { touchingParts } from '../docs/app/src/joints.js';
 import { joinParts, updateJoint, worldBounds } from '../docs/app/src/joints.js';
 import { parseProject, serialize, starterProject } from '../docs/app/src/project.js';
 
@@ -131,4 +133,45 @@ test('a version 6 file, with cut joints and cutting settings but saved before th
   );
   assert.deepEqual(loaded.cutting, cutting);
   assert.equal(JSON.parse(serialize(loaded)).version, 8);
+});
+
+const withoutIds = (project) => ({ ...project, parts: project.parts.map(({ id, ...rest }) => rest) });
+const GEOMETRY = ['length', 'width', 'thickness', 'x', 'y', 'z'];
+
+test('the inch example is the same bookshelf in stock inch sizes, with nothing rounded', () => {
+  const shelf = starterProject({ inches: true });
+  const metric = starterProject();
+  assert.equal(shelf.parts.length, 7);
+  assert.deepEqual(shelf.parts.map((part) => [part.name, part.pose, part.species]), metric.parts.map((part) => [part.name, part.pose, part.species]));
+  for (const part of shelf.parts) {
+    for (const field of GEOMETRY) assert.ok(part[field] === 0 || inchSize(part[field]), `${part.name} ${field} ${part[field]} is not an inch size`);
+  }
+  const box = projectBounds(shelf.parts);
+  assert.deepEqual(['x', 'y', 'z'].map((axis) => Math.round((box.max[axis] - box.min[axis]) * 1e5) / 1e5), [812.8, 1009.65, 241.3]);
+  assert.deepEqual(overlaps(shelf.parts), []);
+  const sides = shelf.parts.filter((part) => part.name === 'Side').map((part) => part.id);
+  for (const part of shelf.parts.slice(3)) {
+    const touching = touchingParts(shelf.parts, part.id).map((other) => other.id);
+    assert.ok(sides.every((id) => touching.includes(id)) && touching.includes(shelf.parts[0].id), `${part.name} at ${part.y} does not touch both sides and the back`);
+  }
+  assert.deepEqual(shelf.cutting, { kerf: 3.175, trim: 0, stock: {} });
+});
+
+test('the millimetre example is unchanged and carries a 3 mm kerf; both examples save and load back at version 8', () => {
+  const metric = starterProject();
+  assert.deepEqual(metric.cutting, { kerf: 3, trim: 0, stock: {} });
+  assert.deepEqual(metric.parts.map((part) => GEOMETRY.map((field) => part[field])), [
+    [1000, 800, 6, 0, 0, 0],
+    [1000, 244, 18, 0, 0, 6],
+    [1000, 244, 18, 782, 0, 6],
+    [764, 244, 18, 18, 0, 6],
+    [764, 244, 18, 18, 327.3, 6],
+    [764, 244, 18, 18, 654.7, 6],
+    [764, 244, 18, 18, 982, 6],
+  ]);
+  for (const example of [metric, starterProject({ inches: true })]) {
+    const text = serialize(example);
+    assert.match(text, /"version": 8/);
+    assert.deepEqual(withoutIds(parseProject(text)), withoutIds(example));
+  }
 });

@@ -1,6 +1,7 @@
 import { legacyPose, makePart, newId, partFromFile, roundMm } from './model.js';
 import { JOINT_FIELDS, JOINT_FIELD_DEFAULTS, JOINT_KINDS, jointFieldValue } from './joints.js';
-import { cuttingFromFile, cuttingToFile } from './cutplan.js';
+import { cuttingFromFile, cuttingToFile, newCutting } from './cutplan.js';
+import { exactMm } from './format.js';
 
 export const FORMAT = 'woodworking-planner';
 export const FORMAT_VERSION = 8;
@@ -61,27 +62,28 @@ export function parseProject(text) {
   return { name, parts, joints, cutting };
 }
 
-export function starterProject() {
-  const sheet = 18;
-  const depth = 244;
-  const width = 800;
-  const height = 1000;
+const METRIC_SHELF = { sheet: 18, back: 6, depth: 244, width: 800, height: 1000 };
+const INCH_SHELF = { sheet: 0.75, back: 0.25, depth: 9.25, width: 32, height: 39.75 };
+
+export function starterProject({ inches = false } = {}) {
+  const scale = inches ? 25.4 : 1;
+  const { sheet, back, depth, width, height } = Object.fromEntries(Object.entries(inches ? INCH_SHELF : METRIC_SHELF).map(([key, value]) => [key, exactMm(value * scale)]));
   const inner = width - 2 * sheet;
-  const gap = (height - 4 * sheet) / 3;
+  const gap = inches ? exactMm(12.25 * scale) : (height - 4 * sheet) / 3;
   const shelf = (name, y) =>
-    makePart({ name, length: inner, width: depth, thickness: sheet, pose: legacyPose('xzy'), x: sheet, y: roundMm(y), z: 6 });
+    makePart({ name, length: exactMm(inner), width: depth, thickness: sheet, pose: legacyPose('xzy'), x: sheet, y: inches ? exactMm(y) : roundMm(y), z: back });
   return {
     name: 'Small bookshelf',
     parts: [
-      makePart({ name: 'Back panel', length: height, width, thickness: 6, pose: legacyPose('yxz'), species: 'birchPlywood' }),
-      makePart({ name: 'Side', length: height, width: depth, thickness: sheet, pose: legacyPose('yzx'), z: 6 }),
-      makePart({ name: 'Side', length: height, width: depth, thickness: sheet, pose: legacyPose('yzx'), x: width - sheet, z: 6 }),
+      makePart({ name: 'Back panel', length: height, width, thickness: back, pose: legacyPose('yxz'), species: 'birchPlywood' }),
+      makePart({ name: 'Side', length: height, width: depth, thickness: sheet, pose: legacyPose('yzx'), z: back }),
+      makePart({ name: 'Side', length: height, width: depth, thickness: sheet, pose: legacyPose('yzx'), x: exactMm(width - sheet), z: back }),
       shelf('Bottom', 0),
       shelf('Shelf', sheet + gap),
       shelf('Shelf', 2 * (sheet + gap)),
       shelf('Top', height - sheet),
     ],
     joints: [],
+    cutting: newCutting(inches),
   };
 }
-
