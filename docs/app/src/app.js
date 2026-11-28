@@ -799,9 +799,12 @@ function includesText({ lengthItems, widthItems }, short = false) {
 const measured = ({ value, unit }) => `${value} ${unit}`;
 const headings = (table) => [...document.querySelectorAll(`${table} thead th`)].map((th) => th.textContent);
 
-function lookAlikes(rows) {
+function exactLines(rows, exactTexts) {
   const keys = rows.map((cells) => cells?.map((text) => text.replace(/^≈ /, '')).join('\n'));
-  return keys.map((key) => key !== undefined && keys.indexOf(key) !== keys.lastIndexOf(key));
+  if (!keys.some((key) => key !== undefined && keys.indexOf(key) !== keys.lastIndexOf(key))) return [];
+  const exact = exactTexts();
+  const tellsApart = (key, index) => key !== undefined && keys.some((other, at) => other === key && exact[at] !== exact[index]);
+  return keys.map((key, index) => (tellsApart(key, index) ? exact[index] : undefined));
 }
 
 const exactLine = (text) => element('span', 'shape-note', `Exact, in mm: ${text}`);
@@ -818,8 +821,10 @@ function renderCutList() {
     const face = (row.count * row.area) / 1e6;
     return { cutFrom: blankText(row.piece, row), note: cutNote(row), wood: SPECIES[row.species].label, volume: measured(volume(cubic)), area: measured(area(face)) };
   });
-  const alike = lookAlikes(texts.map((text) => [text.cutFrom + text.note, text.wood, text.volume, text.area]));
-  const exact = alike.some(Boolean) ? inExactMm(exactCutFrom) : [];
+  const exact = exactLines(
+    texts.map((text) => [text.cutFrom + text.note, text.wood, text.volume, text.area]),
+    () => inExactMm(exactCutFrom),
+  );
   $('cut-rows').replaceChildren(
     ...rows.map((row, index) => {
       const tr = document.createElement('tr');
@@ -840,7 +845,7 @@ function renderCutList() {
         tr.append(td);
       });
       if (text.note) tr.children[1].append(element('span', 'shape-note', text.note));
-      if (alike[index]) tr.children[1].append(exactLine(exact[index]));
+      if (exact[index]) tr.children[1].append(exactLine(exact[index]));
       return tr;
     }),
   );
@@ -1527,7 +1532,10 @@ const USED_ON_SHOWN = 2;
 function renderHardware() {
   const rows = hardwareList(project);
   const labels = headings('.hardware-list');
-  const alike = lookAlikes(rows.map((row) => (row.size ? [row.item, hardwareSize(row).text] : undefined)));
+  const exact = exactLines(
+    rows.map((row) => (row.size ? [row.item, hardwareSize(row).text] : undefined)),
+    () => inExactMm(() => rows.map((row) => hardwareSize(row).text)),
+  );
   $('hardware-rows').replaceChildren(
     ...rows.map((row, index) => {
       const tr = document.createElement('tr');
@@ -1546,7 +1554,7 @@ function renderHardware() {
         td.dataset.label = labels[i];
         tr.append(td);
       });
-      if (alike[index]) tr.children[2].append(exactLine(inExactMm(() => hardwareSize(row).text)));
+      if (exact[index]) tr.children[2].append(exactLine(exact[index]));
       return tr;
     }),
   );
