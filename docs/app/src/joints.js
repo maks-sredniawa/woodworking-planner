@@ -838,14 +838,15 @@ export function changePart(project, next) {
   return unlessLockedPieceMoves(project, { ...project, parts: project.parts.map((part) => (part.id === next.id ? next : part)) });
 }
 
-const whole = (most) => (raw) => {
-  const value = Number(raw);
-  return raw !== '' && Number.isInteger(value) && value >= 0 && value <= most ? value : undefined;
-};
-const counted = (most) => (raw) => {
-  const value = whole(most)(raw);
-  return value >= 1 ? value : undefined;
-};
+const whole = (most, least = 0) =>
+  Object.assign(
+    (raw) => {
+      const value = Number(raw);
+      return raw !== '' && Number.isInteger(value) && value >= least && value <= most ? value : undefined;
+    },
+    { range: { least, most } },
+  );
+const counted = (most) => whole(most, 1);
 const millimetres = (most) =>
   Object.assign(
     (raw) => {
@@ -919,6 +920,7 @@ export function jointFieldValue(kind, field, raw) {
 }
 
 export const jointLimit = (kind, field) => JOINT_FIELDS[kind]?.[field]?.most;
+export const jointCountRange = (kind, field) => JOINT_FIELDS[kind]?.[field]?.range;
 
 export function suggestedSizes(project, joint) {
   const part = findPart(project, joint.part);

@@ -1033,8 +1033,7 @@ try:
         expect(door_card.locator('[data-jf-act=remove]')).not_to_have_attribute('aria-disabled', 'true')
         door_card.locator('[data-jf=count]').fill('0')
         door_card.locator('[data-jf=screwsEach]').fill('-1')
-        expect(door_card.locator('.joint-error')).to_contain_text('at least 1')
-        expect(door_card.locator('.joint-error')).to_contain_text('0 or more')
+        expect(door_card.locator('.joint-error')).to_have_text('Enter a whole number from 1 to 100. Enter a whole number from 0 to 500.')
         door_card.locator('[data-jf=screwsEach]').fill('6')
         expect(door_card.locator('.joint-error')).to_be_empty()
         expect(door_card.locator('[data-jf=count]')).to_have_value('3')
@@ -2550,7 +2549,8 @@ try:
             {'name': 'Leg', 'length': 700, 'width': 45, 'thickness': 45, 'pose': '+y+z+x'},
             {'name': 'Rail', 'length': 600, 'width': 80, 'thickness': 24, 'pose': '+x+y+z', 'x': 45, 'y': 600, 'z': 10},
             {'name': 'Far leg', 'length': 700, 'width': 45, 'thickness': 45, 'pose': '+y+z+x', 'x': 645},
-            {'name': 'Cap', 'length': 45, 'width': 45, 'thickness': 18, 'pose': '+z+x+y', 'x': 645, 'y': 700}]})
+            {'name': 'Cap', 'length': 45, 'width': 45, 'thickness': 18, 'pose': '+z+x+y', 'x': 645, 'y': 700},
+            {'name': 'Brace', 'length': 600, 'width': 80, 'thickness': 24, 'pose': '+x+y+z', 'x': 45, 'y': 100, 'z': 10}]})
         capped = browser.new_page(viewport={'width': 1280, 'height': 900})
         capped.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         capped.on('pageerror', lambda e: errors.append(str(e)))
@@ -2575,6 +2575,11 @@ try:
             expect(control).to_have_attribute('aria-invalid', 'true')
             expect(control).to_have_value(typed)
 
+        def accepted(title, field, typed):
+            control = card_of(title).locator(f'[data-jf={field}]')
+            control.fill(typed)
+            expect(control).not_to_have_attribute('aria-invalid', 'true')
+
         for piece, kind, other in [('Rail', 'tenon', 'Leg'), ('Rail', 'screws', 'Far leg'), ('Cap', 'nails', 'Far leg')]:
             pick(piece)
             capped.click('#joint-add-open')
@@ -2586,6 +2591,19 @@ try:
         refused('Mortise and tenon', 'length', '20000', 'Enter a length up to 45, the depth of Leg there, or tick Through tenon.')
         refused('Mortise and tenon', 'length', '0', 'Enter a size above 0, up to 10000 mm.')
         refused('Screws', 'length', '600', 'Enter a size above 0, up to 500 mm.')
+        accepted('Screws', 'length', '40')
+        refused('Screws', 'count', '600', 'Enter a whole number from 1 to 500.')
+        refused('Screws', 'count', '0', 'Enter a whole number from 1 to 500.')
+        accepted('Screws', 'count', '4')
+        pick('Brace')
+        capped.click('#joint-add-open')
+        capped.select_option('#joint-kind', 'bracket')
+        capped.select_option('#joint-other', label='Leg')
+        capped.click('#joint-add-ok')
+        refused('Angle bracket', 'screwsEach', '150', 'Enter a whole number from 0 to 100.')
+        refused('Angle bracket', 'screwsEach', '-1', 'Enter a whole number from 0 to 100.')
+        accepted('Angle bracket', 'screwsEach', '4')
+        pick('Rail')
         capped.get_by_role('combobox', name='Units', exact=True).select_option('in16')
         refused('Screws', 'length', '600mm', 'Enter a size above 0, up to 19 5/8 in.')
         pick('Cap')
