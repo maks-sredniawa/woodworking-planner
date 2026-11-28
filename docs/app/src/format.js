@@ -163,7 +163,9 @@ export function parseLength(text, { unit = current.id, typing = false, fixed = f
 
 const GAUGES = [[2.5, 3], [3, 4], [3.5, 6], [4, 8], [4.5, 9], [5, 10], [5.5, 12], [6.5, 14]];
 const GAUGE_REACH_MM = 0.25;
-export const GAUGE_ERROR = `Enter a gauge ${GAUGES.slice(0, -1).map(([, gauge]) => `#${gauge}`).join(', ')} or #${GAUGES.at(-1)[1]}, or a diameter such as 4mm.`;
+const GAUGE_LIST = `${GAUGES.slice(0, -1).map(([, gauge]) => `#${gauge}`).join(', ')} or #${GAUGES.at(-1)[1]}`;
+export const gaugeError = (most) => `Enter a gauge ${GAUGE_LIST}, or a diameter ${most === undefined ? 'such as 4mm' : `above 0, up to ${num(most)} mm`}.`;
+const GAUGE_ERROR = gaugeError();
 
 export function gaugeOf(diameter) {
   const nearest = GAUGES.reduce((best, each) => (Math.abs(each[0] - diameter) < Math.abs(best[0] - diameter) ? each : best));

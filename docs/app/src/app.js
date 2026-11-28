@@ -70,7 +70,7 @@ import {
   dims,
   fieldText,
   floorLen,
-  GAUGE_ERROR,
+  gaugeError,
   area,
   gaugeOf,
   gaugeText,
@@ -1092,7 +1092,6 @@ function stopNote(joint) {
 }
 
 const JOINT_ERRORS = {
-  gauge: GAUGE_ERROR,
   deg: 'Enter an angle from 1° to 270°.',
   open: 'Enter an angle from 0° up to how far it opens.',
   apart: 'These pieces no longer touch, so there are no sizes to suggest.',
@@ -1439,6 +1438,7 @@ function refusalMessage({ refused, piece, reason }, control) {
   if (reason) return reason;
   if (control.dataset.jf === 'open') return JOINT_ERRORS.open;
   if (['count', 'whole'].includes(control.dataset.check)) return jointCountError(control);
+  if (control.dataset.check === 'gauge') return gaugeError(jointLimit(jointKind(control), control.dataset.jf));
   return JOINT_ERRORS[control.dataset.check] ?? jointSizeError(control);
 }
 
