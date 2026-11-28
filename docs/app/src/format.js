@@ -22,7 +22,7 @@ const roundAway = (value) => Math.sign(value) * Math.floor(Math.abs(value) + 0.5
 const tenths = (value) => roundAway(exactMm(value * 10)) / 10 + 0;
 const sixteenths = (value, den) => roundAway(exactMm((value / INCH) * den));
 
-export const num = (value) => `${Number(value).toLocaleString('en-GB', { maximumFractionDigits: 1 })}`;
+export const num = (value) => String(tenths(Number(value)));
 
 function gcd(a, b) {
   return b ? gcd(b, a % b) : a;
