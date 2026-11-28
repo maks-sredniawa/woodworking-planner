@@ -1909,6 +1909,7 @@ function changeUnits(id) {
   view.setFloorGrid(units().floor, units().block);
   render();
   if (swapped) view.fit();
+  announce($('units-note'), swapped ? `Switched to the ${inInches() ? 'inch' : 'millimetre'} example.` : '');
 }
 $('units').addEventListener('change', (event) => changeUnits(event.target.value));
 renderUnitTexts();
