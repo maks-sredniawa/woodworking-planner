@@ -65,7 +65,7 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
   }
 
   function showError(input, message) {
-    const note = root.querySelector(`[id="${input.id}-error"]`);
+    const note = input.closest('.field').querySelector(`[id="${input.id}-error"]`);
     if (note.textContent !== (message ?? '')) note.textContent = message ?? '';
     if (message) {
       input.setAttribute('aria-invalid', 'true');
@@ -164,10 +164,10 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
     pick.append(select);
     const own = element('div', 'duo own');
     own.append(ownField(group.key, 'length', `Length (${unitName()})`), ownField(group.key, 'width', `Width (${unitName()})`));
-    const warnings = element('div', 'stock-warnings');
+    const warnings = Object.assign(element('div', 'stock-warnings'), { role: 'status' });
     const diagrams = element('div', 'stock-diagrams');
     node.append(heading, pick, own, warnings, diagrams);
-    const controls = { node, heading, select, own, warnings, diagrams };
+    const controls = { node, heading, select, own, warnings, warned: null, diagrams };
     sections.set(group.key, controls);
     return controls;
   }
@@ -202,9 +202,11 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
       input.value = fieldText(group.stock[input.dataset.side]);
       showError(input, null);
     }
-    controls.warnings.replaceChildren(
-      ...group.misfits.map((misfit) => Object.assign(element('p', 'warn', misfitText(misfit, group)), { role: 'status' })),
-    );
+    const warned = group.misfits.map((misfit) => misfitText(misfit, group));
+    if (warned.join('\n') !== controls.warned) {
+      controls.warned = warned.join('\n');
+      controls.warnings.replaceChildren(...warned.map((text) => element('p', 'warn', text)));
+    }
     const focused = controls.diagrams.contains(document.activeElement) ? document.activeElement.dataset.pick : null;
     controls.diagrams.replaceChildren(...group.runs.map((run) => figure(run, group)));
     if (focused) controls.diagrams.querySelector(`[data-pick="${focused}"]`)?.focus();
@@ -442,8 +444,10 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
     drawings.clear();
     plan.groups.forEach((group, i) => {
       const each = section(group);
+      const shown = each.node.isConnected;
+      if (!shown) fillSection(each, group);
       if (nodes.groups.children[i] !== each.node) nodes.groups.insertBefore(each.node, nodes.groups.children[i] ?? null);
-      fillSection(each, group);
+      if (shown) fillSection(each, group);
     });
     redraw();
   }
