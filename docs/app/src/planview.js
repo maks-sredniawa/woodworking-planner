@@ -43,6 +43,7 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
   let selected = null;
   let roundedSizes = false;
   const size = (length, width) => dims([length, width]);
+  const stockSizes = (group) => [group.stock.length, group.stock.width];
 
   const measure = (() => {
     const context = document.createElement('canvas').getContext('2d');
@@ -127,14 +128,18 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
 
   const cachedGroup = (key) => cached.plan?.groups.find((group) => group.key === key);
 
-  function stockSelect(key, kind) {
+  function presetOptions(group) {
+    return STOCK_PRESETS[group.kind].map((preset) => {
+      const node = Object.assign(document.createElement('optgroup'), { label: preset.label });
+      node.append(...preset.sizes.map((each) => new Option(size(each.length, each.width), presetValue(each))));
+      return node;
+    });
+  }
+
+  function stockSelect(group) {
+    const { key } = group;
     const select = document.createElement('select');
-    for (const preset of STOCK_PRESETS[kind]) {
-      const group = Object.assign(document.createElement('optgroup'), { label: preset.label });
-      group.append(...preset.sizes.map((each) => new Option(size(each.length, each.width), presetValue(each))));
-      select.append(group);
-    }
-    select.append(new Option('Own size…', OWN));
+    select.append(...presetOptions(group), new Option('Own size…', OWN));
     select.addEventListener('change', () => {
       const current = cachedGroup(key)?.stock;
       if (!current) return;
@@ -154,7 +159,7 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
     node.dataset.group = group.key;
     const heading = element('h3', 'stock-h');
     heading.append(element('span', 'jn'), ' ', element('span', 'dim'));
-    const select = stockSelect(group.key, group.kind);
+    const select = stockSelect(group);
     const pick = element('label', 'stock-pick', `Stock size (${unitName()}) `);
     pick.append(select);
     const own = element('div', 'duo own');
@@ -177,12 +182,18 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
     return `${piece} is bigger than the ${stock} ${word}. Pick a bigger stock size or make the piece smaller.`;
   }
 
-  function fillSection(controls, group) {
-    const [name, summary] = controls.heading.querySelectorAll('span');
-    name.textContent = `${SPECIES[group.species].label} · ${dims([group.thickness])} ${unitName()}`;
+  const groupTitle = (group) => `${SPECIES[group.species].label} · ${dims([group.thickness])} ${unitName()}`;
+
+  function buyLine(group) {
     const count = group.sheets.length;
     const waste = count ? ` · ${percent(group.waste)} waste` : '';
-    summary.textContent = `Buy ${count} ${stockWord(group.kind, count)} · ${size(group.stock.length, group.stock.width)}${waste}`;
+    return `Buy ${count} ${stockWord(group.kind, count)} · ${size(group.stock.length, group.stock.width)}${waste}`;
+  }
+
+  function fillSection(controls, group) {
+    const [name, summary] = controls.heading.querySelectorAll('span');
+    name.textContent = groupTitle(group);
+    summary.textContent = buyLine(group);
     const preset = STOCK_PRESETS[group.kind].some((each) => each.sizes.some((one) => presetValue(one) === presetValue(group.stock)));
     controls.select.value = group.stock.own || !preset ? OWN : presetValue(group.stock);
     controls.own.hidden = controls.select.value !== OWN;
@@ -265,6 +276,16 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
     return `${kept.trimEnd()}…`;
   }
 
+  const drawnSizes = (sheet) => sheet.placements.flatMap((each) => [each.length, each.width]);
+
+  function offcutLabel(offcut, box) {
+    const text = `${len(offcut.length)} × ${len(offcut.width)}`;
+    if (measure(text, true) + 2 * CHIP_PAD_PX > box.width || LINE_PX + 4 > box.height) return null;
+    const label = svgNode('text', { x: box.x + box.width / 2, y: box.y + box.height / 2 + 4, 'text-anchor': 'middle' }, 'mono muted note');
+    label.textContent = text;
+    return label;
+  }
+
   function pieceLabel(placement, box, keepClear) {
     const centre = [box.x + box.width / 2, box.y + box.height / 2];
     const room = box.width - 2 * CHIP_PAD_PX - 4;
@@ -280,6 +301,10 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
       return chip(...centre, [{ text: number, width: measure(number) }], box, keepClear);
     }
     return null;
+  }
+
+  function pieceRect(placement, box, group, picked) {
+    return svgNode('rect', { ...box, fill: SPECIES[group.species].color, 'data-id': placement.id }, placement.number === picked ? 'piece sel' : 'piece');
   }
 
   function draw(svg, { sheet, group, picked }) {
@@ -308,19 +333,12 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
       },
     }));
     const ordered = [...boxes].sort((a, b) => (a.placement.number === picked) - (b.placement.number === picked));
-    for (const { placement, box } of ordered) {
-      const rect = svgNode('rect', { ...box, fill: SPECIES[group.species].color, 'data-id': placement.id }, placement.number === picked ? 'piece sel' : 'piece');
-      layers.push(rect);
-    }
+    for (const { placement, box } of ordered) layers.push(pieceRect(placement, box, group, picked));
     for (const offcut of sheet.offcuts) {
       const box = { x: at(offcut.x), y: at(offcut.y), width: offcut.length * scale, height: offcut.width * scale };
       layers.push(svgNode('rect', box, 'offcut'));
-      const text = `${len(offcut.length)} × ${len(offcut.width)}`;
-      if (measure(text, true) + 2 * CHIP_PAD_PX <= box.width && LINE_PX + 4 <= box.height) {
-        const label = svgNode('text', { x: box.x + box.width / 2, y: box.y + box.height / 2 + 4, 'text-anchor': 'middle' }, 'mono muted note');
-        label.textContent = text;
-        layers.push(label);
-      }
+      const label = offcutLabel(offcut, box);
+      if (label) layers.push(label);
     }
     let grainBox = null;
     if (SPECIES[group.species].grain && outline.height >= LINE_PX + 6) {
@@ -408,9 +426,8 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
     const empty = project.parts.length === 0;
     nodes.empty.hidden = !empty;
     const plan = planOf(project);
-    roundedSizes = plan.groups.some((group) =>
-      [group.thickness, group.stock.length, group.stock.width, ...group.sheets.flatMap((sheet) => sheet.placements.flatMap((each) => [each.length, each.width]))].some(isRounded),
-    ) || cutList(project.parts).some((row) => row.shape === 'dowel' && [row.width, row.length].some(isRounded));
+    roundedSizes = plan.groups.some((group) => [group.thickness, ...stockSizes(group), ...group.sheets.flatMap(drawnSizes)].some(isRounded))
+      || cutList(project.parts).some((row) => row.shape === 'dowel' && [row.width, row.length].some(isRounded));
     totals(plan);
     if (empty) nodes.totals.hidden = true;
     rods(project);

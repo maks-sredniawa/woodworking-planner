@@ -64,10 +64,10 @@ export function defaultStock(kind, pieces, trim = 0) {
   return best?.fitting ? best.stock : FALLBACK_STOCK[kind];
 }
 
-function stockFor(key, kind, pieces, settings) {
-  const chosen = settings.stock?.[key];
+function stockFor(group, settings) {
+  const chosen = settings.stock?.[group.key];
   if (chosen) return { length: chosen.length, width: chosen.width, own: Boolean(chosen.own), chosen: true };
-  return { ...defaultStock(kind, pieces, settings.trim), own: false, chosen: false };
+  return { ...defaultStock(group.kind, group.pieces, settings.trim, group.thickness), own: false, chosen: false };
 }
 
 export function stockGroups(pieces, settings = DEFAULT_CUTTING) {
@@ -79,7 +79,7 @@ export function stockGroups(pieces, settings = DEFAULT_CUTTING) {
   }
   const kindOrder = { sheet: 0, board: 1 };
   return [...byKey.values()]
-    .map((group) => ({ ...group, stock: stockFor(group.key, group.kind, group.pieces, settings) }))
+    .map((group) => ({ ...group, stock: stockFor(group, settings) }))
     .sort(
       (a, b) =>
         kindOrder[a.kind] - kindOrder[b.kind] ||
