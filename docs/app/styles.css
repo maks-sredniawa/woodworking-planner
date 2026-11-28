@@ -412,7 +412,7 @@ main {
 .stock-row button, .stock-add { height: 34px; }
 .stock-add { justify-self: start; }
 .stock-warnings { display: grid; gap: 4px; }
-.stock-warnings:empty { display: none; }
+.stock-warnings:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .stock-warnings .warn { margin: 0; }
 .stock-diagrams { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .stock-diagrams:empty { display: none; }

@@ -2154,6 +2154,9 @@ try:
         stock_of = lambda: stocked.evaluate('woodworkingPlanner.project.cutting.stock["pine:18"].map((s) => [s.length, s.width, s.own])')
         expect(group.locator('p.warn')).to_have_text('Wide (500 × 300) is bigger than the 3,000 × 194 board. Pick a bigger stock size or make the piece smaller.')
         expect(stocked.locator('#parts li .warn', has_text='Doesn’t fit its stock')).to_have_count(1)
+        warnings_box = '(node) => [getComputedStyle(node).display, node.getBoundingClientRect().width]'
+        shown_display, shown_width = group.locator('.stock-warnings').evaluate(warnings_box)
+        assert shown_display != 'none' and shown_width > 1, f'the misfit warnings are not shown: {shown_display}, {shown_width}'
         expect(stocked.locator('#rounded-note')).to_be_hidden()
         expect(rows.nth(0)).not_to_have_attribute('role', re.compile('.'))
         expect(rows.nth(0)).not_to_have_attribute('aria-label', re.compile('.'))
@@ -2181,6 +2184,9 @@ try:
         group.locator('.stock-add').click()
         rows.nth(1).locator('select').select_option('2000x400')
         expect(group.locator('p.warn')).to_have_count(0)
+        empty_display, empty_width = group.locator('.stock-warnings').evaluate(warnings_box)
+        assert empty_display != 'none', 'the empty warnings status region left the accessibility tree, so its next warning may go unannounced'
+        assert empty_width <= 1, f'the empty warnings region takes up room: {empty_width} px'
         expect(stocked.locator('#parts li .warn', has_text='Doesn’t fit its stock')).to_have_count(0)
         expect(group.locator('.stock-h .dim')).to_have_text(re.compile(r'^Buy 2 boards · 1 of 3,000 × 194, 1 of 2,000 × 400 · \d+% waste$'))
         expect(group.locator('figcaption')).to_have_text([re.compile(r'^Board 1 of 2 · 3,000 × 194 · 1 piece · \d+% waste$'), re.compile(r'^Board 2 of 2 · 2,000 × 400 · 1 piece · \d+% waste$')])
