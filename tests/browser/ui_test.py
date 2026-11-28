@@ -1930,6 +1930,28 @@ try:
         expect(planner.locator('.stock-key button[aria-pressed=true]')).to_have_count(1)
         expect(planner.locator('.stock-key button[aria-pressed=true]')).to_be_focused()
         expect(planner.locator('figure.stock-sheet rect.sel')).to_have_count(1)
+        side_spot = lambda: planner.evaluate('JSON.stringify(woodworkingPlanner.project.parts.map((p) => [p.x, p.y, p.z]))')
+        before_keys = side_spot()
+        picked_key = planner.locator('.stock-key button[aria-pressed=true]')
+        for key in ('Delete', 'Backspace', 'ArrowRight', 'Shift+ArrowUp'):
+            planner.keyboard.press(key)
+        expect(planner.locator('#parts li')).to_have_count(7)
+        assert side_spot() == before_keys, 'a key from the plan moved or deleted the picked piece'
+        expect(picked_key).to_be_focused()
+        planner.keyboard.press('Escape')
+        expect(planner.locator('.row.sel')).to_have_count(0)
+        for elsewhere in ('#view-plan', '#save-file'):
+            side.click()
+            planner.focus(elsewhere)
+            for key in ('Delete', 'Backspace', 'ArrowRight', 'Shift+ArrowUp'):
+                planner.keyboard.press(key)
+            expect(planner.locator('#parts li')).to_have_count(7)
+            assert side_spot() == before_keys, f'a key from {elsewhere} moved or deleted the picked piece'
+        planner.focus('#viewport canvas')
+        planner.keyboard.press('ArrowRight')
+        assert side_spot() != before_keys, 'an arrow key from the 3D view no longer moves the picked piece'
+        planner.keyboard.press('Control+z')
+        assert side_spot() == before_keys
         planner.locator('figure.stock-sheet rect.piece[data-id]').first.click()
         expect(planner.locator('.row.sel .nm')).to_have_text('Back panel')
 

@@ -1864,12 +1864,13 @@ const ARROWS = {
 };
 
 const onBoardKeys = (target) => Boolean(target.closest('.view, #parts'));
+const onPieceKeys = (target) => target === document.body || Boolean(target.closest?.('.view, .parts, .inspector, .add-bar'));
 
 document.addEventListener('keydown', (event) => {
   if (outlineEditor.isOpen() || event.target.closest?.('#outline-dialog')) return;
   const typing = event.target.closest('textarea, input:not([type="radio"], [type="checkbox"])');
   const inField = event.target.closest('input, select, textarea');
-  if (event.key in ARROWS && selectedId && !event.ctrlKey && !event.metaKey && !inField) {
+  if (event.key in ARROWS && selectedId && !event.ctrlKey && !event.metaKey && !inField && onPieceKeys(event.target)) {
     event.preventDefault();
     const [axis, sign] = ARROWS[event.key](event.altKey);
     nudge(axis, sign * (event.shiftKey ? units().fineNudge : units().nudge));
@@ -1891,7 +1892,7 @@ document.addEventListener('keydown', (event) => {
     redo();
   } else if (event.key === 'Escape' && selectedId) {
     select(null);
-  } else if ((event.key === 'Delete' || event.key === 'Backspace') && !inField && selectedId) {
+  } else if ((event.key === 'Delete' || event.key === 'Backspace') && !inField && selectedId && onPieceKeys(event.target)) {
     event.preventDefault();
     deleteSelected(event.target);
   }
