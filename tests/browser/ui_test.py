@@ -2160,6 +2160,8 @@ try:
         expect(stocked.locator('#rounded-note')).to_be_hidden()
         expect(rows.nth(0)).not_to_have_attribute('role', re.compile('.'))
         expect(rows.nth(0)).not_to_have_attribute('aria-label', re.compile('.'))
+        spans = rows.nth(0).evaluate('(row) => [row.querySelector("select").getBoundingClientRect().width, row.getBoundingClientRect().width]')
+        assert abs(spans[0] - spans[1]) < 0.5, f'the only stock size select does not span its row: {spans}'
         group.locator('.stock-add').click()
         expect(rows).to_have_count(2)
         for row in range(2):
