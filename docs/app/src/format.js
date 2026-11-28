@@ -75,7 +75,7 @@ const MESSAGES = {
 };
 
 const VULGAR = { '½': '1/2', '¼': '1/4', '¾': '3/4', '⅛': '1/8', '⅜': '3/8', '⅝': '5/8', '⅞': '7/8' };
-const DECIMAL = String.raw`(?:\d+(?:\.\d+)?|\.\d+)`;
+const DECIMAL = String.raw`(?:\d+(?:\.\d*)?|\.\d+)`;
 const METRIC = { mm: 1, cm: 10, m: 1000 };
 const ZERO = Symbol('zero');
 
@@ -105,7 +105,7 @@ const INCH_MARK = / ?(?:"|inches|inch|in)$/;
 function reading(text) {
   let match = text.match(new RegExp(`^(${DECIMAL}) ?(mm|cm|m)$`));
   if (match) return { value: Number(match[1]) * METRIC[match[2]], system: 'mm' };
-  match = text.match(new RegExp(`^(${DECIMAL}) ?(?:'|ft)(?: ?(.*))?$`));
+  match = text.match(new RegExp(`^(${DECIMAL}) ?(?:'|ft)(?: ?(?:- ?)?(.+))?$`));
   if (match) {
     const rest = (match[2] ?? '').replace(INCH_MARK, '');
     const inches = rest === '' ? 0 : plainNumber(rest);
@@ -120,7 +120,7 @@ function reading(text) {
   return bare === null || bare === ZERO ? bare : { value: bare, system: null };
 }
 
-const UNFINISHED = [/\/$/, /(?:^|[ '])\d+[ -]\d*$/, /^[+-]$/, /\.$/, /[\d.] ?(?:m|c|i|inc|inche|f)$/];
+const UNFINISHED = [/\/$/, /(?:^|[ '-])\d+[ -]\d*$/, /^[+-]$/, /(?:^|[^.])\.$/, /[\d.] ?(?:m|c|i|inc|inche|f)$/, /(?:'|ft) ?-$/];
 const unfinished = (text) => UNFINISHED.some((pattern) => pattern.test(text));
 
 function onGrid(value, unit) {
@@ -164,10 +164,12 @@ export function parseGauge(text, { typing = false } = {}) {
   const clean = normalise(text);
   if (clean === '') return { empty: true };
   if (typing && clean === '#') return { incomplete: true };
-  const gauge = clean.match(/^(#)? ?(\d+)$/);
+  const gauge = clean.match(/^(#)? ?(\d+)(\.)?$/);
   if (gauge) {
     const size = GAUGES.find(([, each]) => each === Number(gauge[2]));
+    if (gauge[3] && typing) return size || !gauge[1] ? { incomplete: true } : { error: GAUGE_ERROR };
     if (size) return { mm: size[0] };
+    if (gauge[3]) return { error: GAUGE_ERROR };
     const startsGauge = GAUGES.some(([, each]) => String(each).startsWith(gauge[2]));
     return typing && (!gauge[1] || startsGauge) ? { incomplete: true } : { error: GAUGE_ERROR };
   }
