@@ -2155,8 +2155,13 @@ try:
         expect(group.locator('p.warn')).to_have_text('Wide (500 × 300) is bigger than the 3,000 × 194 board. Pick a bigger stock size or make the piece smaller.')
         expect(stocked.locator('#parts li .warn', has_text='Doesn’t fit its stock')).to_have_count(1)
         expect(stocked.locator('#rounded-note')).to_be_hidden()
+        expect(rows.nth(0)).not_to_have_attribute('role', re.compile('.'))
+        expect(rows.nth(0)).not_to_have_attribute('aria-label', re.compile('.'))
         group.locator('.stock-add').click()
         expect(rows).to_have_count(2)
+        for row in range(2):
+            expect(rows.nth(row)).to_have_attribute('role', 'group')
+            expect(group.get_by_role('group', name=f'Stock size {row + 1} of 2', exact=True).locator('.own input')).to_have_count(2)
         expect(rows.nth(1).locator('select')).to_be_focused()
         expect(rows.nth(1).locator('select')).to_have_value('2400x94')
         expect(note).to_have_text('Added 2,400 × 94. 2 stock sizes.')
@@ -2172,6 +2177,7 @@ try:
         stocked.keyboard.press('Control+z')
         expect(rows).to_have_count(1)
         assert stock_of() == [[3000, 194, False]]
+        expect(rows.nth(0)).not_to_have_attribute('role', re.compile('.'))
         group.locator('.stock-add').click()
         rows.nth(1).locator('select').select_option('2000x400')
         expect(group.locator('p.warn')).to_have_count(0)
@@ -2207,6 +2213,7 @@ try:
         assert stock_of() == [[3000, 194, False], [2000, 400, False], [2400, 94, False], [2400, 144, False]]
         rows.nth(3).locator('select').select_option('own')
         own_length, own_width = rows.nth(3).locator('.own input').nth(0), rows.nth(3).locator('.own input').nth(1)
+        expect(group.get_by_role('group', name='Stock size 4 of 4', exact=True).locator('.own input:visible')).to_have_count(2)
         expect(own_width).to_have_value('144')
         own_length.fill('3000')
         expect(own_length).to_be_focused()
