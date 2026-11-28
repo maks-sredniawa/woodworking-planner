@@ -2688,6 +2688,19 @@ try:
         twins.get_by_role('combobox', name='Units', exact=True).select_option('mm')
         twins.click('#view-plan')
         expect(twins.locator('.stock-h .jn').filter(has_text='(45')).to_have_count(2)
+        corner = lambda x, y: {'x': x, 'y': y, 'bend': 0}
+        wings_file = json.dumps({'format': 'woodworking-planner', 'version': 4, 'name': 'Wings', 'joints': [], 'parts': [
+            {'name': 'Left wing', 'shape': 'free', 'thickness': 18, 'points': [corner(0, 0), corner(300, 0), corner(300, 200), corner(0, 100)]},
+            {'name': 'Right wing', 'shape': 'free', 'thickness': 18, 'points': [corner(0, 0), corner(300, 0), corner(300, 100), corner(0, 200)]}]})
+        twins.click('#view-list')
+        twins.evaluate(f'localStorage.setItem("woodworking-planner:project", {json.dumps(wings_file)})')
+        twins.reload()
+        expect(twins.locator('#cut-rows tr')).to_have_count(2)
+        for unit in ['mm', 'in16', 'in32']:
+            twins.get_by_role('combobox', name='Units', exact=True).select_option(unit)
+            wings = cut_from()
+            assert len(wings) == 2 and wings[0] == wings[1], f'the mirrored free shapes do not read the same in {unit}: {wings}'
+            assert exact_lines('#cut-rows') == [], f'rows whose exact sizes are the same got an exact line in {unit}: {exact_lines("#cut-rows")}'
         twins.close()
 
         inch = browser.new_page(viewport={'width': 1280, 'height': 900})
