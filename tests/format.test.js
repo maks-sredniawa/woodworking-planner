@@ -162,6 +162,50 @@ test('parseLength keeps the value the table in the spec gives, in every unit', (
   }
 });
 
+const FEET_AND_POINTS = [
+  [`6'-3"`, 1905, 1905, 1905],
+  [`6' - 3"`, 1905, 1905, 1905],
+  ['6ft-3in', 1905, 1905, 1905],
+  [`6'-3`, 1905, 1905, 1905],
+  [`6'-3 1/2"`, 1917.7, 1917.7, 1917.7],
+  [`6'-3-1/2"`, 1917.7, 1917.7, 1917.7],
+  [`-6'-3"`, -1905, -1905, -1905],
+  ['3.', 3, 76.2, 76.2],
+  ['89.', 89, 2260.6, 2260.6],
+  ['3."', 76.2, 76.2, 76.2],
+  ['3.mm', 3, 3, 3],
+  [`6' 3.`, 1905, 1905, 1905],
+];
+
+test('a hyphen after the feet mark separates the inches and a trailing point ends a number', () => {
+  for (const [text, mm, in16, in32] of FEET_AND_POINTS) {
+    assert.deepEqual(parseLength(text, { unit: 'mm' }), { mm }, `${text} in mm`);
+    assert.deepEqual(parseLength(text, { unit: 'in16' }), { mm: in16 }, `${text} at 1/16`);
+    assert.deepEqual(parseLength(text, { unit: 'in32' }), { mm: in32 }, `${text} at 1/32`);
+  }
+});
+
+test('while typing, feet with a hyphen and a number with a trailing point wait or commit as the spec says', () => {
+  const waits = [`6'-`, `6' -`, '6ft-', `6'-3 1`, `6'-3-`, '3.', '89.', `6' 3.`, '3.m', '.', '3.5.'];
+  const commits = [[`6'-3"`, 1905], [`6' - 3"`, 1905], ['6ft-3in', 1905], [`6'-3`, 1905], [`6'-3 1/2"`, 1917.7], [`-6'-3"`, -1905], ['3."', 76.2], ['3.mm', 3]];
+  for (const unit of ['mm', 'in16', 'in32']) {
+    for (const text of waits) assert.deepEqual(parseLength(text, { unit, typing: true }), { incomplete: true }, `${text} in ${unit}`);
+    for (const [text, mm] of commits) assert.deepEqual(parseLength(text, { unit, typing: true }), { mm }, `${text} in ${unit}`);
+  }
+});
+
+test('a doubled hyphen, a hyphen without feet, a second feet mark or a stray point is not a length', () => {
+  const messages = { mm: 'Enter a length such as 89, 89.5 or 3 1/2".', in16: 'Enter a length such as 3 1/2, 3.5, 6\' 3" or 89mm.', in32: 'Enter a length such as 3 1/2, 3.5, 6\' 3" or 89mm.' };
+  for (const [unit, error] of Object.entries(messages)) {
+    for (const text of [`6'--3`, '6-3"', `5'-6'`, '.', '3..', '3.5.', '3. 1/2', `6'-`, `6' -`]) {
+      assert.deepEqual(parseLength(text, { unit }), { error }, `${text} in ${unit}`);
+    }
+    for (const text of [`6'--3`, '6-3"', `5'-6'`, '3..', '3. 1/2']) {
+      assert.deepEqual(parseLength(text, { unit, typing: true }), { error }, `${text} typed in ${unit}`);
+    }
+  }
+});
+
 test('a millimetre field puts what is typed on the 0.1 mm grid, which the model no longer does', () => {
   assert.deepEqual(parseLength('612.345', { unit: 'mm' }), { mm: 612.3 });
   assert.deepEqual(parseLength('12.34', { unit: 'mm' }), { mm: 12.3 });
@@ -242,6 +286,19 @@ test('a gauge field waits while a gauge or a diameter is half typed', () => {
   const refused = { error: 'Enter a gauge #3, #4, #6, #8, #9, #10, #12 or #14, or a diameter such as 4mm.' };
   for (const text of ['#7', '#15', '#2', 'abc', '5/0']) assert.deepEqual(parseGauge(text, { typing: true }), refused, text);
   for (const text of ['#1', '1', '5', '5/32']) assert.deepEqual(parseGauge(text), refused, text);
+});
+
+test('a gauge field takes a gauge with a trailing point once typing is over', () => {
+  setUnits('in16');
+  for (const [text, mm] of [['3.', 2.5], ['#8.', 4], ['8.', 4]]) {
+    assert.deepEqual(parseGauge(text), { mm }, text);
+    assert.deepEqual(parseGauge(text, { typing: true }), { incomplete: true }, `${text} typed`);
+  }
+  assert.deepEqual(parseGauge('4.mm'), { mm: 4 });
+  assert.deepEqual(parseGauge('4.mm', { typing: true }), { mm: 4 });
+  const refused = { error: 'Enter a gauge #3, #4, #6, #8, #9, #10, #12 or #14, or a diameter such as 4mm.' };
+  for (const text of ['#7.', '7.', '8..']) assert.deepEqual(parseGauge(text), refused, text);
+  assert.deepEqual(parseGauge('#7.', { typing: true }), refused);
 });
 
 test('volume, face and weight read in timber units in inches', () => {
