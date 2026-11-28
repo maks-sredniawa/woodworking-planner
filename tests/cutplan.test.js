@@ -91,7 +91,7 @@ test('one piece goes on one board at its top-left corner, and the rest counts as
   assert.equal(plan.waste, group.waste);
 });
 
-test('the saw kerf is left between neighbours, so four 600 pieces need two 2,400 boards', () => {
+test('the saw kerf is left between neighbours, so four 600 pieces need two 2400 boards', () => {
   const parts = Array.from({ length: 4 }, (_, i) => board({ name: `Rail ${i + 1}`, length: 600, width: 200 }));
   assert.equal(planOf(parts, { kerf: 0 }).boards, 1);
   const plan = planOf(parts, { kerf: 3 });
@@ -217,7 +217,7 @@ test('sheets come first, then boards, each by wood name and then thickness', () 
   assert.deepEqual(planOf(parts).groups.map((group) => group.key), ['birchPlywood:18', 'mdf:12', 'oak:18', 'oak:25', 'walnut:20']);
 });
 
-test('a board group defaults to the smallest preset every piece fits on; a sheet group to 2,440 × 1,220', () => {
+test('a board group defaults to the smallest preset every piece fits on; a sheet group to 2440 × 1220', () => {
   const size = (stock) => [stock.length, stock.width];
   const pieces = (...list) => list.map(([length, width, grain = true]) => ({ length, width, grain }));
   assert.deepEqual(size(defaultStock('board', pieces([100, 80]))), [2400, 94]);

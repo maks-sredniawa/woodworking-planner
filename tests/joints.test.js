@@ -164,7 +164,7 @@ test('lifting an assembly with snapping stops its lowest piece on the floor', ()
   assert.equal(snapAssembly(glued, board.id, { y: -40 }, { snap: false }).y, -40);
 });
 
-test('the ±10,000 mm limit on moving or turning an assembly counts where an open door stands', () => {
+test('the ±10000 mm limit on moving or turning an assembly counts where an open door stands', () => {
   const { project: closed, joint } = hung();
   const open = updateJoint(closed, joint.id, 'open', 90);
   assert.equal(moveAssembly(open, joint.to, { x: -9990 }), open);
@@ -179,7 +179,7 @@ test('the ±10,000 mm limit on moving or turning an assembly counts where an ope
   assert.notEqual(rotateAssembly(closedLow, joint.to, 'z'), closedLow);
 });
 
-test('a typed move refused at the ±10,000 mm limit names the piece that would cross it', () => {
+test('a typed move refused at the ±10000 mm limit names the piece that would cross it', () => {
   const { project: closed, joint } = hung();
   const open = updateJoint(closed, joint.id, 'open', 90);
   assert.equal(changePosition(open, joint.part, { x: -9990 }).piece.id, joint.part);
