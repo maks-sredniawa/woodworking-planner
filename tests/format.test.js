@@ -19,6 +19,7 @@ import {
   num,
   parseGauge,
   parseLength,
+  pennyOf,
   screwSize,
   setUnits,
   units,
@@ -330,7 +331,32 @@ test('inExactMm prints every kept decimal in millimetres with no ≈ and puts th
   assert.equal(screwSize(4, 40.55), '4 × 40.6');
   assert.equal(nailSize(2.25, 50.8), '2.3 × 50.8');
   setUnits('in16');
-  assert.equal(nailSize(2.3, 50.8), '2.3 mm × 2');
+  assert.equal(nailSize(2.3, 50.8), '2.3 mm × 2 (6d)');
+});
+
+test('a penny size names a nail length, is shown after it in inches and is typed in the nail length field', () => {
+  assert.equal(pennyOf(50.8), 6);
+  assert.equal(pennyOf(101.6), 20);
+  assert.equal(pennyOf(50), null);
+  assert.equal(pennyOf(57.15), 7);
+  assert.equal(nailSize(2.3, 50.8), '2.3 × 50.8');
+  setUnits('in16');
+  assert.equal(nailSize(2.3, 50.8), '2.3 mm × 2 (6d)');
+  assert.equal(nb(nailSize(2, 39.6875)), nb('2 mm × 1 9/16'));
+  const nail = { penny: true, most: 500 };
+  for (const typed of ['6d', '6 d', '16D', '6D']) assert.deepEqual(parseLength(typed, nail), { mm: typed.startsWith('16') ? 88.9 : 50.8 }, typed);
+  assert.deepEqual(parseLength('2', nail), { mm: 50.8 });
+  assert.deepEqual(parseLength('1 3/4', nail), { mm: 44.45 });
+  assert.deepEqual(parseLength('50mm', nail), { mm: 50 });
+  const refusal = 'Enter a nail length such as 2 or 6d. Penny sizes run 2d to 10d, then 12d, 16d and 20d.';
+  for (const typed of ['11d', '30d', '0d']) assert.deepEqual(parseLength(typed, nail), { error: refusal }, typed);
+  assert.deepEqual(parseLength('20', { ...nail, typing: true }), { incomplete: true });
+  assert.deepEqual(parseLength('16', { ...nail, typing: true }), { mm: 406.4 });
+  assert.deepEqual(parseLength('21', { ...nail, typing: true }), { mm: 533.4 });
+  assert.deepEqual(parseLength('20', nail), { mm: 508 });
+  assert.ok(parseLength('6d').error, 'only the nail length field takes a penny size');
+  setUnits('mm');
+  assert.ok(parseLength('6d', nail).error, 'millimetres take no penny size');
 });
 
 test('a size is an inch size when it is a whole number of 1/32 in and not a whole number of millimetres', () => {

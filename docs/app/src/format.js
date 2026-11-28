@@ -91,7 +91,22 @@ const MESSAGES = {
   mm: 'Enter a length such as 89, 89.5 or 3 1/2".',
   fixed: 'Enter a diameter in millimetres, such as 2.',
   zero: 'That fraction divides by 0. Enter one such as 1/2.',
+  penny: 'Enter a nail length such as 2 or 6d. Penny sizes run 2d to 10d, then 12d, 16d and 20d.',
 };
+
+const PENNY = { 2: 1, 3: 1.25, 4: 1.5, 5: 1.75, 6: 2, 7: 2.25, 8: 2.5, 9: 2.75, 10: 3, 12: 3.25, 16: 3.5, 20: 4 };
+
+export function pennyOf(mm) {
+  const found = Object.entries(PENNY).find(([, inches]) => Math.abs(inches * INCH - mm) < 1e-4);
+  return found ? Number(found[0]) : null;
+}
+
+function pennyReading(text, { most, typing }) {
+  const named = text.match(/^(\d+) ?d$/);
+  if (named) return Object.hasOwn(PENNY, named[1]) ? { mm: exactMm(PENNY[named[1]] * INCH) } : { error: MESSAGES.penny };
+  const bare = /^\d+$/.test(text) && Object.hasOwn(PENNY, text);
+  return typing && bare && Number(text) * INCH > most ? { incomplete: true } : null;
+}
 
 const VULGAR = { '½': '1/2', '¼': '1/4', '¾': '3/4', '⅛': '1/8', '⅜': '3/8', '⅝': '5/8', '⅞': '7/8' };
 const DECIMAL = String.raw`(?:\d+(?:\.\d*)?|\.\d+)`;
@@ -147,11 +162,13 @@ function onGrid(value, unit) {
   return exactMm((sixteenths(value, unit.den) / unit.den) * INCH);
 }
 
-export function parseLength(text, { unit = current.id, typing = false, fixed = false } = {}) {
+export function parseLength(text, { unit = current.id, typing = false, fixed = false, penny = false, most = Infinity } = {}) {
   const field = UNITS[unit] ?? UNITS.mm;
   const refusal = fixed ? MESSAGES.fixed : field.den ? MESSAGES.inches : MESSAGES.mm;
   const clean = normalise(text);
   if (clean === '') return { empty: true };
+  const named = penny && field.den && pennyReading(clean, { most, typing });
+  if (named) return named;
   if (typing && unfinished(clean)) return { incomplete: true };
   const signed = clean.match(/^([+-]) ?(.*)$/);
   const body = signed ? signed[2] : clean;
@@ -209,7 +226,9 @@ export function screwSize(diameter, length) {
 }
 
 export function nailSize(diameter, length) {
-  return current.den ? `${num(diameter)} mm × ${len(length)}` : `${len(diameter)} × ${len(length)}`;
+  if (!current.den) return `${len(diameter)} × ${len(length)}`;
+  const penny = pennyOf(length);
+  return `${num(diameter)} mm × ${len(length)}${penny ? ` (${penny}d)` : ''}`;
 }
 
 const BOARD_FEET_PER_M3 = 423.776;
