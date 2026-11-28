@@ -1027,7 +1027,7 @@ const JOINT_FORMS = {
   ],
   nails: [
     { group: 'trio', fields: [['count', 'Nails', 'count'], ['diameter', 'Diameter (mm)', 'fixed'], ['length', 'Length (mm)', 'penny']] },
-    { help: 'Length also takes a penny size, such as 6d.', inches: true },
+    { help: 'Length also takes a penny size, such as 6d.', inches: true, describes: 'length' },
     { check: ['glued', 'Also glued'] },
   ],
   glue: [{ help: 'Nothing to set. Counts as one glued joint in the hardware list.' }],
@@ -1207,6 +1207,17 @@ function swingControls(joint) {
   return box;
 }
 
+function jointHelp(joint, row, body) {
+  const help = element('p', 'help', row.help);
+  const input = row.describes && body.querySelector(`[data-jf="${row.describes}"]`);
+  if (input) {
+    help.id = `joint-help-${joint.id}-${row.describes}`;
+    input.dataset.help = help.id;
+    input.setAttribute('aria-describedby', help.id);
+  }
+  return help;
+}
+
 function jointBody(joint) {
   const body = element('div', 'joint-body');
   body.append(Object.assign(element('p', 'warn'), { role: 'status' }));
@@ -1216,7 +1227,7 @@ function jointBody(joint) {
       continue;
     }
     if (row.help) {
-      if (!row.inches || inInches()) body.append(element('p', 'help', row.help));
+      if (!row.inches || inInches()) body.append(jointHelp(joint, row, body));
       continue;
     }
     if (row.live) {
@@ -1416,12 +1427,13 @@ function showJointError(control, message) {
   if (message) {
     control.dataset.error = message;
     control.setAttribute('aria-invalid', 'true');
-    control.setAttribute('aria-describedby', note.id);
   } else {
     delete control.dataset.error;
     control.removeAttribute('aria-invalid');
-    control.removeAttribute('aria-describedby');
   }
+  const describedBy = [message && note.id, control.dataset.help].filter(Boolean).join(' ');
+  if (describedBy) control.setAttribute('aria-describedby', describedBy);
+  else control.removeAttribute('aria-describedby');
   const card = control.closest('[data-joint-card]');
   const messages = [...card.querySelectorAll('[data-error]')].map((each) => each.dataset.error);
   note.textContent = [...new Set(messages)].join(' ');

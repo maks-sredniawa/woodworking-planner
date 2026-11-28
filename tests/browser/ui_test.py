@@ -3144,7 +3144,12 @@ try:
         expect(card.get_by_label('Diameter (mm)', exact=True)).to_be_visible()
         expect(card.locator('p.help', has_text='penny')).to_have_text('Length also takes a penny size, such as 6d.')
         length = card.get_by_label('Length (in)', exact=True)
+        penny_help = card.locator('p.help', has_text='penny').get_attribute('id')
+        assert penny_help, 'the penny help line has no id'
+        expect(length).to_have_attribute('aria-describedby', penny_help)
+        expect(length).to_have_accessible_description('Length also takes a penny size, such as 6d.')
         length.fill('8d')
+        expect(length).to_have_attribute('aria-describedby', penny_help)
         expect(length).not_to_have_attribute('aria-invalid', 'true')
         assert nailed.evaluate('woodworkingPlanner.project.joints[0].length') == 63.5
         nailed.keyboard.press('Tab')
@@ -3152,6 +3157,10 @@ try:
         expect(card.locator('summary .dim')).to_have_text(re.compile(r'× 2\s1/2 \(8d\)$'))
         length.fill('11d')
         expect(card.locator('.joint-error')).to_have_text('Enter a nail length such as 2 or 6d. Penny sizes run 2d to 10d, then 12d, 16d and 20d.')
+        error_id = card.locator('.joint-error').get_attribute('id')
+        expect(length).to_have_attribute('aria-describedby', f'{error_id} {penny_help}')
+        length.fill('2')
+        expect(length).to_have_attribute('aria-describedby', penny_help)
         length.fill('')
         for key in ['2', '0']:
             length.press_sequentially(key)
