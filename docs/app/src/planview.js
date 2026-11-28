@@ -234,10 +234,11 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
   function misfitText(misfit, group) {
     const piece = `${misfit.name} (${size(misfit.length, misfit.width)})`;
     if (group.stocks.length > 1) {
+      const bigger = group.stocks.length >= MAX_STOCK_SIZES ? 'replace one with a bigger stock size' : 'add a bigger stock size';
       if (misfit.reason === 'grain') {
-        return `${piece} is too wide for every stock size listed with its grain along the length. Untick Keep the grain along the length for it, or add a bigger stock size.`;
+        return `${piece} is too wide for every stock size listed with its grain along the length. Untick Keep the grain along the length for it, or ${bigger}.`;
       }
-      return `${piece} is bigger than every stock size listed. Add a bigger stock size or make the piece smaller.`;
+      return `${piece} is bigger than every stock size listed. ${capital(bigger)} or make the piece smaller.`;
     }
     const word = stockWord(group.kind, 1);
     const stock = sizeOf(group.stocks[0]);
