@@ -1563,6 +1563,8 @@ const planView = createPlanView({
   getProject: () => project,
   onPick: (id) => select(id),
   onChange: (cutting, field) => commit({ ...project, cutting }, field && `cutting:${field}`),
+  announce,
+  offWithReason,
 });
 
 function renderPlan() {

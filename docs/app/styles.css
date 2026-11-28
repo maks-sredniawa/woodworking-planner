@@ -405,7 +405,12 @@ main {
 .stock-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .stock-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0; font-size: 14px; font-weight: 400; }
 .stock-h .jn { font-weight: 600; }
-.stock-pick, .stock-group .own { max-width: 344px; }
+.stock-list { display: grid; gap: 8px; max-width: 344px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.stock-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: start; }
+.stock-row > :only-child, .stock-row:not(:has(> button)) > select, .stock-row .own, .stock-row .help { grid-column: 1 / -1; }
+.stock-row .help, .stock-note { margin: 0; }
+.stock-row button, .stock-add { height: 34px; }
+.stock-add { justify-self: start; }
 .stock-warnings { display: grid; gap: 4px; }
 .stock-warnings:empty { display: none; }
 .stock-warnings .warn { margin: 0; }
@@ -529,6 +534,7 @@ main {
   .cut.plan-open { max-height: none; }
   .cut-view button { height: 36px; }
   .stock-key button { min-height: 36px; }
+  .stock-row button, .stock-add { height: 40px; }
 }
 
 @media (max-width: 360px) {

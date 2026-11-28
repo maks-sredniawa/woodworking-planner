@@ -10,7 +10,8 @@ const settings = (fields = {}) => ({ ...DEFAULT_CUTTING, ...fields });
 const piecesOf = (parts) => planPieces(cutList(parts));
 const planOf = (parts, fields) => cuttingPlan(piecesOf(parts), settings(fields));
 const board = (fields) => makePart({ species: 'pine', thickness: 18, ...fields });
-const own = (length, width) => ({ length, width, own: true });
+const own = (length, width) => [{ length, width, own: true }];
+const listed = (...list) => list.map(([length, width]) => ({ length, width, own: false }));
 
 function tenonedFrame() {
   const leg = (x) => makePart({ name: 'Leg', length: 700, width: 45, thickness: 45, pose: legacyPose('yzx'), x });
@@ -25,8 +26,8 @@ function tenonedFrame() {
 
 function assertSound(plan, { kerf, trim }) {
   for (const group of plan.groups) {
-    const { length, width } = group.stock;
     for (const sheet of group.sheets) {
+      const { length, width } = sheet.stock;
       for (const piece of sheet.placements) {
         assert.ok(piece.x >= trim - 1e-9 && piece.y >= trim - 1e-9, `${piece.name} starts inside the trim`);
         assert.ok(piece.x + piece.length <= length - trim + 1e-9, `${piece.name} runs past the end`);
@@ -83,7 +84,7 @@ test('one piece goes on one board at its top-left corner, and the rest counts as
   assert.equal(plan.boards, 1);
   assert.equal(plan.sheets, 0);
   const [group] = plan.groups;
-  assert.deepEqual([group.stock.length, group.stock.width], [2400, 244]);
+  assert.deepEqual([group.stocks[0].length, group.stocks[0].width], [2400, 244]);
   assert.equal(group.sheets.length, 1);
   assert.deepEqual(group.sheets[0].placements, [{ id: shelf.id, name: 'Shelf', number: 1, x: 0, y: 0, length: 764, width: 244, turned: false }]);
   assert.equal(Math.round(group.waste * 1000) / 1000, Math.round((1 - 764 / 2400) * 1000) / 1000);
@@ -131,7 +132,7 @@ test('a piece bigger than its stock is reported, left out of the diagrams and co
   const plan = planOf([side, shelf]);
   const [group] = plan.groups;
   assert.deepEqual(group.misfits, [{ id: side.id, name: 'Side', length: 3100, width: 244, reason: 'big' }]);
-  assert.deepEqual([group.stock.length, group.stock.width], [2400, 244]);
+  assert.deepEqual([group.stocks[0].length, group.stocks[0].width], [2400, 244]);
   assert.deepEqual(group.sheets.flatMap((sheet) => sheet.placements.map((piece) => piece.name)), ['Shelf']);
   assert.equal(plan.misfits, 1);
   const alone = planOf([side]);
@@ -176,7 +177,7 @@ test('the example bookshelf needs one plywood sheet and three pine boards', () =
   const plan = planOf(starterProject().parts);
   assert.deepEqual(plan.groups.map((group) => [group.key, group.kind, group.sheets.length]), [['birchPlywood:6', 'sheet', 1], ['pine:18', 'board', 3]]);
   assert.deepEqual([plan.sheets, plan.boards, plan.misfits], [1, 3, 0]);
-  assert.deepEqual([plan.groups[1].stock.length, plan.groups[1].stock.width], [2400, 244]);
+  assert.deepEqual([plan.groups[1].stocks[0].length, plan.groups[1].stocks[0].width], [2400, 244]);
   assertSound(plan, { kerf: 3, trim: 0 });
   const stockArea = 2440 * 1220 + 3 * 2400 * 244;
   const pieces = 1000 * 800 + 2 * 1000 * 244 + 4 * 764 * 244;
@@ -235,7 +236,7 @@ test('a board group with a piece no preset fits takes the smallest preset that f
   const shelf = board({ name: 'Shelf', length: 600, width: 280 });
   const plan = planOf([door, side, shelf]);
   const [group] = plan.groups;
-  assert.deepEqual([group.stock.length, group.stock.width], [2000, 400]);
+  assert.deepEqual([group.stocks[0].length, group.stocks[0].width], [2000, 400]);
   assert.deepEqual(group.misfits.map((piece) => piece.name), ['Door']);
   assert.equal(plan.boards, 1);
   assert.deepEqual([...misfitIds(piecesOf([door, side, shelf]), settings())], [door.id]);
@@ -264,7 +265,7 @@ test('a tenoned rail is laid out, counted and checked at its cut-list length', (
 test('a chosen stock size is used for its group only', () => {
   const parts = [board({ length: 764, width: 244 }), board({ species: 'oak', length: 764, width: 244 })];
   const plan = planOf(parts, { stock: { 'pine:18': own(3000, 244) } });
-  const sizes = Object.fromEntries(plan.groups.map((group) => [group.key, [group.stock.length, group.stock.width, group.stock.own]]));
+  const sizes = Object.fromEntries(plan.groups.map((group) => [group.key, [group.stocks[0].length, group.stocks[0].width, group.stocks[0].own]]));
   assert.deepEqual(sizes, { 'oak:18': [2400, 244, false], 'pine:18': [3000, 244, true] });
 });
 
@@ -296,7 +297,7 @@ test('the fit check for the parts list matches the plan without laying anything 
 
 test('saw settings and stock choices load from a file, with defaults when missing', () => {
   assert.deepEqual(cuttingFromFile(undefined), DEFAULT_CUTTING);
-  const raw = { kerf: 2.5, trim: 10, stock: { 'pine:18': { length: 3000, width: 244, own: false }, 'oak:20': { length: 1234, width: 321, own: true } } };
+  const raw = { kerf: 2.5, trim: 10, stock: { 'pine:18': [{ length: 3000, width: 244, own: false }], 'oak:20': [{ length: 1234, width: 321, own: true }] } };
   assert.deepEqual(cuttingFromFile(raw), raw);
   assert.throws(() => cuttingFromFile({ kerf: 11 }), /invalid saw kerf/);
   assert.throws(() => cuttingFromFile({ trim: -1 }), /invalid edge trim/);
@@ -329,7 +330,7 @@ test('a project saves its cutting settings and grain ticks, which files carry fr
   const project = { ...starterProject(), cutting: { kerf: 4, trim: 5, stock: { 'pine:18': own(3000, 244) } } };
   project.parts[1] = { ...project.parts[1], grain: false };
   const text = serialize(project);
-  assert.match(text, /"version": 7/);
+  assert.match(text, /"version": 8/);
   const loaded = parseProject(text);
   assert.deepEqual(loaded.cutting, project.cutting);
   assert.equal(loaded.parts[1].grain, false);
@@ -350,7 +351,7 @@ test('a version 4 file, saved before cutting settings, opens with the cutting de
   const loaded = parseProject(file);
   assert.deepEqual(loaded.cutting, DEFAULT_CUTTING);
   assert.deepEqual(loaded.parts.map((part) => part.grain), [true, false]);
-  assert.match(serialize(loaded), /"version": 7/);
+  assert.match(serialize(loaded), /"version": 8/);
 });
 
 test('a version 5 file with cut joints and no cutting settings opens with the cutting defaults and saves as the current version', () => {
@@ -365,6 +366,156 @@ test('a version 5 file with cut joints and no cutting settings opens with the cu
   assert.ok(loaded.parts.every((part) => part.grain === true));
   assert.ok(projectPieces(loaded).some((piece) => piece.name === 'Rail' && piece.length === 660));
   const saved = JSON.parse(serialize(loaded));
-  assert.equal(saved.version, 7);
+  assert.equal(saved.version, 8);
   assert.deepEqual(saved.cutting, DEFAULT_CUTTING);
+});
+
+const sheetsOf = (group) => group.sheets.map((sheet) => [sheet.stock.length, sheet.stock.width, sheet.placements.map((piece) => piece.name).sort().join(',')]);
+const pineStock = (...list) => ({ stock: { 'pine:18': listed(...list) } });
+const percentOf = (share) => Math.round(share * 100);
+
+test('one listed stock size lays pieces out exactly as a single stock size always has', () => {
+  const plan = planOf(starterProject().parts, pineStock([2400, 244]));
+  const shown = plan.groups.map((group) => [
+    group.key,
+    group.sheets.map((sheet) => [
+      sheet.waste.toFixed(6),
+      sheet.placements.map((p) => [p.name, p.x, p.y, p.length, p.width, p.turned, p.number].join(':')).join(' '),
+      sheet.offcuts.map((o) => [o.x, o.y, o.length, o.width].join(':')).join(' '),
+    ]),
+  ]);
+  assert.deepEqual(shown, [
+    ['birchPlywood:6', [['0.731255', 'Back panel:0:0:1000:800:false:1', '1003:0:1437:1220 0:803:1000:417']]],
+    ['pine:18', [
+      ['0.045000', 'Bottom:0:0:764:244:false:1 Shelf:767:0:764:244:false:2 Shelf:1534:0:764:244:false:3', ''],
+      ['0.166667', 'Side:0:0:1000:244:false:1 Side:1003:0:1000:244:false:2', '2006:0:394:244'],
+      ['0.681667', 'Top:0:0:764:244:false:1', '767:0:1633:244'],
+    ]],
+  ]);
+  assert.deepEqual(plan.groups[1].stocks.map((stock) => [stock.length, stock.width, stock.chosen]), [[2400, 244, true]]);
+});
+
+test('a long piece and a wide piece of one wood both fit once a second stock size is listed', () => {
+  const long = board({ name: 'Long', length: 2600, width: 90 });
+  const wide = board({ name: 'Wide', length: 500, width: 300 });
+  const alone = planOf([long, wide], pineStock([3000, 194])).groups[0];
+  assert.deepEqual(alone.misfits.map((misfit) => [misfit.name, misfit.reason]), [['Wide', 'big']]);
+  const both = planOf([long, wide], pineStock([3000, 194], [2000, 400]));
+  assert.deepEqual(both.groups[0].misfits, []);
+  assert.deepEqual(sheetsOf(both.groups[0]), [[3000, 194, 'Long'], [2000, 400, 'Wide']]);
+  assertSound(both, { kerf: 3, trim: 0 });
+  const reversed = planOf([long, wide], pineStock([2000, 400], [3000, 194]));
+  assert.deepEqual(sheetsOf(reversed.groups[0]), [[2000, 400, 'Wide'], [3000, 194, 'Long']]);
+  assert.equal(both.groups[0].stockArea, 3000 * 194 + 2000 * 400);
+});
+
+test('narrow rails go on narrow boards when that buys less wood', () => {
+  const parts = [
+    ...Array.from({ length: 2 }, () => board({ name: 'Side', length: 1000, width: 244 })),
+    ...Array.from({ length: 4 }, () => board({ name: 'Rail', length: 700, width: 70 })),
+  ];
+  const one = planOf(parts, pineStock([2400, 244]));
+  assert.deepEqual([one.boards, percentOf(one.waste)], [2, 42]);
+  const two = planOf(parts, pineStock([2400, 244], [2400, 94]));
+  assert.deepEqual([two.boards, percentOf(two.waste)], [3, 34]);
+  assert.deepEqual(sheetsOf(two.groups[0]), [[2400, 244, 'Side,Side'], [2400, 94, 'Rail,Rail,Rail'], [2400, 94, 'Rail']]);
+  assertSound(two, { kerf: 3, trim: 0 });
+});
+
+test('small panels go on quarter sheets, and a size no sheet needs is left unused', () => {
+  const panels = Array.from({ length: 9 }, (_, i) => makePart({ name: `Panel ${i + 1}`, species: 'birchPlywood', thickness: 18, length: 400, width: 300 }));
+  const sheetStock = (...list) => ({ stock: { 'birchPlywood:18': listed(...list) } });
+  const full = planOf(panels, sheetStock([2440, 1220]));
+  assert.deepEqual([full.sheets, percentOf(full.waste)], [1, 64]);
+  const quarters = planOf(panels, sheetStock([2440, 1220], [1220, 610]));
+  assert.deepEqual([quarters.sheets, percentOf(quarters.waste)], [2, 27]);
+  assert.deepEqual(quarters.groups[0].sheets.map((sheet) => [sheet.stock.length, sheet.stock.width, sheet.placements.length]), [[1220, 610, 6], [1220, 610, 3]]);
+  assertSound(quarters, { kerf: 3, trim: 0 });
+  const big = planOf([makePart({ species: 'birchPlywood', thickness: 18, length: 2000, width: 1000 })], sheetStock([2440, 1220], [1220, 610]));
+  assert.deepEqual(big.groups[0].sheets.map((sheet) => [sheet.stock.length, sheet.stock.width]), [[2440, 1220]]);
+  assert.ok(!big.groups[0].sheets.some((sheet) => sheet.stock.length === 1220));
+});
+
+test('many pieces on two sheet sizes buy few sheets rather than the very least wood', () => {
+  const parts = Array.from({ length: 100 }, (_, i) =>
+    makePart({ name: `P${i}`, species: 'birchPlywood', thickness: 18, length: 150 + ((i * 37) % 900), width: 100 + ((i * 53) % 500) }),
+  );
+  const plan = planOf(parts, { stock: { 'birchPlywood:18': listed([2440, 1220], [1220, 610]) } });
+  assert.equal(plan.misfits, 0);
+  assert.ok(plan.sheets <= 8, `${plan.sheets} sheets`);
+  assertSound(plan, { kerf: 3, trim: 0 });
+});
+
+test('with several sizes a piece too big for all of them is big, and one that fits only turned is grain', () => {
+  const huge = board({ name: 'Huge', length: 3500, width: 100 });
+  const across = board({ name: 'Across', length: 300, width: 2000 });
+  const plan = planOf([huge, across], pineStock([3000, 194], [2000, 400]));
+  assert.deepEqual(plan.groups[0].misfits.map((misfit) => [misfit.name, misfit.reason]), [['Huge', 'big'], ['Across', 'grain']]);
+  const pieces = piecesOf([huge, across, board({ length: 500, width: 300 })]);
+  const fields = settings(pineStock([3000, 194], [2000, 400]));
+  const planned = cuttingPlan(pieces, fields).groups[0].misfits.map((misfit) => misfit.id).sort();
+  assert.deepEqual([...misfitIds(pieces, fields)].sort(), planned);
+});
+
+test('every size keeps its pieces inside its trim and a kerf apart, the same way every time, quickly', () => {
+  let seed = 3;
+  const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const parts = Array.from({ length: 300 }, (_, i) =>
+    board({ name: `P${i}`, length: Math.round(150 + random() * 2200), width: Math.round(40 + random() * 330), grain: i % 4 !== 0 }),
+  );
+  const fields = { kerf: 4, trim: 5, ...pineStock([2400, 94], [2400, 194], [3000, 244], [2000, 400]) };
+  const started = performance.now();
+  const plan = planOf(parts, fields);
+  const took = performance.now() - started;
+  assert.ok(took < 1000, `took ${took.toFixed(0)} ms`);
+  assertSound(plan, { kerf: 4, trim: 5 });
+  const placed = plan.groups[0].sheets.flatMap((sheet) => sheet.placements).length;
+  assert.equal(placed + plan.misfits, 300);
+  assert.deepEqual(planOf(parts, fields), plan);
+  assert.ok(new Set(plan.groups[0].sheets.map((sheet) => sheet.stock.width)).size > 1, 'only one size was used');
+});
+
+test('one listed size still gives the single-size layouts for random sets', async () => {
+  const { createHash } = await import('node:crypto');
+  let seed = 11;
+  const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const sets = Array.from({ length: 10 }, (_, k) =>
+    Array.from({ length: 5 + k * 6 }, (_, i) =>
+      makePart({ name: `P${i}`, species: k % 2 ? 'pine' : 'birchPlywood', thickness: 18, length: Math.round(100 + random() * 1500), width: Math.round(50 + random() * 400), grain: i % 3 !== 0 }),
+    ),
+  );
+  const fields = { kerf: 3, trim: 2, stock: { 'pine:18': listed([3000, 244]), 'birchPlywood:18': listed([2500, 1250]) } };
+  const shown = sets.map((parts) =>
+    planOf(parts, fields).groups.map((group) => [
+      group.key,
+      group.sheets.map((sheet) => [
+        sheet.waste.toFixed(6),
+        sheet.placements.map((p) => [p.name, p.x, p.y, p.length, p.width, p.turned, p.number].join(':')).join(' '),
+        sheet.offcuts.map((o) => [o.x, o.y, o.length, o.width].join(':')).join(' '),
+      ]),
+    ]),
+  );
+  assert.equal(createHash('sha256').update(JSON.stringify(shown)).digest('hex'), '3e698ca2743736da57e1175e90f60e8cd43ff4fd8451c9e7eba4582131ea23c3');
+});
+
+test('stock lists load from a file: an old single size, up to four sizes, no repeats', () => {
+  const one = { length: 3000, width: 244, own: false };
+  const two = { length: 2000, width: 150, own: true };
+  assert.deepEqual(cuttingFromFile({ stock: { 'pine:18': one } }).stock, { 'pine:18': [one] });
+  assert.deepEqual(cuttingFromFile({ stock: { 'pine:18': [one, two] } }).stock, { 'pine:18': [one, two] });
+  assert.deepEqual(cuttingFromFile({ stock: { 'pine:18': [one, two, { ...one, own: true }] } }).stock, { 'pine:18': [one, two] });
+  assert.deepEqual(cuttingFromFile({ stock: { 'pine:18': [] } }).stock, {});
+  const narrow = { length: 2400, width: 94, own: false };
+  assert.deepEqual(cuttingFromFile({ stock: { 'pine:18': [narrow] } }).stock, { 'pine:18': [narrow] }, 'the narrowest board preset opens again');
+  assert.throws(() => cuttingFromFile({ stock: { 'birchPlywood:18': [narrow] } }), /invalid stock size/);
+  const five = [[2400, 94], [2400, 144], [2400, 194], [2400, 244], [3000, 194]].map(([length, width]) => ({ length, width }));
+  for (const bad of [five, [one, { length: 99, width: 244 }], 'big', 7, null, true]) {
+    assert.throws(() => cuttingFromFile({ stock: { 'pine:18': bad } }), { message: 'This project has an invalid stock size for pine:18.' }, JSON.stringify(bad));
+  }
+  const project = { ...starterProject(), cutting: { kerf: 3, trim: 0, stock: { 'pine:18': [one, two] } } };
+  const text = serialize(project);
+  assert.match(text, /"version": 8/);
+  assert.deepEqual(parseProject(text).cutting.stock, { 'pine:18': [one, two] });
+  const newer = JSON.stringify({ ...JSON.parse(text), version: 9 });
+  assert.throws(() => parseProject(newer), /saved by a newer version/);
 });

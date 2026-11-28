@@ -14,7 +14,7 @@ const hungDoor = () => {
 test('joints are saved with the project and load back joining the same pieces', () => {
   const saved = hungDoor();
   const text = serialize(saved);
-  assert.match(text, /"version": 7/);
+  assert.match(text, /"version": 8/);
   const loaded = parseProject(text);
   assert.equal(loaded.joints.length, 1);
   const [joint] = loaded.joints;
@@ -35,7 +35,7 @@ test('a file with a broken joint is refused with the joint named', () => {
   assert.throws(() => parseProject(file([{ kind: 'glue', part: 0, to: 0 }])), /Joint 1 joins a piece to itself/);
   assert.throws(() => parseProject(file([{ kind: 'screws', part: 0, to: 1, count: 0, diameter: 4, length: 40, glued: false }])), /Joint 1 has an invalid count/);
   assert.throws(() => parseProject(file([{ kind: 'glue', part: 0, to: 1 }, { kind: 'glue', part: 1, to: 0 }])), /Joint 2 joins the same two pieces as an earlier joint/);
-  assert.throws(() => parseProject('{"format":"woodworking-planner","version":8,"parts":[]}'), /newer version/);
+  assert.throws(() => parseProject('{"format":"woodworking-planner","version":9,"parts":[]}'), /newer version/);
 });
 
 test('cut joints are saved with their sizes and load back with the same piece going in', () => {
@@ -67,7 +67,7 @@ test('a version 4 file with a free shape and no cut joints opens as before', () 
   assert.deepEqual([top.shape, top.length, top.width, top.points.map(({ x, y }) => [x, y])], ['free', 400, 300, outline.map(({ x, y }) => [x, y])]);
   assert.deepEqual([side.shape, side.length, side.width], ['board', 500, 200]);
   assert.deepEqual(loaded.joints.map(({ kind, part, to }) => [kind, part, to]), [['glue', top.id, side.id]]);
-  assert.match(serialize(loaded), /"version": 7/);
+  assert.match(serialize(loaded), /"version": 8/);
 });
 
 test('a version 5 file with cut joints saves back the same joints', () => {
@@ -78,7 +78,7 @@ test('a version 5 file with cut joints saves back the same joints', () => {
   ];
   const text = JSON.stringify({ format: 'woodworking-planner', version: 5, name: 'Frame', parts: [{}, {}, {}, {}], joints });
   const saved = JSON.parse(serialize(parseProject(text)));
-  assert.equal(saved.version, 7);
+  assert.equal(saved.version, 8);
   assert.deepEqual(saved.joints, joints);
 });
 
@@ -120,7 +120,7 @@ test('a version 6 file, with cut joints and cutting settings but saved before th
   const leg = makePart({ name: 'Leg', length: 700, width: 45, thickness: 45, pose: legacyPose('yzx'), x: 2000 });
   const rail = makePart({ name: 'Rail', length: 600, width: 80, thickness: 24, pose: legacyPose('xyz'), x: 2045, y: 600, z: 10 });
   const framed = joinParts({ ...cabinet, parts: [...cabinet.parts, leg, rail] }, 'tenon', leg.id, rail.id).project;
-  const cutting = { kerf: 4, trim: 2, stock: { 'pine:18': { length: 3000, width: 244, own: true } } };
+  const cutting = { kerf: 4, trim: 2, stock: { 'pine:18': [{ length: 3000, width: 244, own: true }] } };
   const saved = JSON.parse(serialize({ ...framed, cutting }));
   delete saved.joints[0].stops;
   const loaded = parseProject(JSON.stringify({ ...saved, version: 6 }));
@@ -130,5 +130,5 @@ test('a version 6 file, with cut joints and cutting settings but saved before th
     [['hinge', 'Door', 'Side', true], ['tenon', 'Rail', 'Leg', saved.joints[1].length]],
   );
   assert.deepEqual(loaded.cutting, cutting);
-  assert.equal(JSON.parse(serialize(loaded)).version, 7);
+  assert.equal(JSON.parse(serialize(loaded)).version, 8);
 });
