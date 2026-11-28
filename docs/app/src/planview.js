@@ -272,7 +272,15 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
       const each = controls.rows[row];
       const preset = presets.some((one) => sameSize(one, stock));
       each.select.value = stock.own || !preset ? OWN : presetValue(stock);
-      each.select.setAttribute('aria-label', count > 1 ? `Stock size ${row + 1} of ${count}` : 'Stock size');
+      const name = count > 1 ? `Stock size ${row + 1} of ${count}` : 'Stock size';
+      each.select.setAttribute('aria-label', name);
+      if (count > 1) {
+        each.node.setAttribute('role', 'group');
+        each.node.setAttribute('aria-label', name);
+      } else {
+        each.node.removeAttribute('role');
+        each.node.removeAttribute('aria-label');
+      }
       for (const option of each.select.options) {
         option.disabled = option.value !== OWN && group.stocks.some((other, i) => i !== row && presetValue(other) === option.value);
       }
