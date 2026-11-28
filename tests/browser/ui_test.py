@@ -2626,6 +2626,52 @@ try:
         assert not any('≈' in text for text in drawing_texts()), f'an inch project on an inch sheet shows ≈ in its drawing: {drawing_texts()}'
         drawn.close()
 
+        tenon = {'kind': 'tenon', 'part': 1, 'to': 0, 'length': 30, 'thickness': 8, 'width': 60, 'through': False, 'glued': True}
+        twins_file = json.dumps({'format': 'woodworking-planner', 'version': 4, 'name': 'Twins', 'parts': [
+            {'name': 'Leg', 'length': 700, 'width': 45, 'thickness': 45, 'pose': '+y+z+x'},
+            {'name': 'Top rail', 'length': 600, 'width': 80, 'thickness': 24, 'pose': '+x+y+z', 'x': 45, 'y': 600, 'z': 10},
+            {'name': 'Low rail', 'length': 600, 'width': 80, 'thickness': 24, 'pose': '+x+y+z', 'x': 45, 'y': 300, 'z': 10},
+            {'name': 'Far leg', 'length': 700, 'width': 45, 'thickness': 45.02, 'pose': '+y+z+x', 'x': 645}],
+            'joints': [tenon, {**tenon, 'part': 2, 'length': 30.5},
+                       {'kind': 'screws', 'part': 1, 'to': 3, 'count': 2, 'diameter': 4, 'length': 40, 'glued': False},
+                       {'kind': 'screws', 'part': 2, 'to': 3, 'count': 2, 'diameter': 4, 'length': 40.3, 'glued': False}]})
+        twins = browser.new_page(viewport={'width': 1280, 'height': 900})
+        twins.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+        twins.on('pageerror', lambda e: errors.append(str(e)))
+        twins.goto(URL)
+        exact_lines = lambda table: twins.evaluate(f'[...document.querySelectorAll("{table} .shape-note")].map((n) => n.textContent).filter((t) => t.startsWith("Exact, in mm: "))')
+        cut_from = lambda: twins.evaluate('[...document.querySelectorAll("#cut-rows tr")].map((tr) => tr.children[1].firstChild.textContent)')
+        expect(twins.locator('#parts li')).to_have_count(7)
+        example_rows = twins.locator('#cut-rows tr').count()
+        assert example_rows > 0
+        for unit in ['mm', 'in16', 'in32']:
+            twins.get_by_role('combobox', name='Units', exact=True).select_option(unit)
+            expect(twins.locator('#cut-rows tr')).to_have_count(example_rows)
+            assert exact_lines('#cut-rows') == [] and exact_lines('#hardware-rows') == [], f'the example has look-alike rows in {unit}'
+        twins.get_by_role('combobox', name='Units', exact=True).select_option('mm')
+        twins.evaluate(f'localStorage.setItem("woodworking-planner:project", {json.dumps(twins_file)})')
+        twins.reload()
+        expect(twins.locator('#parts li')).to_have_count(4)
+        expect(twins.locator('#cut-rows tr')).to_have_count(4)
+        assert exact_lines('#cut-rows') == [], f'rows that read differently in mm got an exact line: {exact_lines("#cut-rows")}'
+        assert exact_lines('#hardware-rows') == [], f'hardware rows that read differently in mm got an exact line: {exact_lines("#hardware-rows")}'
+        for unit in ['in16', 'in32', 'mm']:
+            twins.get_by_role('combobox', name='Units', exact=True).select_option(unit)
+            expect(twins.locator('#cut-rows tr')).to_have_count(4)
+        twins.get_by_role('combobox', name='Units', exact=True).select_option('in16')
+        rails = [text for text in cut_from() if '24\u00a013/16' in text]
+        assert len(rails) == 2 and rails[0] == rails[1], f'the two rails do not read the same in inches: {cut_from()}'
+        assert sorted(exact_lines('#cut-rows')) == ['Exact, in mm: 630 × 80 × 24 · Length includes a 30 tenon', 'Exact, in mm: 630.5 × 80 × 24 · Length includes a 30.5 tenon'], exact_lines('#cut-rows')
+        assert sorted(exact_lines('#hardware-rows')) == ['Exact, in mm: 4 × 40', 'Exact, in mm: 4 × 40.3'], exact_lines('#hardware-rows')
+        twins.click('#view-plan')
+        expect(twins.locator('.stock-h .jn')).to_have_count(3)
+        assert sorted(twins.locator('.stock-h .jn').all_text_contents()) == ['Pine · ≈ 15/16 in', 'Pine · ≈ 1\u00a03/4 in (45 mm)', 'Pine · ≈ 1\u00a03/4 in (45.02 mm)'], twins.locator('.stock-h .jn').all_text_contents()
+        twins.click('#view-list')
+        twins.get_by_role('combobox', name='Units', exact=True).select_option('mm')
+        twins.click('#view-plan')
+        expect(twins.locator('.stock-h .jn').filter(has_text='(45')).to_have_count(2)
+        twins.close()
+
         inch = browser.new_page(viewport={'width': 1280, 'height': 900})
         inch.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         inch.on('pageerror', lambda e: errors.append(str(e)))

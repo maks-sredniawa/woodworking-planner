@@ -73,6 +73,7 @@ import {
   area,
   gaugeOf,
   gaugeText,
+  inExactMm,
   inInches,
   isRounded,
   len,
@@ -797,33 +798,48 @@ function includesText({ lengthItems, widthItems }, short = false) {
 const measured = ({ value, unit }) => `${value} ${unit}`;
 const headings = (table) => [...document.querySelectorAll(`${table} thead th`)].map((th) => th.textContent);
 
+function lookAlikes(rows) {
+  const keys = rows.map((cells) => cells?.map((text) => text.replace(/^≈ /, '')).join('\n'));
+  return keys.map((key) => key !== undefined && keys.indexOf(key) !== keys.lastIndexOf(key));
+}
+
+const exactLine = (text) => element('span', 'shape-note', `Exact, in mm: ${text}`);
+const cutNote = (row) => [shapeNote(row.piece), includesText(row), row.cuts].filter(Boolean).join(' · ');
+const exactCutFrom = () => cutList(project.parts, cutAllowances(project)).map((row) => [blankText(row.piece, row), cutNote(row)].filter(Boolean).join(' · '));
+
 function renderCutList() {
   const allowances = cutAllowances(project);
   const labels = headings('.cut-list:not(.hardware-list)');
   const rows = cutList(project.parts, allowances);
   rounded.list = rows.some((row) => blankSizes(row.piece, row).some(isRounded));
+  const texts = rows.map((row) => {
+    const cubic = (row.count * row.volume) / 1e9;
+    const face = (row.count * row.area) / 1e6;
+    return { cutFrom: blankText(row.piece, row), note: cutNote(row), wood: SPECIES[row.species].label, volume: measured(volume(cubic)), area: measured(area(face)) };
+  });
+  const alike = lookAlikes(texts.map((text) => [text.cutFrom + text.note, text.wood, text.volume, text.area]));
+  const exact = alike.some(Boolean) ? inExactMm(exactCutFrom) : [];
   $('cut-rows').replaceChildren(
-    ...rows.map((row) => {
+    ...rows.map((row, index) => {
       const tr = document.createElement('tr');
       tr.setAttribute('role', 'row');
-      const cubic = (row.count * row.volume) / 1e9;
-      const face = (row.count * row.area) / 1e6;
+      const text = texts[index];
       const cells = [
         [`${row.count} ×`, 'num'],
-        [blankText(row.piece, row)],
+        [text.cutFrom],
         [row.names.join(', ')],
-        [SPECIES[row.species].label],
-        [measured(volume(cubic)), 'num'],
-        [measured(area(face)), 'num'],
+        [text.wood],
+        [text.volume, 'num'],
+        [text.area, 'num'],
       ];
-      cells.forEach(([text, className], i) => {
-        const td = element('td', className, text);
+      cells.forEach(([content, className], i) => {
+        const td = element('td', className, content);
         td.setAttribute('role', 'cell');
         td.dataset.label = labels[i];
         tr.append(td);
       });
-      const note = [shapeNote(row.piece), includesText(row), row.cuts].filter(Boolean).join(' · ');
-      if (note) tr.children[1].append(element('span', 'shape-note', note));
+      if (text.note) tr.children[1].append(element('span', 'shape-note', text.note));
+      if (alike[index]) tr.children[1].append(exactLine(exact[index]));
       return tr;
     }),
   );
@@ -1504,8 +1520,9 @@ const USED_ON_SHOWN = 2;
 function renderHardware() {
   const rows = hardwareList(project);
   const labels = headings('.hardware-list');
+  const alike = lookAlikes(rows.map((row) => (row.size ? [row.item, hardwareSize(row).text] : undefined)));
   $('hardware-rows').replaceChildren(
-    ...rows.map((row) => {
+    ...rows.map((row, index) => {
       const tr = document.createElement('tr');
       tr.setAttribute('role', 'row');
       const more = row.usedOn.length - USED_ON_SHOWN;
@@ -1522,6 +1539,7 @@ function renderHardware() {
         td.dataset.label = labels[i];
         tr.append(td);
       });
+      if (alike[index]) tr.children[2].append(exactLine(inExactMm(() => hardwareSize(row).text)));
       return tr;
     }),
   );

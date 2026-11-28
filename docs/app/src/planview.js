@@ -1,5 +1,5 @@
 import { SPECIES, cutList, darkWood } from './model.js';
-import { ceilLen, dims, fieldText, floorLen, isRounded, lengthField, parseLength, unitName } from './format.js';
+import { ceilLen, dims, fieldText, floorLen, inExactMm, isRounded, len, lenUnit, lengthField, parseLength, unitName } from './format.js';
 import { KERF_LIMITS, MAX_STOCK_SIZES, STOCK_LIMITS, STOCK_PRESETS, TRIM_LIMITS, cuttingOf, cuttingPlan, presetsOf, projectPieces, sameSize } from './cutplan.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -248,7 +248,11 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
     return `${piece} is bigger than the ${stock} ${word}. Pick a bigger stock size or make the piece smaller.`;
   }
 
-  const groupTitle = (group) => `${SPECIES[group.species].label} · ${dims([group.thickness])} ${unitName()}`;
+  function groupTitle(group) {
+    const title = `${SPECIES[group.species].label} · ${dims([group.thickness])} ${unitName()}`;
+    const twin = cached.plan?.groups.some((other) => other.key !== group.key && other.species === group.species && len(other.thickness) === len(group.thickness));
+    return twin ? `${title} (${inExactMm(() => lenUnit(group.thickness))})` : title;
+  }
 
   function buyLine(group) {
     const count = group.sheets.length;

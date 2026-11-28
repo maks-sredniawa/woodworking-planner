@@ -6,6 +6,8 @@ export const UNITS = {
   in32: { id: 'in32', label: 'in · 1/32', name: 'in', fine: INCH / 32, snap: INCH / 2, nudge: INCH / 2, fineNudge: INCH / 32, floor: 6 * INCH, block: 8, gap: 2 * INCH, den: 32 },
 };
 
+const EXACT_MM = { ...UNITS.mm, exact: true };
+
 let current = UNITS.mm;
 
 export function setUnits(id) {
@@ -15,6 +17,16 @@ export function setUnits(id) {
 export const units = () => current;
 export const unitName = () => current.name;
 export const inInches = () => Boolean(current.den);
+
+export function inExactMm(work) {
+  const kept = current;
+  current = EXACT_MM;
+  try {
+    return work();
+  } finally {
+    current = kept;
+  }
+}
 
 export const exactMm = (value) => Math.round(value * 1e5) / 1e5 + 0;
 
@@ -40,11 +52,14 @@ function fraction(value, den, gap) {
   return whole ? `${sign}${whole}${gap}${part}` : `${sign}${part}`;
 }
 
-export const len = (value) => (current.den ? fraction(value, current.den, ' ') : num(value));
+export function len(value) {
+  if (current.exact) return String(exactMm(value));
+  return current.den ? fraction(value, current.den, ' ') : num(value);
+}
 export const lenUnit = (value) => `${len(value)} ${current.name}`;
 
 const shownMm = (value) => (current.den ? (sixteenths(value, current.den) / current.den) * INCH : tenths(value));
-export const isRounded = (value) => Math.abs(shownMm(value) - value) > 0.005;
+export const isRounded = (value) => !current.exact && Math.abs(shownMm(value) - value) > 0.005;
 export const approx = (values) => (values.some(isRounded) ? '≈ ' : '');
 export const dims = (values, lead = '') => `${approx(values)}${lead}${values.map(len).join(' × ')}`;
 
@@ -182,13 +197,13 @@ export function parseGauge(text, { typing = false } = {}) {
 }
 
 export function screwSize(diameter, length) {
-  if (!current.den) return `${num(diameter)} × ${num(length)}`;
+  if (!current.den) return `${len(diameter)} × ${len(length)}`;
   const gauge = gaugeOf(diameter);
   return `${gauge ? `#${gauge}` : `⌀${len(diameter)}`} × ${len(length)}`;
 }
 
 export function nailSize(diameter, length) {
-  return current.den ? `${num(diameter)} mm × ${len(length)}` : `${num(diameter)} × ${num(length)}`;
+  return current.den ? `${num(diameter)} mm × ${len(length)}` : `${len(diameter)} × ${len(length)}`;
 }
 
 const BOARD_FEET_PER_M3 = 423.776;
