@@ -2828,6 +2828,32 @@ try:
         expect(length).to_have_value('abc')
         stack.close()
 
+        shoulders = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
+        shoulders.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+        shoulders.on('pageerror', lambda e: errors.append(str(e)))
+        shoulders.goto(URL)
+        shoulders.evaluate('localStorage.setItem("woodworking-planner:project", %s)' % json.dumps(json.dumps({'format': 'woodworking-planner', 'version': 4, 'name': 'Shoulders', 'joints': [], 'parts': [
+            {'name': 'Leg', 'length': 700, 'width': 45, 'thickness': 45, 'pose': '+y+z+x'},
+            {'name': 'Rail', 'length': 600, 'width': 80, 'thickness': 24, 'pose': '+x+y+z', 'x': 45, 'y': 600, 'z': 10},
+            {'name': 'Offset rail', 'length': 600, 'width': 80, 'thickness': 24, 'pose': '+x+y+z', 'x': 45, 'y': 300, 'z': 30}]})))
+        shoulders.reload()
+        shoulders.locator('#parts li').first.locator('.row-main').click()
+        for other in ['Rail', 'Offset rail']:
+            shoulders.click('#joint-add-open')
+            shoulders.select_option('#joint-kind', 'tenon')
+            shoulders.select_option('#joint-other', label=other)
+            shoulders.click('#joint-add-ok')
+        help_of = lambda other: shoulders.locator('details.joint', has_text=f'takes {other}').locator('[data-live]')
+        for unit, centred, offset in [
+                ('mm', 'Shoulders: 8 on each face, 10 on each edge. Rail is cut 30 longer at this end.',
+                 'Shoulders: 4.5 and 13.5 on the faces, 10 on each edge. Offset rail is cut 30 longer at this end.'),
+                ('in16', 'Shoulders: 5/16 on each face, 3/8 on each edge. Rail is cut 1 3/16 longer at this end.',
+                 'Shoulders: 3/16 and 9/16 on the faces, 3/8 on each edge. Offset rail is cut 1 3/16 longer at this end.')]:
+            shoulders.get_by_role('combobox', name='Units', exact=True).select_option(unit)
+            expect(help_of('Rail')).to_have_text(centred)
+            expect(help_of('Offset rail')).to_have_text(offset)
+        shoulders.close()
+
         shown = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         shown.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         shown.on('pageerror', lambda e: errors.append(str(e)))

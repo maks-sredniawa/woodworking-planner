@@ -110,6 +110,15 @@ function tenonSpot(part, touch, { thickness, width }) {
   return { [across]: onPart(across, thickness), [along]: onPart(along, width) };
 }
 
+export function tenonShoulders(project, joint) {
+  const cut = joint?.kind === 'tenon' && cutJoint(project, joint);
+  if (!cut) return null;
+  const spot = tenonSpot(cut.part, cut.touch, joint);
+  const own = bounds(cut.part);
+  const pair = (axis) => [spot[axis][0] - own.min[axis], own.max[axis] - spot[axis][1]].map((side) => exactMm(Math.max(0, side))).sort((a, b) => a - b);
+  return { faces: pair(cut.room.across), edges: pair(cut.room.along) };
+}
+
 const tenonDepth = (part, to, sizes) => woodDepth(to, part, tenonSpot(part, contact(to, part), sizes));
 
 export function touchingParts(parts, id) {
