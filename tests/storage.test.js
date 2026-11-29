@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { serialize, starterProject } from '../docs/app/src/project.js';
-import { fileName, loadSaved, loadUnits, saveUnits } from '../docs/app/src/storage.js';
+import { fileName, loadSaved, loadUnits, saveUnits, startingUnits } from '../docs/app/src/storage.js';
 
 const KEY = 'woodworking-planner:project';
 const UNREADABLE_KEY = 'woodworking-planner:unreadable-project';
@@ -58,14 +58,14 @@ test('an unreadable save says whether its copy was kept', () => {
   assert.equal(store.get(KEY), text);
 });
 
-test('the unit is remembered per browser and anything else reads as millimetres', () => {
+test('the unit is remembered per browser and anything else reads as no choice made', () => {
   const store = fakeStorage();
-  assert.equal(loadUnits(), 'mm');
+  assert.equal(loadUnits(), null);
   saveUnits('in16');
   assert.equal(store.get('woodworking-planner:units'), 'in16');
   assert.equal(loadUnits(), 'in16');
   fakeStorage({ 'woodworking-planner:units': 'furlongs' });
-  assert.equal(loadUnits(), 'mm');
+  assert.equal(loadUnits(), null);
   globalThis.localStorage = {
     getItem: () => {
       throw new Error('blocked');
@@ -74,6 +74,11 @@ test('the unit is remembered per browser and anything else reads as millimetres'
       throw new Error('blocked');
     },
   };
-  assert.equal(loadUnits(), 'mm');
+  assert.equal(loadUnits(), null);
   assert.doesNotThrow(() => saveUnits('in32'));
+});
+
+test('a browser whose language region is the United States starts in inches, any other in millimetres', () => {
+  for (const language of ['en-US', 'es-US', 'en-us']) assert.equal(startingUnits(language), 'in16', language);
+  for (const language of ['en-GB', 'en', 'pl-PL', 'en-CA', undefined]) assert.equal(startingUnits(language), 'mm', String(language));
 });
