@@ -27,7 +27,22 @@ const AXES = ['x', 'y', 'z'];
 const near = (a, b) => Math.abs(a - b) < TOUCH_MM;
 const findPart = (project, id) => project.parts.find((part) => part.id === id);
 const jointsOf = (project) => project.joints ?? [];
-const nameOf = (part) => part?.name || 'Unnamed';
+const NAME_MARKS = ['\uE000', '\uE001'];
+const MARKED_NAME = /\uE000[^\uE001]*\uE001/g;
+let markingNames = false;
+const nameOf = (part) => {
+  const name = part?.name || 'Unnamed';
+  return markingNames ? `${NAME_MARKS[0]}${name}${NAME_MARKS[1]}` : name;
+};
+
+function withNamesMarked(work) {
+  markingNames = true;
+  try {
+    return work();
+  } finally {
+    markingNames = false;
+  }
+}
 
 function boxContact(a, b) {
   const boxA = bounds(a);
@@ -819,6 +834,14 @@ export function jointProblem(project, jointId) {
     return corner && screwsTooLong(joint.screwLength, bracketHolds(corner, part, to));
   }
   return null;
+}
+
+export function problemTexts(project, jointId) {
+  const marked = withNamesMarked(() => jointProblem(project, jointId));
+  if (!marked) return null;
+  const unmarked = (text) => text.replaceAll(NAME_MARKS[0], '').replaceAll(NAME_MARKS[1], '');
+  const end = marked.replace(MARKED_NAME, (name) => 'n'.repeat(name.length)).search(/\.(?=\s|$)|;/);
+  return { full: unmarked(marked), first: unmarked(end < 0 ? marked : marked.slice(0, end)), nameless: marked.replace(MARKED_NAME, '') };
 }
 
 function cutProblem(project, joint) {

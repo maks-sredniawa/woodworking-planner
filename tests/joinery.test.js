@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cutList, legacyPose, makePart, makeShape, totals, updatePart } from '../docs/app/src/model.js';
 import { setUnits } from '../docs/app/src/format.js';
-import { assemblyOverlaps, changeJoint, changePart, cutAllowances, cutJoint, hardwareList, hardwarePieces, jointCountRange, jointLimit, jointProblem, joineryXray, joinParts, suggestedSizes, tenonShoulders, updateJoint } from '../docs/app/src/joints.js';
+import { assemblyOverlaps, changeJoint, changePart, cutAllowances, cutJoint, hardwareList, hardwarePieces, jointCountRange, jointLimit, jointProblem, joineryXray, joinParts, problemTexts, suggestedSizes, tenonShoulders, updateJoint } from '../docs/app/src/joints.js';
 
 const leg = (fields = {}) => makePart({ name: 'Leg', length: 700, width: 45, thickness: 45, pose: legacyPose('yzx'), ...fields });
 const rail = (fields = {}) => makePart({ name: 'Rail', length: 600, width: 80, thickness: 24, pose: legacyPose('xyz'), x: 45, y: 600, z: 10, ...fields });
@@ -548,4 +548,16 @@ test('the shoulders are measured where the tenon sits on the rail, the smaller f
   const centred = tenoned();
   assert.deepEqual(tenonShoulders(centred, centred.joints[0]), { faces: [8, 8], edges: [10, 10] });
   assert.equal(tenonShoulders(case_(), { kind: 'dowels', part: 'a', to: 'b' }), null);
+});
+
+test('a joint’s problem is cut to its first sentence outside the names, and read without them for its label', () => {
+  const apart = { name: 'Apart', parts: [side({ name: 'Side no. 2' }), shelf({ x: 40 })], joints: [] };
+  const project = { ...apart, joints: [{ id: 'j', kind: 'screws', part: apart.parts[1].id, to: apart.parts[0].id, count: 2, diameter: 4, length: 30, glued: false }] };
+  assert.deepEqual(problemTexts(project, 'j'), {
+    full: 'Shelf no longer touches Side no. 2. Move them back together, or remove the joint.',
+    first: 'Shelf no longer touches Side no. 2',
+    nameless: ' no longer touches . Move them back together, or remove the joint.',
+  });
+  assert.equal(jointProblem(project, 'j'), 'Shelf no longer touches Side no. 2. Move them back together, or remove the joint.', 'names are marked only while the texts are asked for');
+  assert.equal(problemTexts(tenoned(), tenoned().joints[0].id), null);
 });

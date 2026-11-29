@@ -2854,6 +2854,34 @@ try:
             expect(help_of('Offset rail')).to_have_text(offset)
         shoulders.close()
 
+        names = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
+        names.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+        names.on('pageerror', lambda e: errors.append(str(e)))
+        names.goto(URL)
+        names_load = lambda parts, joints: (names.evaluate('localStorage.setItem("woodworking-planner:project", %s)' % json.dumps(json.dumps(
+            {'format': 'woodworking-planner', 'version': 4, 'name': 'Names', 'parts': parts, 'joints': joints}))), names.reload())
+        names_item = lambda name: names.locator('#parts li').filter(has=names.locator('.nm', has_text=re.compile(f'^{re.escape(name)}$')))
+        screws = {'kind': 'screws', 'count': 2, 'diameter': 4, 'length': 30, 'glued': False}
+        names_load([{'name': 'Side no. 2', 'length': 1000, 'width': 244, 'thickness': 18, 'pose': '+y+z+x'},
+                    {'name': 'Shelf', 'length': 764, 'width': 244, 'thickness': 18, 'pose': '+x-z+y', 'x': 40, 'y': 300}],
+                   [{**screws, 'part': 1, 'to': 0}])
+        names_item('Shelf').locator('.row-main').click()
+        names_card = names.locator('details.joint')
+        expect(names_card.locator('summary .warn')).to_have_text('Shelf no longer touches Side no. 2')
+        names_card.locator('summary').click()
+        expect(names_card.locator('.joint-body > .warn')).to_have_text('Shelf no longer touches Side no. 2. Move them back together, or remove the joint.')
+        names_load([{'name': 'Side', 'length': 1000, 'width': 244, 'thickness': 18, 'pose': '+y+z+x'},
+                    {'name': 'Shelf', 'length': 764, 'width': 244, 'thickness': 18, 'pose': '+x-z+y', 'x': 18, 'y': 300},
+                    {'name': 'thick; door', 'length': 1000, 'width': 400, 'thickness': 18, 'pose': '+y-x+z', 'z': 244}],
+                   [{**screws, 'part': 1, 'to': 0}, {**screws, 'part': 2, 'to': 1},
+                    {'kind': 'hinge', 'part': 2, 'to': 0, 'hingeType': 'butt', 'count': 2, 'size': 75, 'screwsEach': 6, 'screwDiameter': 3.5,
+                     'screwLength': 16, 'opensTo': 180, 'open': 0, 'edge': '-x', 'stops': True}])
+        expect(names_item('thick; door').locator('.warn')).to_contain_text('Hinge can’t swing')
+        expect(names_item('thick; door').locator('.warn')).not_to_contain_text('Too thin')
+        names_item('thick; door').locator('.row-main').click()
+        expect(names.locator('details.joint', has_text='Hinge').locator('summary .warn')).to_have_text('Can’t swing: thick; door is also fixed to Side through Shelf')
+        names.close()
+
         shown = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         shown.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         shown.on('pageerror', lambda e: errors.append(str(e)))
