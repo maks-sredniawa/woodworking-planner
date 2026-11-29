@@ -109,6 +109,7 @@ import {
   savePotato,
   saveSnap,
   saveUnits,
+  startingUnits,
 } from './storage.js';
 import { createDebugPanel } from './debug.js';
 import { createOutlineEditor } from './outline-editor.js';
@@ -135,8 +136,11 @@ const HISTORY_LIMIT = 100;
 const TYPING_MERGE_MS = 1200;
 const $ = (id) => document.getElementById(id);
 
-setUnits(loadUnits());
 const saved = loadSaved();
+const chosenUnits = loadUnits();
+const firstVisit = !chosenUnits && !saved.project && !saved.error;
+setUnits(chosenUnits ?? (firstVisit ? startingUnits(navigator.language) : 'mm'));
+if (firstVisit) saveUnits(units().id);
 let project = saved.project ?? starterProject({ inches: inInches() });
 let untouchedExample = saved.project ? null : project;
 let unreadableStored = Boolean(saved.error);

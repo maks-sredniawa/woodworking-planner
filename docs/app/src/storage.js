@@ -49,11 +49,13 @@ const UNITS_KEY = 'woodworking-planner:units';
 export function loadUnits() {
   try {
     const stored = localStorage.getItem(UNITS_KEY);
-    return Object.hasOwn(UNITS, stored ?? '') ? stored : 'mm';
+    return Object.hasOwn(UNITS, stored ?? '') ? stored : null;
   } catch {
-    return 'mm';
+    return null;
   }
 }
+
+export const startingUnits = (language) => (/^[a-z]{2,3}(?:-[a-z]{4})?-us(?:-|$)/i.test(language ?? '') ? 'in16' : 'mm');
 
 export function saveUnits(id) {
   try {
