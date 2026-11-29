@@ -592,6 +592,7 @@ function jointWarnings(part) {
     else if (/no longer meets|no longer offers a face/.test(problem)) words.add('Joint no longer fits');
     else if (joint.kind in CUT_WARNINGS) words.add(CUT_WARNINGS[joint.kind]);
     else if (/wider than the face/.test(problem)) words.add('Plate too wide');
+    else if (/^The plate .* longer than the pieces leave room/.test(problem)) words.add('Plate too long');
     else if (/flat face|in line|face to face/.test(problem)) words.add('Joint doesn’t suit how the pieces meet');
     else words.add('Fixing too long');
   }
