@@ -252,3 +252,15 @@ test('an open door whose swung box would pass ±10000 mm after a turn refuses it
   assert.deepEqual(turnAssembly(open, frame.id, 'z'), { refused: 'limit', piece: open.parts[1] });
   assert.ok(turnAssembly(low(closed), frame.id, 'z').project);
 });
+
+test('an assembly pushed into a piece is held flush by its open door where the door stands', () => {
+  const frame = side();
+  const door = makePart({ name: 'Door', length: 800, width: 400, thickness: 18, pose: legacyPose('yxz'), z: 244 });
+  const wall = makePart({ name: 'Wall', length: 764, width: 244, thickness: 18, pose: legacyPose('xzy'), x: -500, y: 300, z: 660 });
+  const { project: closed, joint } = joinParts(cabinet([frame, door, wall]), 'hinge', door.id, frame.id);
+  const open = updateJoint(closed, joint.id, 'open', 90);
+  assert.deepEqual(snapAssembly(open, frame.id, { z: 40 }), { z: 16 });
+  assert.deepEqual(snapAssembly(open, frame.id, { z: 300 }), { z: 16 });
+  assert.deepEqual(snapAssembly(open, frame.id, { z: 40 }, { snap: false }), { z: 40 });
+  assert.deepEqual(snapAssembly(closed, frame.id, { z: 40 }), { z: 40 });
+});

@@ -774,21 +774,30 @@ function faceTargets(at, moving, axis, proposed, fixed, floor) {
   return near;
 }
 
+function mergeOverlapping(spans) {
+  return spans
+    .toSorted((one, two) => one[0] - two[0])
+    .reduce((merged, span) => {
+      const last = merged.at(-1);
+      if (last && span[0] < last[1] - TOUCH_MM) last[1] = Math.max(last[1], span[1]);
+      else merged.push([...span]);
+      return merged;
+    }, []);
+}
+
 function meetingTargets(at, moving, axis, position, fixed) {
   const index = AXES.indexOf(axis);
   const offset = AXES.map((each) => (position[each] ?? at[each]) - at[each]);
-  const near = [];
-  for (const { solid } of moving) {
+  const spans = moving.flatMap(({ solid }) => {
     const placedNow = moveSolid(solid, offset);
-    for (const other of fixed) {
-      for (const span of sweepSpans(placedNow, other.solid, index, SNAP_REACH_MM)) {
-        span.forEach((travel, end) => {
-          if (Math.abs(travel) <= SNAP_REACH_MM) near.push({ target: position[axis] + travel, side: end ? 1 : -1 });
-        });
-      }
-    }
-  }
-  return near;
+    return fixed.flatMap((other) => sweepSpans(placedNow, other.solid, index));
+  });
+  return mergeOverlapping(spans).flatMap((span) => {
+    const holds = span[0] < 0 && span[1] > 0;
+    return span
+      .map((travel, end) => ({ target: position[axis] + travel, side: end ? 1 : -1, holds }))
+      .filter(({ target }) => holds || Math.abs(target - position[axis]) <= SNAP_REACH_MM);
+  });
 }
 
 const roundClear = ({ target, side }) => (side < 0 ? Math.floor(target * 10 + 1e-6) : Math.ceil(target * 10 - 1e-6)) / 10 + 0;
@@ -813,9 +822,10 @@ export function snapBodies(at, moving, proposed, fixed, { snap = true, fine = 0.
   }
   let unsettled = axes;
   while (unsettled.length) {
-    const beatsPlain = ({ axis, meet }) => meet && (!plain[axis] || Math.abs(meet.target - proposed[axis]) <= Math.abs(plain[axis].target - proposed[axis]));
+    const beatsPlain = ({ axis, meet }) => meet && (meet.holds || !plain[axis] || Math.abs(meet.target - proposed[axis]) <= Math.abs(plain[axis].target - proposed[axis]));
+    const overFloor = (axis) => ({ target }) => axis !== 'y' || target >= floor - TOUCH_MM;
     const meetings = unsettled
-      .map((axis) => ({ axis, meet: nearest(proposed[axis], meetingTargets(at, moving, axis, { ...result, [axis]: proposed[axis] }, fixed)) }))
+      .map((axis) => ({ axis, meet: nearest(proposed[axis], meetingTargets(at, moving, axis, { ...result, [axis]: proposed[axis] }, fixed).filter(overFloor(axis))) }))
       .filter(beatsPlain);
     const closest = nearest(0, meetings.map(({ axis, meet }) => ({ axis, target: meet.target - proposed[axis], meet })));
     if (!closest) break;

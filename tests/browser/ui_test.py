@@ -2583,6 +2583,46 @@ try:
         expect(turn).to_be_disabled()
         balked.close()
 
+        walled = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
+        walled.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+        walled.on('pageerror', lambda e: errors.append(str(e)))
+        walled.goto(URL)
+        expect(walled.locator('#parts li')).to_have_count(7)
+        expect(walled.locator('#snap')).to_have_attribute('aria-pressed', 'true')
+        walled.click('.view-tools [data-view=front]')
+        walled.locator('#parts li').nth(4).locator('.row-main').click()
+        walled.wait_for_timeout(300)
+        walled_view = walled.locator('#viewport canvas').bounding_box()
+        def walled_spot():
+            for fy in [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8]:
+                for fx in [0.5, 0.4, 0.6, 0.3, 0.7]:
+                    x, y = walled_view['x'] + walled_view['width'] * fx, walled_view['y'] + walled_view['height'] * fy
+                    walled.mouse.move(x, y)
+                    if walled.evaluate('document.querySelector("#viewport canvas").style.cursor') == 'grab':
+                        return x, y
+            raise AssertionError('the picked shelf is nowhere in the 3D view')
+        overlapping = walled.locator('#parts li').filter(has_text='Overlaps another piece')
+        for alt in (False, True):
+            spot = walled_spot()
+            left_side = walled.evaluate('woodworkingPlanner.project.parts[1].x')
+            walled.mouse.move(*spot)
+            walled.mouse.down()
+            if alt:
+                walled.keyboard.down('Alt')
+            pushed_in = walled.evaluate('woodworkingPlanner.project.parts[4].x')
+            walled.mouse.move(spot[0] - 60, spot[1], steps=10)
+            walled.mouse.up()
+            if alt:
+                walled.keyboard.up('Alt')
+            shelf_x = walled.evaluate('woodworkingPlanner.project.parts[4].x')
+            if alt:
+                assert shelf_x < pushed_in - 18, f'with Alt the shelf should go into the side: {shelf_x}'
+                expect(overlapping).not_to_have_count(0)
+            else:
+                assert shelf_x == left_side + 18, f'with Snap the shelf should stay flush against the side: {shelf_x}'
+                expect(overlapping).to_have_count(0)
+        walled.close()
+
         picked = '(field) => woodworkingPlanner.project.parts.find((each) => document.getElementById("part-" + each.id).classList.contains("sel"))[field]'
         typed = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         typed.on('console', lambda m: m.type == 'error' and errors.append(m.text))
