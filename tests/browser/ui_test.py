@@ -3517,6 +3517,20 @@ try:
         expect(hinge.locator('input[type=range][data-jf=open]')).to_have_attribute('max', '120')
         limited.close()
 
+        for scheme in ('light', 'dark'):
+            previewed = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900}, color_scheme=scheme)
+            previewed.on('pageerror', lambda e: errors.append(str(e)))
+            previewed.goto(URL)
+            previewed.click('[data-add-shape=free]')
+            previewed.keyboard.press('Escape')
+            expect(previewed.locator('#outline-dialog')).to_be_hidden()
+            expect(previewed.locator('#free-preview path')).to_be_visible()
+            for wood in previewed.evaluate('[...document.querySelectorAll("#field-species option")].map((o) => o.value)'):
+                previewed.select_option('#field-species', wood)
+                stroke, fill = previewed.locator('#free-preview path').evaluate('(p) => [getComputedStyle(p).stroke, getComputedStyle(p).fill]')
+                assert contrast(stroke, fill) >= 3, f'{scheme}: the free-shape preview outline is lost on {wood}: {stroke} on {fill}'
+            previewed.close()
+
         nailed = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         nailed.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         nailed.on('pageerror', lambda e: errors.append(str(e)))

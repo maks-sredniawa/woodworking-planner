@@ -333,7 +333,8 @@ main {
 .free-box { display: grid; gap: 8px; margin-bottom: 10px; }
 .free-pick { height: 112px; max-width: 344px; padding: 12px; }
 .free-preview { display: block; width: 100%; height: 100%; overflow: visible; }
-.free-preview path { stroke: var(--field-line); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.free-preview path { stroke: var(--wood-line); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.free-preview.dark-wood path { stroke: var(--wood-line-pale); }
 .edit-outline { width: 100%; }
 
 .outline-dialog {

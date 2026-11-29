@@ -790,6 +790,7 @@ function showFreePreview(part) {
   const path = preview.querySelector('path');
   path.setAttribute('d', `M${points.map(([x, y]) => `${x.toFixed(1)} ${(-y).toFixed(1)}`).join('L')}Z`);
   path.setAttribute('fill', SPECIES[part.species].color);
+  preview.classList.toggle('dark-wood', darkWood(part.species));
   offWithReason($('edit-outline'), part.locked ? outlineLockedMessage(part) : null);
 }
 
