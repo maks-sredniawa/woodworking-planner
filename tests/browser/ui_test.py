@@ -2998,6 +2998,25 @@ try:
         plated.evaluate('localStorage.clear()')
         plated.close()
 
+        unlined = opened_with('Unlined', [board_at('Rail', 400, 60, '+x+y+z'), board_at('Offset rail', 400, 60, '+x+y+z', x=400, y=5, z=5)], [
+            plate_on('mendingPlate', 1, 0, count=1, length=80, width=16)])
+        pick_on(unlined, 'Offset rail')
+        unlined.locator('details.joint summary').click()
+        no_face = unlined.locator('details.joint [data-jf=face]')
+        expect(no_face).to_have_attribute('aria-disabled', 'true')
+        described = no_face.get_attribute('aria-describedby')
+        assert described, 'a face list refused for want of a face should point at the warning that says why'
+        warning = unlined.locator('details.joint .joint-body > .warn')
+        expect(warning).to_have_text(re.compile('^A mending plate needs one flat face running across both pieces'))
+        assert unlined.evaluate(f'document.getElementById({json.dumps(described)})?.textContent') == warning.text_content()
+        expect(no_face).to_have_attribute('title', warning.text_content())
+        unlined.fill('#editor [name=thickness]', '13')
+        expect(no_face).not_to_have_attribute('aria-disabled', 'true')
+        expect(no_face).not_to_have_attribute('aria-describedby', re.compile('.'))
+        expect(no_face).not_to_have_attribute('title', re.compile('.'))
+        unlined.evaluate('localStorage.clear()')
+        unlined.close()
+
         stack = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         stack.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         stack.on('pageerror', lambda e: errors.append(str(e)))
