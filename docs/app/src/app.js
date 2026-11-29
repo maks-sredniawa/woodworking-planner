@@ -194,6 +194,7 @@ function swingDrag(swing, invertSnap) {
   const card = $('joints').querySelector(`[data-joint-card="${start.id}"]`);
   if (card) fillJointCard(card, jointById(project, start.id), selectedPart());
   renderSelectionChip();
+  dropStaleStop();
 }
 
 const handleDrag = timed(({ phase, id, delta, vertical, invertSnap, swing }) => {
@@ -226,7 +227,7 @@ const handleDrag = timed(({ phase, id, delta, vertical, invertSnap, swing }) => 
     renderEditor();
     return;
   }
-  const { project: before, hinge, stop } = dragStart;
+  const { project: before, hinge } = dragStart;
   dragStart = null;
   showDragModes(liftOn, snapOn);
   if (project === before) return;
@@ -236,9 +237,7 @@ const handleDrag = timed(({ phase, id, delta, vertical, invertSnap, swing }) => 
   lastEdit = null;
   persist();
   render();
-  if (!hinge) return;
-  const resting = restsOn(swingStop(project, hinge.id), jointById(project, hinge.id)?.open);
-  if (resting && resting !== restsOn(stop, hinge.open)) sayStop(hinge.id);
+  if (hinge) sayArrival(before, hinge.id);
 });
 
 function rotateSelected(axis, origin, held = false) {
@@ -1155,7 +1154,11 @@ function stopAnnouncement(joint) {
   return `${door} stopped by ${partName(stop.by)} at ${num(stop.angle)}°.`;
 }
 
-const restsOn = (stop, open) => (stop && open === stop.angle ? `${stop.by}@${stop.angle}` : '');
+function restingKey(state, jointId) {
+  const hinge = jointById(state, jointId);
+  const stop = hinge && swingStop(state, jointId);
+  return stop && hinge.open === stop.angle ? `${stop.by}@${stop.angle}` : '';
+}
 
 const JOINT_ERRORS = {
   deg: 'Enter an angle from 1° to 270°.',
@@ -1601,8 +1604,9 @@ $('joints').addEventListener('input', (event) => {
     return;
   }
   showJointError(control, null);
+  const before = project;
   commit(result.project, typed ? `${jointId}:${field}` : null);
-  if (result.stopped) sayStop(jointId);
+  if (field === 'open') sayArrival(before, jointId, result.stopped);
 });
 
 function sayInCard(jointId, message) {
@@ -1616,9 +1620,24 @@ function saySuggested(jointId) {
 }
 const clearSaid = (jointId) => sayInCard(jointId, '');
 
+let stopSaid = null;
+
+function sayArrival(before, jointId, heldBack = false) {
+  const resting = restingKey(project, jointId);
+  if (resting && (heldBack || resting !== restingKey(before, jointId))) sayStop(jointId);
+}
+
 function sayStop(jointId) {
   const said = stopAnnouncement(jointById(project, jointId));
-  if (said) announce($('view-note'), said);
+  if (!said) return;
+  stopSaid = { jointId, said };
+  announce($('view-note'), said);
+}
+
+function dropStaleStop() {
+  if (!stopSaid || stopAnnouncement(jointById(project, stopSaid.jointId)) === stopSaid.said) return;
+  stopSaid = null;
+  announce($('view-note'), '');
 }
 
 $('joints').addEventListener('focusout', (event) => {
@@ -1656,9 +1675,10 @@ $('joints').addEventListener('click', keepingFocus((event) => {
     saySuggested(joint.id);
     return;
   }
+  const before = project;
   const result = changeJoint(project, joint.id, 'open', act === 'close' ? 0 : joint.opensTo);
   if (result.project && jointById(result.project, joint.id).open !== joint.open) commit(result.project);
-  if (result.stopped) sayStop(joint.id);
+  sayArrival(before, joint.id, result.stopped);
 }));
 
 const FASTENERS = { Screw: screwSize, 'Pocket screw': screwSize, Nail: nailSize };
@@ -1737,6 +1757,7 @@ function renderAll() {
   renderPlan();
   renderButtons();
   describeView();
+  dropStaleStop();
 }
 
 const planView = createPlanView({
