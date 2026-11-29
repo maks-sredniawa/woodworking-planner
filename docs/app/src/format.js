@@ -28,7 +28,9 @@ export function inExactMm(work) {
   }
 }
 
-export const exactMm = (value) => Math.round(value * 1e5) / 1e5 + 0;
+const STEPS_PER_MM = 1e5;
+export const mmSteps = (value) => Math.round(value * STEPS_PER_MM);
+export const exactMm = (value) => mmSteps(value) / STEPS_PER_MM + 0;
 
 const wholeOf = (value, step, reach) => Math.abs(value / step - Math.round(value / step)) * step < reach;
 export const inchSize = (mm) => wholeOf(mm, INCH / 32, 1e-4) && !wholeOf(mm, 1, 1e-4);
