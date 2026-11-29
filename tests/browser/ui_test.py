@@ -2513,6 +2513,28 @@ try:
         stroke([(point_x - k * 2, point_y - k) for k in range(25)])
         tap(flicked.locator('#outline-done'))
         expect(outline).to_be_hidden()
+        flicked.click('#edit-outline')
+        expect(outline).to_be_visible()
+        miss_x, miss_y, clearance = flicked.evaluate('''() => {
+            const svg = document.querySelector('#outline-svg');
+            const box = svg.getBoundingClientRect();
+            const marks = [...svg.querySelectorAll('circle.pt, polygon.bend-handle')].map((mark) => {
+                const spot = mark.getBoundingClientRect();
+                return [spot.x + spot.width / 2, spot.y + spot.height / 2];
+            });
+            let best = [0, 0, -1];
+            for (let x = box.left + 30; x <= box.right - 80; x += 5) {
+                for (let y = box.top + 30; y <= box.bottom - 30; y += 5) {
+                    const gap = Math.min(...marks.map(([mx, my]) => Math.hypot(mx - x, my - y)));
+                    if (gap > best[2]) best = [x, y, gap];
+                }
+            }
+            return best;
+        }''')
+        assert clearance > 60, f'no spot on the drawing is clear of every point and bend handle: {clearance}'
+        stroke([(miss_x + k * 2, miss_y) for k in range(25)])
+        tap(flicked.locator('#outline-done'))
+        expect(outline).to_be_hidden()
         flicked.click('.tabs [data-tab=parts]')
         view_x, view_y = centre(flicked.locator('#viewport canvas'))
         stroke([(view_x - 60 + k * 5, view_y) for k in range(25)])
@@ -2544,6 +2566,24 @@ try:
         balked.keyboard.press('ArrowRight')
         balked.wait_for_function(REREAD)
         expect(editor_note).to_have_text('That would move Back panel past ±10000 mm.')
+        def held_once(key, note, message):
+            note.evaluate(WATCH_NOTE)
+            balked.keyboard.down(key)
+            balked.wait_for_function(REREAD)
+            expect(note).to_have_text(message)
+            balked.evaluate('noteSeen.length = 0')
+            for _ in range(3):
+                balked.keyboard.down(key)
+                balked.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))')
+            balked.keyboard.up(key)
+            assert balked.evaluate('noteSeen') == [], f'holding {key} re-announced "{message}" on every key repeat'
+            expect(note).to_have_text(message)
+        held_once('ArrowRight', editor_note, 'That would move Back panel past ±10000 mm.')
+        refused_row(0).focus()
+        balked.keyboard.press('r')
+        expect(parts_note).to_have_text('That would turn Back panel past ±10000 mm.')
+        assert balked.evaluate('woodworkingPlanner.project.parts[0].x') == 10000
+        held_once('r', parts_note, 'That would turn Back panel past ±10000 mm.')
         balked.keyboard.press('Control+z')
         refused_row(3).click()
         balked.click('#joint-add-open')
@@ -2560,6 +2600,7 @@ try:
         balked.keyboard.press('r')
         expect(parts_note).to_have_text('Side is locked. Unlock it first to turn it.')
         expect(editor_note).to_have_text('')
+        held_once('Delete', parts_note, 'Side is locked. Unlock it first to delete it.')
         pinned = 'Bottom is joined to Side, which is locked. Unlock Side first.'
         refused_row(3).click()
         expect(turn).to_have_attribute('aria-disabled', 'true')

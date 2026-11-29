@@ -232,11 +232,11 @@ const handleDrag = timed(({ phase, id, delta, vertical, invertSnap, swing }) => 
   render();
 });
 
-function rotateSelected(axis, origin) {
+function rotateSelected(axis, origin, held = false) {
   const part = selectedPart();
   if (!part) return;
   const turned = turnAssembly(project, part.id, axis);
-  if (turned.refused) showRefusal(moveRefusal(part, turned, 'turn'), origin);
+  if (turned.refused) showRefusal(moveRefusal(part, turned, 'turn'), origin, held);
   else if (turned.project !== project) commit(turned.project);
 }
 
@@ -252,11 +252,11 @@ function setLift(on) {
   showDragModes(liftOn, snapOn);
 }
 
-function nudge(axis, amount, origin) {
+function nudge(axis, amount, origin, held = false) {
   const part = selectedPart();
   if (!part) return;
   const moved = changePosition(project, part.id, { [axis]: part[axis] + amount });
-  if (moved.refused) showRefusal(moveRefusal(part, moved, 'move'), origin);
+  if (moved.refused) showRefusal(moveRefusal(part, moved, 'move'), origin, held);
   else commit(moved.project, `${part.id}:nudge`);
 }
 
@@ -379,11 +379,11 @@ function duplicateSelected() {
   select(copy.id);
 }
 
-const deleteSelected = keepingFocus((origin) => {
+const deleteSelected = keepingFocus((origin, held = false) => {
   if (!selectedId) return;
   const refusal = deleteRefusal(selectedId);
   if (refusal) {
-    showRefusal(refusal, origin);
+    showRefusal(refusal, origin, held);
     return;
   }
   commit(removePart(project, selectedId));
@@ -404,7 +404,11 @@ function announce(note, message) {
   if (message) pendingAnnouncements.set(note, requestAnimationFrame(() => (note.textContent = message)));
 }
 
-function showRefusal(message, origin) {
+let lastRefusal = null;
+
+function showRefusal(message, origin, held = false) {
+  if (held && message === lastRefusal) return;
+  lastRefusal = message;
   const notes = [$('editor-note'), $('parts-note')];
   if (origin?.closest('#parts')) notes.reverse();
   const shown = notes.find(visible) ?? notes[0];
@@ -413,7 +417,7 @@ function showRefusal(message, origin) {
 
 function moveRefusal(part, { refused, piece }, verb) {
   const name = (each) => each.name || 'Unnamed';
-  if (refused === 'limit') return `That would move ${piece.id === part.id ? name(piece) : `${name(piece)}, joined to it,`} past ±${floorLen(MAX_SIZE_MM)} ${unitName()}.`;
+  if (refused === 'limit') return `That would ${verb} ${piece.id === part.id ? name(piece) : `${name(piece)}, joined to it,`} past ±${floorLen(MAX_SIZE_MM)} ${unitName()}.`;
   if (piece.id === part.id) return `${name(part)} is locked. Unlock it first to ${verb} it.`;
   return `${name(part)} is joined to ${name(piece)}, which is locked. Unlock ${name(piece)} first.`;
 }
@@ -2033,18 +2037,19 @@ const onPieceKeys = (target) => target === document.body || Boolean(target.close
 
 document.addEventListener('keydown', (event) => {
   if (outlineEditor.isOpen() || event.target.closest?.('#outline-dialog')) return;
+  if (!event.repeat) lastRefusal = null;
   const typing = event.target.closest('textarea, input:not([type="radio"], [type="checkbox"])');
   const inField = event.target.closest('input, select, textarea');
   if (event.key in ARROWS && selectedId && !event.ctrlKey && !event.metaKey && !inField && onPieceKeys(event.target)) {
     event.preventDefault();
     const [axis, sign] = ARROWS[event.key](event.altKey);
-    nudge(axis, sign * (event.shiftKey ? units().fineNudge : units().nudge), event.target);
+    nudge(axis, sign * (event.shiftKey ? units().fineNudge : units().nudge), event.target, event.repeat);
     return;
   }
   const rotateAxis = ROTATE_KEYS[event.key.toLowerCase()];
   if (rotateAxis && selectedId && onBoardKeys(event.target) && !event.ctrlKey && !event.metaKey && !event.altKey) {
     event.preventDefault();
-    rotateSelected(rotateAxis, event.target);
+    rotateSelected(rotateAxis, event.target, event.repeat);
     return;
   }
   const mod = event.ctrlKey || event.metaKey;
@@ -2059,7 +2064,7 @@ document.addEventListener('keydown', (event) => {
     select(null);
   } else if ((event.key === 'Delete' || event.key === 'Backspace') && !inField && selectedId && onPieceKeys(event.target)) {
     event.preventDefault();
-    deleteSelected(event.target);
+    deleteSelected(event.target, event.repeat);
   }
 });
 
