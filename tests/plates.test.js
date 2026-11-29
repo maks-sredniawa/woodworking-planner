@@ -462,3 +462,21 @@ test('a plate check gives the same answer after the pieces move together, names 
   assert.match(joinParts(rimOnly, 'cornerPlate', disc.id, board.id).error, /hang over the edge of Disc/);
   assert.match(joinParts(shifted(rimOnly, 55), 'cornerPlate', disc.id, board.id).error, /hang over the edge of Disc/);
 });
+
+test('a plate warned about is still drawn and listed at the size it has, overhanging or too wide', () => {
+  const board = flatBoard();
+  const tri = legAgainstEnd();
+  const { project: state, joint } = joinParts(project([board, tri]), 'mendingPlate', tri.id, board.id);
+  const warned = [
+    ['length', 300, 'The plate (300 × 16) hangs over the edge of Tri. Use a smaller plate.', [300, 16]],
+    ['width', 250, 'The plate (80 × 250) is wider than the face it sits on (200).', [80, 250]],
+  ];
+  for (const [field, value, warning, size] of warned) {
+    const sized = updateJoint(state, joint.id, field, value);
+    assert.equal(jointProblem(sized, joint.id), warning);
+    const drawn = hardwarePieces(sized);
+    assert.equal(drawn.filter((piece) => piece.type === 'plate').length, 1, field);
+    assert.equal(drawn.filter((piece) => piece.type === 'head').length, 4, field);
+    assert.deepEqual(hardwareList(sized).find((row) => row.item === 'Mending plate').size, size, field);
+  }
+});
