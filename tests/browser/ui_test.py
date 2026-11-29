@@ -3087,6 +3087,43 @@ try:
         resting.evaluate('localStorage.clear()')
         resting.close()
 
+        flapped = opened_with('Door and flap', [
+            board_at('Side', 1000, 244, '+y+z+x'), board_at('Door', 800, 400, '+y-x+z', z=244), board_at('Flap', 200, 400, '+y-x+z', y=800, z=244)], [])
+        for piece_name, frame_name in [('Door', 'Side'), ('Flap', 'Door')]:
+            pick_on(flapped, piece_name)
+            flapped.click('#joint-add-open')
+            flapped.select_option('#joint-kind', 'hinge')
+            flapped.select_option('#joint-other', label=frame_name)
+            flapped.click('#joint-add-ok')
+        pick_on(flapped, 'Door')
+        door_hinge = flapped.evaluate('(() => { const { parts, joints } = woodworkingPlanner.project; const door = parts.find((p) => p.name === "Door").id; return joints.find((j) => j.part === door).id; })()')
+        flap_hinge = flapped.evaluate('(() => { const { parts, joints } = woodworkingPlanner.project; const flap = parts.find((p) => p.name === "Flap").id; return joints.find((j) => j.part === flap).id; })()')
+        flap_card = flapped.locator(f'[data-joint-card="{flap_hinge}"]')
+        expect(flap_card.locator('.jn')).to_have_text('Hinge · carries Flap')
+        flap_card.evaluate('(card) => { window.flapWrites = 0; new MutationObserver((seen) => (flapWrites += seen.length)).observe(card, { childList: true, characterData: true, attributes: true, subtree: true }); }')
+        door_angle = lambda: flapped.evaluate(f'woodworkingPlanner.project.joints.find((j) => j.id === "{door_hinge}").open')
+        x, y = picked_spot(flapped)
+        flapped.mouse.down()
+        for dx in [400, -400]:
+            for step in range(1, 81):
+                flapped.mouse.move(x + dx * step / 80, y)
+                if door_angle():
+                    break
+            if door_angle():
+                break
+        swung = door_angle()
+        assert swung, 'dragging the door either way did not swing it'
+        expect(flapped.locator(f'[data-joint-card="{door_hinge}"] summary .dim')).to_contain_text(f'open {swung}°')
+        assert flapped.evaluate('flapWrites') == 0, f'the flap’s card was rewritten {flapped.evaluate("flapWrites")} times while the door was dragged'
+        flapped.mouse.up()
+        flap_text = lambda: flap_card.evaluate('(card) => [...card.querySelectorAll("summary, .joint-body > .warn, .stop-note")].map((n) => n.textContent)')
+        after_drag = flap_text()
+        pick_on(flapped, 'Side')
+        pick_on(flapped, 'Door')
+        assert flap_text() == after_drag, f'after the drag the flap’s card read {after_drag}, not its current {flap_text()}'
+        flapped.evaluate('localStorage.clear()')
+        flapped.close()
+
         stack = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         stack.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         stack.on('pageerror', lambda e: errors.append(str(e)))
