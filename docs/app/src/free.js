@@ -263,10 +263,24 @@ export function removePoint(points, i) {
   return fitBends(kept);
 }
 
+const THIRTY_SECOND_MM = 25.4 / 32;
+
+function inchStep(points) {
+  if (!points.some((each) => each.bend)) return null;
+  const values = points.flatMap(({ x, y }) => [x, y]);
+  if (values.some((value) => inchGridValue(value) === null)) return null;
+  const sixteenths = values.every((value) => Math.round(value / THIRTY_SECOND_MM) % 2 === 0);
+  return sixteenths ? 2 * THIRTY_SECOND_MM : THIRTY_SECOND_MM;
+}
+
+const floorTo = (value, step) => (step ? exactMm(Math.floor(value / step + 1e-6) * step) : value);
+
 export function rebase(points) {
   const size = box(points);
   const kept = keptBy(points);
-  return points.map(({ x, y, bend }) => ({ x: kept(x - size.minX), y: kept(y - size.minY), bend: kept(bend) }));
+  const step = inchStep(points);
+  const [left, bottom] = [floorTo(size.minX, step), floorTo(size.minY, step)];
+  return points.map(({ x, y, bend }) => ({ x: kept(x - left), y: kept(y - bottom), bend: kept(bend) }));
 }
 
 export function scale(points, sx, sy) {
