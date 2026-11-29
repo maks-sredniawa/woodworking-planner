@@ -241,11 +241,11 @@ const handleDrag = timed(({ phase, id, delta, vertical, invertSnap, swing }) => 
   if (hinge) sayArrival(hinge.id);
 });
 
-function rotateSelected(axis, origin, held = false) {
+function rotateSelected(axis, origin) {
   const part = selectedPart();
   if (!part) return;
   const turned = turnAssembly(project, part.id, axis);
-  if (turned.refused) showRefusal(moveRefusal(part, turned, 'turn'), origin, held);
+  if (turned.refused) showRefusal(moveRefusal(part, turned, 'turn'), origin);
   else if (turned.project !== project) commit(turned.project);
 }
 
@@ -261,11 +261,11 @@ function setLift(on) {
   showDragModes(liftOn, snapOn);
 }
 
-function nudge(axis, amount, origin, held = false) {
+function nudge(axis, amount, origin) {
   const part = selectedPart();
   if (!part) return;
   const moved = changePosition(project, part.id, { [axis]: part[axis] + amount });
-  if (moved.refused) showRefusal(moveRefusal(part, moved, 'move'), origin, held);
+  if (moved.refused) showRefusal(moveRefusal(part, moved, 'move'), origin);
   else commit(moved.project, `${part.id}:nudge`);
 }
 
@@ -388,11 +388,11 @@ function duplicateSelected() {
   select(copy.id);
 }
 
-const deleteSelected = keepingFocus((origin, held = false) => {
+const deleteSelected = keepingFocus((origin) => {
   if (!selectedId) return;
   const refusal = deleteRefusal(selectedId);
   if (refusal) {
-    showRefusal(refusal, origin, held);
+    showRefusal(refusal, origin);
     return;
   }
   commit(removePart(project, selectedId));
@@ -413,15 +413,26 @@ function announce(note, message) {
   if (message) pendingAnnouncements.set(note, requestAnimationFrame(() => (note.textContent = message)));
 }
 
-let lastRefusal = null;
+let keyRepeating = false;
+window.addEventListener('keydown', (event) => (keyRepeating = event.repeat), true);
+window.addEventListener('keyup', () => (keyRepeating = false), true);
+window.addEventListener('blur', () => (keyRepeating = false));
 
-function showRefusal(message, origin, held = false) {
-  if (held && message === lastRefusal) return;
-  lastRefusal = message;
+let lastRefusal = null;
+const sayingAgain = (note, message) => keyRepeating && lastRefusal?.note === note && lastRefusal.message === message;
+
+function refuse(note, message) {
+  if (sayingAgain(note, message)) return;
+  lastRefusal = { note, message };
+  announce(note, message);
+}
+
+function showRefusal(message, origin) {
   const notes = [$('editor-note'), $('parts-note')];
   if (origin?.closest('#parts')) notes.reverse();
   const shown = notes.find(visible) ?? notes[0];
-  for (const note of notes) announce(note, note === shown ? message : '');
+  for (const note of notes) if (note !== shown) announce(note, '');
+  refuse(shown, message);
 }
 
 function moveRefusal(part, { refused, piece }, verb) {
@@ -816,6 +827,7 @@ function showFreePreview(part) {
 const outlineEditor = createOutlineEditor({
   maxSize: MAX_SIZE_MM,
   announce,
+  refuse,
   offWithReason,
   snap: { get: () => snapOn, set: (on) => setSnap(on) },
   onDone: (points) => {
@@ -831,7 +843,7 @@ function editOutline(returnFocus) {
   const part = selectedPart();
   if (!part || part.shape !== 'free') return;
   if (part.locked) {
-    announce($('editor-note'), outlineLockedMessage(part));
+    refuse($('editor-note'), outlineLockedMessage(part));
     return;
   }
   outlineEditor.open({ name: part.name, color: SPECIES[part.species].color, dark: darkWood(part.species), points: part.points, returnFocus });
@@ -1631,7 +1643,7 @@ $('joints').addEventListener('input', (event) => {
       return;
     }
     renderEditor();
-    announce(jointNote(control), message);
+    refuse(jointNote(control), message);
     return;
   }
   showJointError(control, null);
@@ -1694,7 +1706,7 @@ $('joints').addEventListener('click', keepingFocus((event) => {
   if (act === 'remove') {
     const removal = jointRemoval(project, joint.id);
     if (removal.refused) {
-      announce(jointNote(button), lockedMoveMessage(removal.piece));
+      refuse(jointNote(button), lockedMoveMessage(removal.piece));
       return;
     }
     commit(removal.project);
@@ -1704,7 +1716,7 @@ $('joints').addEventListener('click', keepingFocus((event) => {
   if (act === 'suggest') {
     const result = suggestSizes(project, joint.id);
     if (result.refused) {
-      announce(jointNote(button), refusalMessage(result, button));
+      refuse(jointNote(button), refusalMessage(result, button));
       return;
     }
     if (differsFromSuggestion(joint)) commit(result.project);
@@ -1805,6 +1817,7 @@ const planView = createPlanView({
   onPick: (id) => select(id),
   onChange: (cutting, field) => commit({ ...project, cutting }, field && `cutting:${field}`),
   announce,
+  refuse,
   offWithReason,
 });
 
@@ -2139,19 +2152,18 @@ const onPieceKeys = (target) => target === document.body || Boolean(target.close
 
 document.addEventListener('keydown', (event) => {
   if (outlineEditor.isOpen() || event.target.closest?.('#outline-dialog')) return;
-  if (!event.repeat) lastRefusal = null;
   const typing = event.target.closest('textarea, input:not([type="radio"], [type="checkbox"])');
   const inField = event.target.closest('input, select, textarea');
   if (event.key in ARROWS && selectedId && !event.ctrlKey && !event.metaKey && !inField && onPieceKeys(event.target)) {
     event.preventDefault();
     const [axis, sign] = ARROWS[event.key](event.altKey);
-    nudge(axis, sign * (event.shiftKey ? units().fineNudge : units().nudge), event.target, event.repeat);
+    nudge(axis, sign * (event.shiftKey ? units().fineNudge : units().nudge), event.target);
     return;
   }
   const rotateAxis = ROTATE_KEYS[event.key.toLowerCase()];
   if (rotateAxis && selectedId && onBoardKeys(event.target) && !event.ctrlKey && !event.metaKey && !event.altKey) {
     event.preventDefault();
-    rotateSelected(rotateAxis, event.target, event.repeat);
+    rotateSelected(rotateAxis, event.target);
     return;
   }
   const mod = event.ctrlKey || event.metaKey;
@@ -2166,7 +2178,7 @@ document.addEventListener('keydown', (event) => {
     select(null);
   } else if ((event.key === 'Delete' || event.key === 'Backspace') && !inField && selectedId && onPieceKeys(event.target)) {
     event.preventDefault();
-    deleteSelected(event.target, event.repeat);
+    deleteSelected(event.target);
   }
 });
 
