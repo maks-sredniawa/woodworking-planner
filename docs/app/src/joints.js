@@ -1181,12 +1181,14 @@ function pieceOverLimit(before, after, members) {
   ];
 }
 
+const lockedMember = (parts, id) => parts.find((part) => part.id === id && part.locked) ?? parts.find((part) => part.locked);
+
 export function changePosition(project, id, position) {
   const piece = findPart(project, id);
   if (!piece) return { refused: 'missing' };
   const members = joinedTo(project, id);
   const parts = project.parts.filter((part) => members.has(part.id));
-  const locked = parts.find((part) => part.locked);
+  const locked = lockedMember(parts, id);
   if (locked) return { refused: 'locked', piece: locked };
   const delta = Object.fromEntries(Object.entries(position).map(([axis, value]) => [axis, value - piece[axis]]));
   const moved = new Map();
@@ -1216,15 +1218,16 @@ function turnVector(vector, axis) {
   return result;
 }
 
-export function rotateAssembly(project, id, axis) {
+export function turnAssembly(project, id, axis) {
   const members = joinedTo(project, id);
   const parts = project.parts.filter((part) => members.has(part.id));
-  if (!parts.length) return project;
+  if (!parts.length) return { refused: 'missing' };
+  const locked = lockedMember(parts, id);
+  if (locked) return { refused: 'locked', piece: locked };
   if (parts.length === 1) {
     const turned = rotatePart(parts[0], axis);
-    return turned === parts[0] ? project : { ...project, parts: project.parts.map((part) => (part.id === id ? turned : part)) };
+    return turned === parts[0] ? { refused: 'limit', piece: parts[0] } : { project: { ...project, parts: project.parts.map((part) => (part.id === id ? turned : part)) } };
   }
-  if (parts.some((part) => part.locked)) return project;
   const before = projectBounds(parts);
   const origin = point(before.min);
   const turned = parts.map((part) => {
@@ -1240,7 +1243,8 @@ export function rotateAssembly(project, id, axis) {
   const corner = { y: before.min.y };
   for (const each of ['x', 'z']) corner[each] = before.min[each] + recentre(span(before, each), span(after, each));
   const placed = turned.map((part) => ({ ...part, ...Object.fromEntries(AXES.map((each) => [each, exactMm(corner[each] + part[each] - after.min[each])])) }));
-  if (placed.some((part) => AXES.some((each) => Math.abs(part[each]) > MAX_SIZE_MM))) return project;
+  const outside = placed.find((part) => AXES.some((each) => Math.abs(part[each]) > MAX_SIZE_MM));
+  if (outside) return { refused: 'limit', piece: findPart(project, outside.id) };
   const byId = new Map(placed.map((part) => [part.id, part]));
   const joints = jointsOf(project).map((joint) => {
     if (!members.has(joint.part)) return joint;
@@ -1248,7 +1252,12 @@ export function rotateAssembly(project, id, axis) {
     return joint.face ? { ...joint, face: turnAxis(joint.face, axis) } : joint;
   });
   const next = { ...project, parts: project.parts.map((part) => byId.get(part.id) ?? part), joints };
-  return pieceOverLimit(project, next, members) ? project : next;
+  const past = pieceOverLimit(project, next, members);
+  return past ? { refused: 'limit', piece: past } : { project: next };
+}
+
+export function rotateAssembly(project, id, axis) {
+  return turnAssembly(project, id, axis).project ?? project;
 }
 
 export function insideCorner(to, part) {

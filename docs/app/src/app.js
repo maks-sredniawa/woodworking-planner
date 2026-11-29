@@ -52,7 +52,6 @@ import {
   placements,
   problemTexts,
   removePart,
-  rotateAssembly,
   shoulderSizes,
   snapAssembly,
   suggestedSizes,
@@ -60,6 +59,7 @@ import {
   swingStop,
   swingingHinge,
   touchingParts,
+  turnAssembly,
   updateJoint,
 } from './joints.js';
 import { starterProject } from './project.js';
@@ -232,11 +232,12 @@ const handleDrag = timed(({ phase, id, delta, vertical, invertSnap, swing }) => 
   render();
 });
 
-function rotateSelected(axis) {
+function rotateSelected(axis, origin) {
   const part = selectedPart();
   if (!part) return;
-  const turned = rotateAssembly(project, part.id, axis);
-  if (turned !== project) commit(turned);
+  const turned = turnAssembly(project, part.id, axis);
+  if (turned.refused) showRefusal(moveRefusal(part, turned, 'turn'), origin);
+  else if (turned.project !== project) commit(turned.project);
 }
 
 function setSnap(on) {
@@ -251,11 +252,12 @@ function setLift(on) {
   showDragModes(liftOn, snapOn);
 }
 
-function nudge(axis, amount) {
+function nudge(axis, amount, origin) {
   const part = selectedPart();
   if (!part) return;
-  const next = moveAssembly(project, part.id, { [axis]: part[axis] + amount });
-  if (next !== project) commit(next, `${part.id}:nudge`);
+  const moved = changePosition(project, part.id, { [axis]: part[axis] + amount });
+  if (moved.refused) showRefusal(moveRefusal(part, moved, 'move'), origin);
+  else commit(moved.project, `${part.id}:nudge`);
 }
 
 function commit(next, editKey = null) {
@@ -381,7 +383,7 @@ const deleteSelected = keepingFocus((origin) => {
   if (!selectedId) return;
   const refusal = deleteRefusal(selectedId);
   if (refusal) {
-    showDeleteRefusal(refusal, origin);
+    showRefusal(refusal, origin);
     return;
   }
   commit(removePart(project, selectedId));
@@ -402,11 +404,24 @@ function announce(note, message) {
   if (message) pendingAnnouncements.set(note, requestAnimationFrame(() => (note.textContent = message)));
 }
 
-function showDeleteRefusal(message, origin) {
+function showRefusal(message, origin) {
   const notes = [$('editor-note'), $('parts-note')];
   if (origin?.closest('#parts')) notes.reverse();
   const shown = notes.find(visible) ?? notes[0];
   for (const note of notes) announce(note, note === shown ? message : '');
+}
+
+function moveRefusal(part, { refused, piece }, verb) {
+  const name = (each) => each.name || 'Unnamed';
+  if (refused === 'limit') return `That would move ${piece.id === part.id ? name(piece) : `${name(piece)}, joined to it,`} past ±${floorLen(MAX_SIZE_MM)} ${unitName()}.`;
+  if (piece.id === part.id) return `${name(part)} is locked. Unlock it first to ${verb} it.`;
+  return `${name(part)} is joined to ${name(piece)}, which is locked. Unlock ${name(piece)} first.`;
+}
+
+function turnLock(part) {
+  const members = joinedTo(project, part.id);
+  const piece = part.locked ? part : project.parts.find((each) => members.has(each.id) && each.locked);
+  return piece && moveRefusal(part, { refused: 'locked', piece }, 'turn');
 }
 
 function offWithReason(button, reason) {
@@ -1710,18 +1725,23 @@ function renderButtons() {
   $('undo').disabled = undoStack.length === 0;
   $('redo').disabled = redoStack.length === 0;
   $('duplicate').disabled = !selectedId;
-  const locked = Boolean(selectedPart()?.locked);
   $('delete').disabled = !selectedId;
   offWithReason($('delete'), selectedId && deleteRefusal(selectedId));
   for (const note of [$('editor-note'), $('parts-note')]) announce(note, '');
-  const pinned = Boolean(selectedId) && assemblyPinned(selectedId);
   for (const button of document.querySelectorAll('.move-tools [data-mode]')) button.disabled = !selectedId;
-  for (const button of document.querySelectorAll('.move-tools [data-rotate]')) button.disabled = !selectedId || locked || pinned;
+  const picked = selectedPart();
+  const lock = picked && turnLock(picked);
+  for (const [button, hint] of TURN_HINTS) {
+    button.disabled = !selectedId;
+    offWithReason(button, lock);
+    button.title ||= hint;
+  }
   const swings = Boolean(selectedId) && dragMode(project, selectedId) === 'swing';
   $('view-hint').textContent = swings ? SWING_HINT : MOVE_HINT;
 }
 
 const MOVE_HINT = document.querySelector('.view-hint').textContent;
+const TURN_HINTS = new Map([...document.querySelectorAll('.move-tools [data-rotate]')].map((button) => [button, button.title]));
 const SWING_HINT = 'Drag the picked piece to swing it on its hinge · drag the piece it hangs on to move both · drag elsewhere to turn the view';
 
 function sceneExtras() {
@@ -1786,8 +1806,7 @@ $('editor').addEventListener('input', (event) => {
   if (next && ['x', 'y', 'z'].includes(input.name)) {
     const move = changePosition(project, part.id, { [input.name]: next[input.name] });
     if (move.refused) {
-      const name = move.piece.name || 'Unnamed';
-      showFieldError(input, `That would move ${move.piece.id === part.id ? name : `${name}, joined to it,`} past ±${floorLen(MAX_SIZE_MM)} ${unitName()}.`);
+      showFieldError(input, moveRefusal(part, move, 'move'));
       return;
     }
     showFieldError(input, null);
@@ -1947,9 +1966,7 @@ const ROTATE_KEYS = { r: 'y', t: 'x', l: 'z' };
 $('snap').addEventListener('click', () => setSnap(!snapOn));
 $('mode-floor').addEventListener('click', () => setLift(false));
 $('mode-height').addEventListener('click', () => setLift(true));
-for (const button of document.querySelectorAll('.move-tools [data-rotate]')) {
-  button.addEventListener('click', () => rotateSelected(button.dataset.rotate));
-}
+for (const button of TURN_HINTS.keys()) button.addEventListener('click', () => rotateSelected(button.dataset.rotate, button));
 setSnap(snapOn);
 setLift(false);
 
@@ -2021,13 +2038,13 @@ document.addEventListener('keydown', (event) => {
   if (event.key in ARROWS && selectedId && !event.ctrlKey && !event.metaKey && !inField && onPieceKeys(event.target)) {
     event.preventDefault();
     const [axis, sign] = ARROWS[event.key](event.altKey);
-    nudge(axis, sign * (event.shiftKey ? units().fineNudge : units().nudge));
+    nudge(axis, sign * (event.shiftKey ? units().fineNudge : units().nudge), event.target);
     return;
   }
   const rotateAxis = ROTATE_KEYS[event.key.toLowerCase()];
   if (rotateAxis && selectedId && onBoardKeys(event.target) && !event.ctrlKey && !event.metaKey && !event.altKey) {
     event.preventDefault();
-    rotateSelected(rotateAxis);
+    rotateSelected(rotateAxis, event.target);
     return;
   }
   const mod = event.ctrlKey || event.metaKey;

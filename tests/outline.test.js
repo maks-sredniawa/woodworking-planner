@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { POSES, SHAPES, bounds, legacyPose, makePart, makeShape, overlaps, rotatePart, snapPosition, updatePart } from '../docs/app/src/model.js';
-import { assemblyOverlaps, contact, joinParts, snapAssembly, touchingParts, updateJoint, worldBounds } from '../docs/app/src/joints.js';
+import { assemblyOverlaps, contact, joinParts, snapAssembly, touchingParts, turnAssembly, updateJoint, worldBounds } from '../docs/app/src/joints.js';
 
 const block = (size, fields = {}) => makePart({ name: 'Block', length: size, width: size, thickness: size, ...fields });
 
@@ -222,4 +222,33 @@ test('a free disc touches a side only where its rim meets it, and snaps against 
   assert.equal(x, snapPosition({ ...makeShape('disc'), z: 200 }, { x: 660 }, [still]).x);
   assert.deepEqual(overlaps([{ ...moving, x }, still]), []);
   assert.equal(overlaps([{ ...moving, x: x + 1 }, still]).length, 1);
+});
+
+const cabinet = (parts) => ({ name: 'Cabinet', parts, joints: [] });
+
+test('a turn reports what it did: the turned project, or which piece refused it and why', () => {
+  const loose = side();
+  const turned = turnAssembly(cabinet([loose]), loose.id, 'y');
+  assert.equal(turned.project.parts[0].pose, rotatePart(loose, 'y').pose);
+  assert.deepEqual(turnAssembly(cabinet([{ ...loose, locked: true }]), loose.id, 'y'), { refused: 'locked', piece: { ...loose, locked: true } });
+  const edge = { ...loose, x: -10000 };
+  assert.deepEqual(turnAssembly(cabinet([edge]), loose.id, 'y'), { refused: 'limit', piece: edge });
+  const wall = side();
+  const board = makePart({ name: 'Shelf', length: 764, width: 244, thickness: 18, pose: legacyPose('xzy'), x: 18, y: 300 });
+  const glued = joinParts(cabinet([{ ...wall, locked: true }, board]), 'glue', board.id, wall.id).project;
+  const refused = turnAssembly(glued, board.id, 'y');
+  assert.equal(refused.refused, 'locked');
+  assert.equal(refused.piece.id, wall.id);
+  const bothLocked = { ...glued, parts: glued.parts.map((part) => ({ ...part, locked: true })) };
+  assert.equal(turnAssembly(bothLocked, board.id, 'y').piece.id, board.id);
+});
+
+test('an open door whose swung box would pass ±10000 mm after a turn refuses it, naming the door', () => {
+  const frame = side();
+  const door = makePart({ name: 'Door', length: 800, width: 400, thickness: 18, pose: legacyPose('yxz'), z: 244 });
+  const { project: closed, joint } = joinParts(cabinet([frame, door]), 'hinge', door.id, frame.id);
+  const low = (state) => ({ ...state, parts: state.parts.map((part) => ({ ...part, y: part.y - 9990 })) });
+  const open = low(updateJoint(closed, joint.id, 'open', 90));
+  assert.deepEqual(turnAssembly(open, frame.id, 'z'), { refused: 'limit', piece: open.parts[1] });
+  assert.ok(turnAssembly(low(closed), frame.id, 'z').project);
 });
