@@ -165,16 +165,21 @@ main {
 }
 .sw { width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--wood-line); }
 .sw.dark-wood { border-color: var(--wood-line-pale); }
-.sil { grid-area: sw; width: 16px; height: 16px; overflow: visible; }
+.sil { width: 16px; height: 16px; overflow: visible; }
 .sil path { stroke: var(--wood-line); stroke-width: 1; fill-rule: evenodd; vector-effect: non-scaling-stroke; }
 .sil.dark-wood path { stroke: var(--wood-line-pale); }
-.nm { grid-area: nm; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dim { grid-area: dim; font: 12px var(--mono); color: var(--muted); white-space: normal; overflow-wrap: anywhere; }
-.tag { grid-area: tag; font-size: 12px; color: var(--muted); }
+.nm { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dim { font: 12px var(--mono); color: var(--muted); white-space: normal; overflow-wrap: anywhere; }
+.tag { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .lock { width: 100%; }
 .lock[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); font-weight: 600; }
 .fields input:disabled, .fields select:disabled { opacity: 0.6; cursor: not-allowed; }
-.warn { grid-area: warn; font-size: 12px; color: var(--danger); }
+.warn { font-size: 12px; color: var(--danger); overflow-wrap: anywhere; }
+.row-main > .sil { grid-area: sw; }
+.row-main > .nm { grid-area: nm; }
+.row-main > .dim { grid-area: dim; }
+.row-main > .tag { grid-area: tag; white-space: normal; }
+.row-main > .warn { grid-area: warn; white-space: normal; }
 .row-acts { display: flex; gap: 6px; padding: 0 10px 8px 34px; }
 .row-acts button { height: 26px; padding: 0 8px; font-size: 12px; }
 
@@ -267,10 +272,10 @@ main {
 }
 .fields input.num { font-family: var(--mono); }
 .fields input[aria-invalid="true"] { border-color: var(--danger); outline-color: var(--danger); }
-.field-error { margin: 4px 0 0; font-size: 12px; color: var(--danger); }
+.field-error { margin: 4px 0 0; font-size: 12px; color: var(--danger); overflow-wrap: anywhere; }
 /* Stays rendered while empty, so its aria-live region is in place before a message arrives. */
 .field-error:empty { margin: 0; }
-.help { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+.help { margin: 8px 0 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .rounded-note { margin: 0; padding: 8px 16px 0; }
 .cut-from { margin: 8px 0 0; font: 12px var(--mono); color: var(--muted); }
 .cut-from .cut-line { display: block; }
@@ -315,13 +320,13 @@ main {
 .joint { border: 1px solid var(--line); border-radius: 6px; }
 .joint[open] { border-color: var(--field-line); }
 .joint summary { display: grid; gap: 1px; padding: 7px 10px; cursor: pointer; }
-.joint .jn { font-weight: 600; color: var(--text); }
-.joint summary > * { grid-area: auto; }
+.joint .jn { font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
 .joint .dim { font: 12px var(--mono); color: var(--muted); }
 .swing .duo { grid-column: 1 / -1; }
 .joint-body { display: grid; gap: 10px; padding: 4px 10px 10px; }
 .joint .warn, .joint .help, .joints-box .warn { margin: 0; }
 .joint-body fieldset legend { margin-bottom: 4px; }
+.joint-body .duo button { height: auto; min-height: 32px; white-space: normal; }
 .fields label.check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 13px; }
 .fields label.check input { width: 18px; height: 18px; margin: 0; padding: 0; accent-color: var(--accent); }
 .swing { display: grid; grid-template-columns: minmax(0, 1fr) 76px; gap: 6px 8px; align-items: center; }
@@ -398,7 +403,6 @@ main {
 .cut.plan-open { max-height: 60vh; }
 .cut.plan-open > :not(.pane-h:first-child, .rounded-note, .plan) { display: none; }
 .plan { grid-template-columns: minmax(0, 1fr); }
-.plan .dim, .plan .warn { grid-area: auto; }
 .plan .empty { padding: 0; }
 .plan .totals { padding: 0; }
 .plan .totals .misfit { color: var(--danger); }
