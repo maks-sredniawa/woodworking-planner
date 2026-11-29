@@ -125,7 +125,7 @@ function tenonSpot(part, touch, { thickness, width }) {
   return { [across]: onPart(across, thickness), [along]: onPart(along, width) };
 }
 
-export function tenonShoulders(project, joint) {
+export function shoulderSizes(project, joint) {
   const cut = joint?.kind === 'tenon' && cutJoint(project, joint);
   if (!cut) return null;
   const spot = tenonSpot(cut.part, cut.touch, joint);

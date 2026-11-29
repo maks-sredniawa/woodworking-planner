@@ -53,12 +53,12 @@ import {
   problemTexts,
   removePart,
   rotateAssembly,
+  shoulderSizes,
   snapAssembly,
   suggestedSizes,
   suggestSizes,
   swingStop,
   swingingHinge,
-  tenonShoulders,
   touchingParts,
   updateJoint,
 } from './joints.js';
@@ -1021,7 +1021,7 @@ function shoulderPair([smaller, larger], side) {
 
 function tenonHelp(joint) {
   const cut = cutJoint(project, joint);
-  const shoulders = tenonShoulders(project, joint);
+  const shoulders = shoulderSizes(project, joint);
   if (!cut || !shoulders) return '';
   return `Shoulders: ${shoulderPair(shoulders.faces, 'face')}, ${shoulderPair(shoulders.edges, 'edge')}. ${partName(cut.part.id)} is cut ${len(cut.reach)} longer at this end.`;
 }
