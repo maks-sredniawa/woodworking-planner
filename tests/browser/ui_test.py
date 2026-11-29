@@ -2882,6 +2882,43 @@ try:
         expect(names.locator('details.joint', has_text='Hinge').locator('summary .warn')).to_have_text('Can’t swing: thick; door is also fixed to Side through Shelf')
         names.close()
 
+        reset = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
+        reset.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+        reset.on('pageerror', lambda e: errors.append(str(e)))
+        reset.goto(URL)
+        reset.evaluate('localStorage.setItem("woodworking-planner:project", %s)' % json.dumps(json.dumps({'format': 'woodworking-planner', 'version': 4, 'name': 'Reset', 'parts': [
+            {'name': 'Leg', 'length': 700, 'width': 45, 'thickness': 45, 'pose': '+y+z+x'},
+            {'name': 'Rail', 'length': 600, 'width': 80, 'thickness': 24, 'pose': '+x+y+z', 'x': 45, 'y': 600, 'z': 10}],
+            'joints': [{'kind': 'tenon', 'part': 1, 'to': 0, 'length': 30, 'thickness': 8, 'width': 60, 'through': False, 'glued': True}]})))
+        reset.reload()
+        reset.locator('#parts li').first.locator('.row-main').click()
+        reset_card = reset.locator('details.joint')
+        reset_card.locator('summary').click()
+        suggest = reset_card.locator('[data-jf-act=suggest]')
+        expect(suggest).to_be_hidden()
+        reset_length = reset_card.locator('[data-jf=length]')
+        reset_length.fill('20000')
+        expect(reset_card.locator('.joint-error')).to_have_text('Enter a length up to 45, the depth of Leg there, or tick Through tenon.')
+        expect(suggest).to_be_visible()
+        reset_length.blur()
+        expect(reset_length).to_have_value('20000')
+        expect(reset_length).to_have_attribute('aria-invalid', 'true')
+        suggest.click()
+        expect(reset_length).to_have_value('30')
+        expect(reset_length).not_to_have_attribute('aria-invalid', 'true')
+        expect(reset_card.locator('.joint-error')).to_be_empty()
+        expect(suggest).to_be_hidden()
+        assert reset.evaluate('document.activeElement.matches("details.joint[open] summary")'), \
+            f'Use suggested sizes dropped focus to {reset.evaluate("document.activeElement.tagName")}'
+        expect(reset.locator('#undo')).to_be_disabled()
+        reset_card.locator('[data-jf=width]').fill('30')
+        expect(suggest).to_be_visible()
+        suggest.click()
+        expect(reset_card.locator('[data-jf=width]')).to_have_value('60')
+        reset.click('#undo')
+        assert reset.evaluate('woodworkingPlanner.project.joints[0].width') == 30, 'Use suggested sizes took more than one undo step'
+        reset.close()
+
         shown = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         shown.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         shown.on('pageerror', lambda e: errors.append(str(e)))
