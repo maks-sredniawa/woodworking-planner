@@ -267,7 +267,7 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
   function groupTitle(group) {
     const title = `${SPECIES[group.species].label} · ${dims([group.thickness])} ${unitName()}`;
     const twin = cached.plan?.groups.some((other) => other.key !== group.key && other.species === group.species && len(other.thickness) === len(group.thickness));
-    return twin ? `${title} (${inExactMm(() => lenUnit(group.thickness))})` : title;
+    return twin && isRounded(group.thickness) ? `${title} (${inExactMm(() => lenUnit(group.thickness))})` : title;
   }
 
   function buyLine(group) {
