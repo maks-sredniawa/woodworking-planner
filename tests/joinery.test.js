@@ -531,6 +531,15 @@ test('an 18 board screwed to the triangle near its tip takes screws no longer th
   assert.deepEqual(heads.map((head) => [head.owner, head.centre[0], head.centre[1]]), [[board.id, 340, 582], [board.id, 380, 582]]);
 });
 
+test('screws or nails longer than two flat boards face to face are measured against both pieces together', () => {
+  const lower = makePart({ name: 'Lower', length: 400, width: 80, thickness: 18, pose: legacyPose('xyz') });
+  const upper = makePart({ name: 'Upper', length: 400, width: 80, thickness: 18, pose: legacyPose('xyz'), z: 18 });
+  for (const kind of ['screws', 'nails']) {
+    const { project, joint } = joinParts({ name: 'Stack', parts: [lower, upper], joints: [] }, kind, upper.id, lower.id);
+    assert.equal(jointProblem(updateJoint(project, joint.id, 'length', '50'), joint.id), 'Longer than both pieces together (36 mm): it will come out the other side.', kind);
+  }
+});
+
 test('screw heads sit on the wood where each screw goes in, not on the top of the triangle’s box', () => {
   const housing = triangle();
   const short = post({ x: 320 });
