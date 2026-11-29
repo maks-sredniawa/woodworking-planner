@@ -326,7 +326,7 @@ main {
 .joint-body { display: grid; gap: 10px; padding: 4px 10px 10px; }
 .joint .warn, .joint .help, .joints-box .warn { margin: 0; }
 .joint-body fieldset legend { margin-bottom: 4px; }
-.joint-body .duo button { height: auto; min-height: 32px; white-space: normal; }
+.joint-body .duo button { height: auto; min-height: 32px; padding-block: 4px; white-space: normal; }
 .fields label.check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 13px; }
 .fields label.check input { width: 18px; height: 18px; margin: 0; padding: 0; accent-color: var(--accent); }
 .swing { display: grid; grid-template-columns: minmax(0, 1fr) 76px; gap: 6px 8px; align-items: center; }
