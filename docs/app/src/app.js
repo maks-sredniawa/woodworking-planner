@@ -225,7 +225,7 @@ const handleDrag = timed(({ phase, id, delta, vertical, invertSnap, swing }) => 
     renderEditor();
     return;
   }
-  const before = dragStart.project;
+  const { project: before, hinge, stop } = dragStart;
   dragStart = null;
   showDragModes(liftOn, snapOn);
   if (project === before) return;
@@ -235,6 +235,9 @@ const handleDrag = timed(({ phase, id, delta, vertical, invertSnap, swing }) => 
   lastEdit = null;
   persist();
   render();
+  if (!hinge) return;
+  const resting = restsOn(swingStop(project, hinge.id), jointById(project, hinge.id)?.open);
+  if (resting && resting !== restsOn(stop, hinge.open)) sayStop(hinge.id);
 });
 
 function rotateSelected(axis, origin, held = false) {
@@ -1142,6 +1145,16 @@ function stopNote(joint) {
   return `Stopped by ${partName(stop.by)} at ${num(stop.angle)}°. The hinge itself opens to ${num(joint.opensTo)}°.`;
 }
 
+function stopAnnouncement(joint) {
+  const stop = joint?.kind === 'hinge' && restingStop(joint);
+  if (!stop) return '';
+  const door = partName(joint.part);
+  if (stop.angle === 0) return `${door} can’t open: ${partName(stop.by)} is in the way.`;
+  return `${door} stopped by ${partName(stop.by)} at ${num(stop.angle)}°.`;
+}
+
+const restsOn = (stop, open) => (stop && open === stop.angle ? `${stop.by}@${stop.angle}` : '');
+
 const JOINT_ERRORS = {
   deg: 'Enter an angle from 1° to 270°.',
   open: 'Enter an angle from 0° up to how far it opens.',
@@ -1250,9 +1263,7 @@ function swingControls(joint) {
   number.setAttribute('aria-label', 'Open (°)');
   const buttons = element('div', 'duo');
   buttons.append(jointButton(joint, 'close', 'Close'), jointButton(joint, 'open-full', 'Open fully'));
-  const note = element('p', 'help stop-note');
-  note.setAttribute('aria-live', 'polite');
-  box.append(element('label', '', 'Open (°)'), range, number, buttons, note);
+  box.append(element('label', '', 'Open (°)'), range, number, buttons, element('p', 'help stop-note'));
   return box;
 }
 
@@ -1381,11 +1392,7 @@ function fillCardHelp(card, joint) {
 
 function fillCardStop(card, joint) {
   const stop = card.querySelector('.stop-note');
-  const said = stopNote(joint);
-  if (stop && stop.dataset.said !== said) {
-    stop.dataset.said = said;
-    announce(stop, said);
-  }
+  if (stop) showText(stop, stopNote(joint));
 }
 
 function fillCardFace(card, joint, problem) {
@@ -1608,8 +1615,8 @@ function saySuggested(jointId) {
 const clearSaid = (jointId) => sayInCard(jointId, '');
 
 function sayStop(jointId) {
-  const note = $('joints').querySelector(`[data-joint-card="${jointId}"] .stop-note`);
-  if (note) announce(note, note.dataset.said);
+  const said = stopAnnouncement(jointById(project, jointId));
+  if (said) announce($('view-note'), said);
 }
 
 $('joints').addEventListener('focusout', (event) => {
