@@ -1507,6 +1507,7 @@ $('joints').addEventListener('input', (event) => {
   const control = event.target;
   const { jf: field, joint: jointId } = control.dataset;
   if (!field || !jointId) return;
+  clearSaid(jointId);
   let raw = control.type === 'checkbox' ? control.checked : control.value;
   if (isLengthField(control)) {
     const read = readField(control);
@@ -1534,10 +1535,13 @@ $('joints').addEventListener('input', (event) => {
   if (result.stopped) sayStop(jointId);
 });
 
-function saySuggested(jointId) {
+function sayInCard(jointId, message) {
   const note = $('joints').querySelector(`[data-joint-card="${jointId}"] .joint-said`);
-  if (note) announce(note, 'Set to the suggested sizes.');
+  if (note) announce(note, message);
 }
+
+const saySuggested = (jointId) => sayInCard(jointId, 'Set to the suggested sizes.');
+const clearSaid = (jointId) => sayInCard(jointId, '');
 
 function sayStop(jointId) {
   const note = $('joints').querySelector(`[data-joint-card="${jointId}"] .stop-note`);
