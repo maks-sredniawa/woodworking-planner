@@ -894,6 +894,8 @@ try:
         card.locator('[data-jf-act=suggest]').click()
         expect(joined.locator('#totals')).to_contain_text('2 hardware items')
         expect(card.locator('[data-jf-act=suggest]')).to_be_hidden()
+        expect(card.locator('.joint-said')).to_have_attribute('aria-live', 'polite')
+        expect(card.locator('.joint-said')).to_have_text('Set to the suggested sizes.')
         assert joined.evaluate('document.activeElement.matches("details.joint[open] summary")'), \
             f'Use suggested sizes dropped focus to {joined.evaluate("document.activeElement.tagName")}'
         joined.click('#joint-add-open')
@@ -2907,6 +2909,7 @@ try:
         expect(reset_length).to_have_value('30')
         expect(reset_length).not_to_have_attribute('aria-invalid', 'true')
         expect(reset_card.locator('.joint-error')).to_be_empty()
+        expect(reset_card.locator('.joint-said')).to_have_text('Set to the suggested sizes.')
         expect(suggest).to_be_hidden()
         assert reset.evaluate('document.activeElement.matches("details.joint[open] summary")'), \
             f'Use suggested sizes dropped focus to {reset.evaluate("document.activeElement.tagName")}'

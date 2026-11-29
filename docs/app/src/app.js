@@ -1269,6 +1269,9 @@ function jointBody(joint) {
   const error = Object.assign(element('p', 'field-error joint-error'), { id: `joint-error-${joint.id}` });
   error.setAttribute('aria-live', 'polite');
   body.append(error);
+  const said = element('p', 'vh joint-said');
+  said.setAttribute('aria-live', 'polite');
+  body.append(said);
   const actions = element('div', 'duo');
   actions.append(jointButton(joint, 'suggest', 'Use suggested sizes'), jointButton(joint, 'remove', 'Remove joint', 'danger'));
   body.append(actions);
@@ -1531,6 +1534,11 @@ $('joints').addEventListener('input', (event) => {
   if (result.stopped) sayStop(jointId);
 });
 
+function saySuggested(jointId) {
+  const note = $('joints').querySelector(`[data-joint-card="${jointId}"] .joint-said`);
+  if (note) announce(note, 'Set to the suggested sizes.');
+}
+
 function sayStop(jointId) {
   const note = $('joints').querySelector(`[data-joint-card="${jointId}"] .stop-note`);
   if (note) announce(note, note.dataset.said);
@@ -1568,6 +1576,7 @@ $('joints').addEventListener('click', keepingFocus((event) => {
     if (differsFromSuggestion(joint)) commit(result.project);
     else renderEditor();
     if (!usable(button)) button.closest('[data-joint-card]')?.querySelector('summary').focus();
+    saySuggested(joint.id);
     return;
   }
   const result = changeJoint(project, joint.id, 'open', act === 'close' ? 0 : joint.opensTo);
