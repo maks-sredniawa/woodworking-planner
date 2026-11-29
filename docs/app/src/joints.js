@@ -918,6 +918,15 @@ function drilledFirst(project, kind, partId, toId) {
   return touch && thicknessAxis(part) === touch.axis && thicknessAxis(to) !== touch.axis ? [toId, partId] : [partId, toId];
 }
 
+export function pocketThicknesses(project, joint) {
+  const part = findPart(project, joint.part);
+  const to = findPart(project, joint.to);
+  if (joint.kind !== 'pocketScrews' || !part || !to) return null;
+  const axis = thicknessAxis(part);
+  const [drilled, other] = [extents(part)[axis], extents(to)[axis]];
+  return other < drilled - TOUCH_MM ? { drilled, other } : null;
+}
+
 export function joinParts(project, kind, pickedId, otherId) {
   const [partId, toId] = drilledFirst(project, kind, pickedId, otherId);
   const part = findPart(project, partId);

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cutList, duplicatePart, legacyPose, makePart, makeShape, movePart, newPartBeside, overlaps, snapPosition, updatePart } from '../docs/app/src/model.js';
-import { changeJoint, cutAllowances, hardwareList, joinParts, jointProblem, rotateAssembly, touchingParts, updateJoint } from '../docs/app/src/joints.js';
+import { changeJoint, cutAllowances, hardwareList, joinParts, jointProblem, pocketThicknesses, rotateAssembly, touchingParts, updateJoint } from '../docs/app/src/joints.js';
 import { exactMm, parseGauge, setUnits } from '../docs/app/src/format.js';
 import { parseProject, serialize } from '../docs/app/src/project.js';
 import { cuttingFromFile } from '../docs/app/src/cutplan.js';
@@ -195,4 +195,17 @@ test('a concealed hinge on a thin door is still called too thin in inches', () =
     setUnits('mm');
   }
   assert.equal(jointProblem(concealed, joint.id), 'Concealed hinges need a door at least 16 mm thick; Door is 12.7 mm.');
+});
+
+test('pocket screws name the thinner other piece only when it is thinner along the drilled piece', () => {
+  const rail = makePart({ name: 'Rail', length: 609.6, width: 63.5, thickness: 19.05, pose: legacyPose('xzy') });
+  const across = (thickness) => makePart({ name: 'Stile', length: 609.6, width: 63.5, thickness, pose: '+z+x+y', x: 609.6 });
+  const pocketed = (other) => {
+    const { project, joint } = joinParts({ name: 'Frame', parts: [rail, other], joints: [] }, 'pocketScrews', rail.id, other.id);
+    assert.equal(joint.part, rail.id);
+    return pocketThicknesses(project, joint);
+  };
+  assert.deepEqual(pocketed(across(12.7)), { drilled: 19.05, other: 12.7 });
+  assert.equal(pocketed(across(19.05)), null);
+  assert.equal(pocketed(makePart({ name: 'Panel', length: 609.6, width: 300, thickness: 19.05, pose: '+y+z+x', x: 609.6 })), null);
 });

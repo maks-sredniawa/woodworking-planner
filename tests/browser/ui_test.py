@@ -3655,6 +3655,38 @@ try:
         assert off_grid == [], f'a bent inch outline came back off the 1/16 in grid: {off_grid}'
         bulged.close()
 
+        def pocket_file(drilled, other, size, screw):
+            return json.dumps({'format': 'woodworking-planner', 'version': 8, 'name': 'Pocket frame', 'parts': [
+                board('Rail', size, 63.5, '+x-z+y', thickness=drilled), board('Stile', size, 63.5, '+z+x+y', thickness=other, x=size)],
+                'joints': [{'kind': 'pocketScrews', 'part': 0, 'to': 1, 'count': 2, 'diameter': 4, 'length': screw, 'face': '-y', 'glued': False}]})
+        pocketed = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
+        pocketed.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+        pocketed.on('pageerror', lambda e: errors.append(str(e)))
+        pocketed.goto(URL)
+        def open_pocket(file):
+            pocketed.evaluate(f'localStorage.setItem("woodworking-planner:project", {json.dumps(file)})')
+            pocketed.reload()
+            expect(pocketed.locator('#parts li')).to_have_count(2)
+            named(pocketed, 'Rail')
+            card = pocketed.locator('details.joint')
+            card.locator('summary').click()
+            return card
+        pocketed.get_by_role('combobox', name='Units', exact=True).select_option('in16')
+        card = open_pocket(pocket_file(19.05, 12.7, 609.6, 31.75))
+        expect(card.locator('[data-live]')).to_have_text('Sized for Rail, the drilled piece (3/4 in). Stile is thinner (1/2 in): use a shorter screw if this one would come through it.')
+        expect(card.locator('[data-live]')).not_to_have_attribute('aria-live', re.compile('.'))
+        expect(card.locator('[data-jf=length]')).to_have_value('1 1/4')
+        expect(card.locator('[data-jf-act=suggest]')).to_be_hidden()
+        expect(pocketed.locator('#parts li .warn')).to_have_count(0)
+        card = open_pocket(pocket_file(19.05, 19.05, 609.6, 31.75))
+        expect(card.locator('[data-live]')).to_be_hidden()
+        expect(card.locator('[data-jf=length]')).to_have_value('1 1/4')
+        pocketed.get_by_role('combobox', name='Units', exact=True).select_option('mm')
+        card = open_pocket(pocket_file(18, 12, 600, 32))
+        expect(card.locator('[data-live]')).to_have_text('Sized for Rail, the drilled piece (18 mm). Stile is thinner (12 mm): use a shorter screw if this one would come through it.')
+        expect(card.locator('[data-jf-act=suggest]')).to_be_hidden()
+        pocketed.close()
+
         nailed = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         nailed.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         nailed.on('pageerror', lambda e: errors.append(str(e)))
