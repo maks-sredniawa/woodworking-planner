@@ -830,17 +830,19 @@ function includesText({ lengthItems, widthItems }, short = false) {
 const measured = ({ value, unit }) => `${value} ${unit}`;
 const headings = (table) => [...document.querySelectorAll(`${table} thead th`)].map((th) => th.textContent);
 
-function exactLines(rows, exactTexts) {
+function exactLines(rows, exactTexts, shownTexts) {
   const keys = rows.map((cells) => cells?.map((text) => text.replace(/^≈ /, '')).join('\n'));
   if (!keys.some((key) => key !== undefined && keys.indexOf(key) !== keys.lastIndexOf(key))) return [];
   const exact = exactTexts();
   const tellsApart = (key, index) => key !== undefined && keys.some((other, at) => other === key && exact[at] !== exact[index]);
-  return keys.map((key, index) => (tellsApart(key, index) ? exact[index] : undefined));
+  const saysMore = (index) => inInches() || exact[index] !== shownTexts[index];
+  return keys.map((key, index) => (tellsApart(key, index) && saysMore(index) ? exact[index] : undefined));
 }
 
 const exactLine = (text) => element('span', 'shape-note', `Exact, in mm: ${text}`);
 const cutNote = (row) => [shapeNote(row.piece), includesText(row), row.cuts].filter(Boolean).join(' · ');
-const exactCutFrom = () => cutList(project.parts, cutAllowances(project)).map((row) => [blankText(row.piece, row), cutNote(row)].filter(Boolean).join(' · '));
+const cutFromLine = (cutFrom, note) => [cutFrom, note].filter(Boolean).join(' · ');
+const exactCutFrom = () => cutList(project.parts, cutAllowances(project)).map((row) => cutFromLine(blankText(row.piece, row), cutNote(row)));
 
 function renderCutList() {
   const allowances = cutAllowances(project);
@@ -855,6 +857,7 @@ function renderCutList() {
   const exact = exactLines(
     texts.map((text) => [text.cutFrom + text.note, text.wood, text.volume, text.area]),
     () => inExactMm(exactCutFrom),
+    texts.map((text) => cutFromLine(text.cutFrom, text.note)),
   );
   $('cut-rows').replaceChildren(
     ...rows.map((row, index) => {
@@ -1649,6 +1652,7 @@ function renderHardware() {
   const exact = exactLines(
     rows.map((row) => (row.size ? [row.item, hardwareSize(row).text] : undefined)),
     () => inExactMm(() => rows.map((row) => hardwareSize(row).text)),
+    rows.map((row) => hardwareSize(row).text),
   );
   $('hardware-rows').replaceChildren(
     ...rows.map((row, index) => {

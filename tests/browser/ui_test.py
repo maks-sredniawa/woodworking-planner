@@ -2905,7 +2905,8 @@ try:
         twins.click('#view-list')
         twins.get_by_role('combobox', name='Units', exact=True).select_option('mm')
         twins.click('#view-plan')
-        expect(twins.locator('.stock-h .jn').filter(has_text='(45')).to_have_count(2)
+        expect(twins.locator('.stock-h .jn')).to_have_count(3)
+        assert sorted(twins.locator('.stock-h .jn').all_text_contents()) == ['Pine · 24 mm', 'Pine · 45 mm', 'Pine · ≈ 45 mm (45.02 mm)'], twins.locator('.stock-h .jn').all_text_contents()
         corner = lambda x, y: {'x': x, 'y': y, 'bend': 0}
         wings_file = json.dumps({'format': 'woodworking-planner', 'version': 4, 'name': 'Wings', 'joints': [], 'parts': [
             {'name': 'Left wing', 'shape': 'free', 'thickness': 18, 'points': [corner(0, 0), corner(300, 0), corner(300, 200), corner(0, 100)]},
@@ -3550,6 +3551,46 @@ try:
         expect(grained.locator('#cut-from')).to_contain_text('200 × 210')
         expect(grained.locator('#grain-note')).to_have_text('The grain runs along the length (200 mm), this piece’s shorter side. If it should run the long way, make the longer side the length.')
         grained.close()
+
+        wing = lambda name, far: {'name': name, 'shape': 'free', 'thickness': 18, 'points': [
+            {'x': 0, 'y': 0, 'bend': 0}, {'x': far, 'y': 0, 'bend': 0}, {'x': far, 'y': 200 if name != 'Right wing' else 120, 'bend': 0}, {'x': 0, 'y': 120 if name != 'Right wing' else 200, 'bend': 0}]}
+        alike_file = json.dumps({'format': 'woodworking-planner', 'version': 4, 'name': 'Look-alikes', 'joints': [], 'parts': [
+            board('Short', 600, 70, '+x+y+z', thickness=20), board('Long', 600.04, 70, '+x+y+z', thickness=20, z=100),
+            board('Inch', 300, 100, '+x+y+z', thickness=17.4625, z=200), board('Metric', 400, 100, '+x+y+z', thickness=18, z=300)]})
+        wings_three_file = json.dumps({'format': 'woodworking-planner', 'version': 4, 'name': 'Three wings', 'joints': [], 'parts': [
+            wing('Left wing', 300), wing('Right wing', 300), wing('Far wing', 300.02)]})
+        alike = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
+        alike.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+        alike.on('pageerror', lambda e: errors.append(str(e)))
+        alike.goto(URL)
+        unit_select = alike.get_by_role('combobox', name='Units', exact=True)
+        row_lines = lambda table: alike.evaluate(f'''[...document.querySelectorAll("{table} tr")].map((tr) => [tr.children[{1 if table == '#cut-rows' else 2}].firstChild.textContent,
+            [...tr.querySelectorAll(".shape-note")].map((n) => n.textContent).find((t) => t.startsWith("Exact, in mm: ")) ?? null])''')
+        alike.evaluate(f'localStorage.setItem("woodworking-planner:project", {json.dumps(alike_file)})')
+        alike.reload()
+        expect(alike.locator('#cut-rows tr')).to_have_count(4)
+        rows = row_lines('#cut-rows')
+        assert [line for _, line in rows if line] == ['Exact, in mm: 600.04 × 70 × 20'], rows
+        assert next(text for text, line in rows if line).startswith('≈ 600 × 70 × 20'), rows
+        unit_select.select_option('in16')
+        expect(alike.locator('#cut-rows tr')).to_have_count(4)
+        rows = row_lines('#cut-rows')
+        assert sorted(line for _, line in rows if line) == ['Exact, in mm: 600 × 70 × 20', 'Exact, in mm: 600.04 × 70 × 20'], rows
+        alike.click('#view-plan')
+        expect(alike.locator('.stock-h .jn')).to_have_count(3)
+        assert sorted(alike.locator('.stock-h .jn').all_text_contents()) == ['Pine · 11/16 in', 'Pine · ≈ 11/16 in (18 mm)', 'Pine · ≈ 13/16 in'], alike.locator('.stock-h .jn').all_text_contents()
+        alike.click('#view-list')
+        alike.evaluate(f'localStorage.setItem("woodworking-planner:project", {json.dumps(wings_three_file)})')
+        alike.reload()
+        expect(alike.locator('#cut-rows tr')).to_have_count(3)
+        rows = row_lines('#cut-rows')
+        lines = [line for _, line in rows]
+        assert None not in lines and len(set(lines)) == 2 and sorted(lines).count('Exact, in mm: 300 × 200 × 18 · Free shape, 4 points') == 2, rows
+        unit_select.select_option('mm')
+        expect(alike.locator('#cut-rows tr')).to_have_count(3)
+        rows = row_lines('#cut-rows')
+        assert [line for _, line in rows if line] == ['Exact, in mm: 300.02 × 200 × 18 · Free shape, 4 points'], rows
+        alike.close()
 
         nailed = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         nailed.on('console', lambda m: m.type == 'error' and errors.append(m.text))
