@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cutList, legacyPose, makePart, makeShape, totals, updatePart } from '../docs/app/src/model.js';
 import { setUnits } from '../docs/app/src/format.js';
-import { assemblyOverlaps, changeJoint, changePart, cutAllowances, cutJoint, hardwareList, hardwarePieces, jointCountRange, jointLimit, jointProblem, joineryXray, joinParts, problemTexts, suggestedSizes, tenonShoulders, updateJoint } from '../docs/app/src/joints.js';
+import { assemblyOverlaps, changeJoint, changePart, cutAllowances, cutJoint, hardwareList, hardwarePieces, jointCountRange, jointLimit, jointProblem, joineryXray, joinParts, problemTexts, shoulderSizes, suggestedSizes, updateJoint } from '../docs/app/src/joints.js';
 
 const leg = (fields = {}) => makePart({ name: 'Leg', length: 700, width: 45, thickness: 45, pose: legacyPose('yzx'), ...fields });
 const rail = (fields = {}) => makePart({ name: 'Rail', length: 600, width: 80, thickness: 24, pose: legacyPose('xyz'), x: 45, y: 600, z: 10, ...fields });
@@ -553,10 +553,10 @@ test('the shoulders are measured where the tenon sits on the rail, the smaller f
   const offset = rail({ z: 30 });
   const { project, joint } = joinParts({ name: 'Offset', parts: [housing, offset], joints: [] }, 'tenon', housing.id, offset.id);
   assert.equal(joint.thickness, 6);
-  assert.deepEqual(tenonShoulders(project, joint), { faces: [4.5, 13.5], edges: [10, 10] }, 'the 6 tenon is centred on the 15 where the rail meets the leg');
+  assert.deepEqual(shoulderSizes(project, joint), { faces: [4.5, 13.5], edges: [10, 10] }, 'the 6 tenon is centred on the 15 where the rail meets the leg');
   const centred = tenoned();
-  assert.deepEqual(tenonShoulders(centred, centred.joints[0]), { faces: [8, 8], edges: [10, 10] });
-  assert.equal(tenonShoulders(case_(), { kind: 'dowels', part: 'a', to: 'b' }), null);
+  assert.deepEqual(shoulderSizes(centred, centred.joints[0]), { faces: [8, 8], edges: [10, 10] });
+  assert.equal(shoulderSizes(case_(), { kind: 'dowels', part: 'a', to: 'b' }), null);
 });
 
 test('a joint’s problem is cut to its first sentence outside the names, and read without them for its label', () => {
