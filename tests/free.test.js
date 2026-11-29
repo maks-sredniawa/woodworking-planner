@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SHAPES, blank, cutList, extents, faceArea, freeSwitchProblem, makePart, makeShape, outline, pieceVolume, roundMm, stretchProblem, updatePart } from '../docs/app/src/model.js';
 import { parseProject, serialize } from '../docs/app/src/project.js';
-import { addPoint, area, box, insertPoint, bendToward, fromStroke, movePoint, outlineProblem, removePoint, winding } from '../docs/app/src/free.js';
+import { addPoint, area, box, insertPoint, bendToward, fromStroke, movePoint, outlineProblem, rebase, removePoint, winding } from '../docs/app/src/free.js';
 
 const close = (actual, expected, tolerance = 1e-6) =>
   assert.ok(Math.abs(actual - expected) <= tolerance * Math.max(1, Math.abs(expected)), `${actual} is not ${expected}`);
@@ -226,4 +226,24 @@ test('a point added on an edge lands where it was asked, and a curved edge stays
   close(area(split), area(disc), 1e-3);
   const [x, y] = [split[1].x - 200, split[1].y - 200];
   close(Math.hypot(x, y), 200, 1e-3);
+});
+
+test('a bent inch outline moves by a whole grid step when its bulge passes a point, so its points stay on the grid', () => {
+  const inch = (x, y, bend = 0) => ({ x: x * 25.4, y: y * 25.4, bend: bend * 25.4 });
+  const bulged = [inch(0, 0), inch(16, 0), inch(16, 8), inch(12, 12), inch(2, 12, 1)];
+  const once = rebase(bulged);
+  assert.deepEqual(once.map(({ x }) => x), [6.35, 412.75, 412.75, 311.15, 57.15]);
+  assert.deepEqual(once.map(({ y }) => y), [0, 0, 203.2, 304.8, 304.8]);
+  assert.equal(once[4].bend, 25.4);
+  assert.deepEqual(rebase(once), once);
+  const part = updatePart(makeShape('free'), 'points', bulged);
+  assert.equal(part.length, 412.6);
+  assert.deepEqual(part.points.map(({ x }) => x), [6.35, 412.75, 412.75, 311.15, 57.15]);
+  const odd = rebase([inch(0, 0), inch(16, 0), inch(16, 8), inch(12, 12), inch(2 + 1 / 32, 12, 31 / 32)]);
+  assert.equal(odd[0].x, 5.55625, 'the bulge passes the line by 0.2144 in, which a 1/32 in step floors to 7/32');
+  assert.equal(odd[4].x, 57.15);
+  const straight = [inch(1, 1), inch(17, 1), inch(17, 9), inch(1, 9)];
+  assert.deepEqual(rebase(straight), [inch(0, 0), inch(16, 0), inch(16, 8), inch(0, 8)]);
+  const tenths = [{ x: 0.04, y: 0, bend: 0 }, { x: 300.06, y: 0, bend: 30.04 }, { x: 300, y: 200.11, bend: 0 }, { x: 0, y: 200, bend: 0 }];
+  assert.deepEqual(rebase(tenths), [{ x: 0, y: 0, bend: 0 }, { x: 300.1, y: 0, bend: 30 }, { x: 300, y: 200.1, bend: 0 }, { x: 0, y: 200, bend: 0 }]);
 });
