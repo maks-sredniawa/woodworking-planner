@@ -2972,6 +2972,32 @@ try:
         expect(blocked.locator('#overall')).to_contain_text('(in)')
         blocked.close()
 
+        board_at = lambda name, length, width, pose, thickness=18, **at: {'name': name, 'length': length, 'width': width, 'thickness': thickness, 'pose': pose, **at}
+        plate_on = lambda kind, part, to, **size: {'kind': kind, 'part': part, 'to': to, 'screwsEach': 4, 'screwDiameter': 3.5, 'screwLength': 16, 'face': '-z', 'glued': False, **size}
+        pick_on = lambda page, name: page.locator('#parts li').filter(has=page.locator('.nm', has_text=re.compile(f'^{name}$'))).locator('.row-main').click()
+        def opened_with(name, parts, joints):
+            page = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
+            page.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+            page.on('pageerror', lambda e: errors.append(str(e)))
+            page.goto(URL)
+            saved = json.dumps({'format': 'woodworking-planner', 'version': 4, 'name': name, 'parts': parts, 'joints': joints})
+            page.evaluate(f'localStorage.setItem("woodworking-planner:project", {json.dumps(saved)})')
+            page.reload()
+            expect(page.locator('#parts li')).to_have_count(len(parts))
+            return page
+
+        plated = opened_with('Plates', [
+            board_at('Short rail', 30, 60, '+x+y+z'), board_at('Next rail', 400, 60, '+x+y+z', x=30),
+            board_at('Left rail', 400, 60, '+x+y+z', x=1000), board_at('Right rail', 400, 60, '+x+y+z', x=1400)], [
+            plate_on('mendingPlate', 1, 0, count=1, length=63, width=12), plate_on('mendingPlate', 3, 2, count=1, length=80, width=16, screwLength=20)])
+        plate_warning = lambda name: plated.locator('#parts li').filter(has=plated.locator('.nm', has_text=re.compile(f'^{name}$'))).locator('.warn')
+        for name in ['Short rail', 'Next rail']:
+            expect(plate_warning(name)).to_have_text('Plate too long')
+        for name in ['Left rail', 'Right rail']:
+            expect(plate_warning(name)).to_have_text('Fixing too long')
+        plated.evaluate('localStorage.clear()')
+        plated.close()
+
         stack = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         stack.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         stack.on('pageerror', lambda e: errors.append(str(e)))
