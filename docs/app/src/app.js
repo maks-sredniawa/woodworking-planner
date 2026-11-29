@@ -239,6 +239,7 @@ const handleDrag = timed(({ phase, id, delta, vertical, invertSnap, swing }) => 
   persist();
   render();
   if (hinge) sayArrival(hinge.id);
+  else sayArrivedStops(shownStops(before));
 });
 
 function rotateSelected(axis, origin) {
@@ -270,6 +271,7 @@ function nudge(axis, amount, origin) {
 }
 
 function commit(next, editKey = null) {
+  const stopsBefore = shownStops(project);
   untouchedExample = null;
   const now = Date.now();
   const sameEdit = editKey && lastEdit?.key === editKey && now - lastEdit.at < TYPING_MERGE_MS;
@@ -283,6 +285,7 @@ function commit(next, editKey = null) {
   if (!project.parts.some((part) => part.id === selectedId)) selectedId = null;
   persist();
   render();
+  sayArrivedStops(stopsBefore);
 }
 
 function persist() {
@@ -1675,6 +1678,19 @@ function sayArrival(jointId, heldBack = false) {
   const said = stopAnnouncement(jointById(project, jointId));
   const sayingIt = stopSaid?.jointId === jointId && stopSaid.said === said;
   if (said && ((heldBack && !keyRepeating) || !sayingIt)) sayStop(jointId);
+}
+
+function shownStops(state) {
+  const hinges = (state.joints ?? []).filter((joint) => joint.kind === 'hinge' && (joint.part === selectedId || joint.to === selectedId));
+  return new Map(hinges.map((hinge) => {
+    const stop = swingStop(state, hinge.id);
+    return [hinge.id, stop && hinge.open === stop.angle ? `${stop.by}@${stop.angle}` : null];
+  }));
+}
+
+function sayArrivedStops(before) {
+  const arrived = [...shownStops(project)].find(([id, stop]) => stop && stop !== before.get(id));
+  if (arrived) sayStop(arrived[0]);
 }
 
 function sayStop(jointId) {
