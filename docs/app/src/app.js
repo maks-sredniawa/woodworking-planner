@@ -50,6 +50,7 @@ import {
   moveAssembly,
   partRemoval,
   placements,
+  problemTexts,
   removePart,
   rotateAssembly,
   snapAssembly,
@@ -557,7 +558,7 @@ const CUT_WARNINGS = { dado: 'Dado too deep', tenon: 'Tenon too big', dowels: 'D
 function jointWarnings(part) {
   const words = new Set();
   for (const joint of jointsOn(part.id)) {
-    const problem = jointProblem(project, joint.id);
+    const problem = problemTexts(project, joint.id)?.nameless;
     if (!problem) continue;
     if (joint.kind === 'hinge' && /, past .* at \d+°/.test(problem)) words.add('Open past a piece in its way');
     else if (joint.kind === 'hinge') words.add(/thick/.test(problem) ? 'Too thin for concealed hinges' : 'Hinge can’t swing');
@@ -1299,7 +1300,7 @@ function fillCardHead(card, joint, part, problem) {
   title.textContent = jointTitle(joint, part);
   summary.textContent = jointSummary(joint);
   summary.hidden = !summary.textContent;
-  showText(warn, problem ? problem.split(/\.(?=\s|$)|;/)[0] : '');
+  showText(warn, problem ? problemTexts(project, joint.id).first : '');
   showText(card.querySelector('.joint-body > .warn'), problem ?? '');
 }
 
