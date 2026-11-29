@@ -55,7 +55,7 @@ export function loadUnits() {
   }
 }
 
-export const startingUnits = (language) => (/^[a-z]{2,3}(?:-[a-z]{4})?-us(?:-|$)/i.test(language ?? '') ? 'in16' : 'mm');
+export const startingUnits = (language) => (/^(?:en|es)(?:-[a-z]{4})?-us(?:-|$)/i.test(language ?? '') ? 'in16' : 'mm');
 
 export function saveUnits(id) {
   try {

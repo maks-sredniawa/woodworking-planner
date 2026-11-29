@@ -78,7 +78,7 @@ test('the unit is remembered per browser and anything else reads as no choice ma
   assert.doesNotThrow(() => saveUnits('in32'));
 });
 
-test('a browser whose language region is the United States starts in inches, any other in millimetres', () => {
-  for (const language of ['en-US', 'es-US', 'en-us']) assert.equal(startingUnits(language), 'in16', language);
-  for (const language of ['en-GB', 'en', 'pl-PL', 'en-CA', undefined]) assert.equal(startingUnits(language), 'mm', String(language));
+test('a browser set to US English or US Spanish starts in inches, any other in millimetres', () => {
+  for (const language of ['en-US', 'es-US', 'en-us', 'ES-us', 'en-Latn-US', 'es-US-u-ca-gregory']) assert.equal(startingUnits(language), 'in16', language);
+  for (const language of ['en-GB', 'en', 'pl-PL', 'en-CA', 'vi-US', 'zh-Hans-US', 'haw-US', 'es-419', 'es', undefined]) assert.equal(startingUnits(language), 'mm', String(language));
 });
