@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cutList, legacyPose, makePart, makeShape, totals, updatePart } from '../docs/app/src/model.js';
-import { assemblyOverlaps, changeJoint, changePart, cutAllowances, hardwareList, hardwarePieces, jointCountRange, jointLimit, jointProblem, joineryXray, joinParts, suggestedSizes, updateJoint } from '../docs/app/src/joints.js';
+import { assemblyOverlaps, changeJoint, changePart, cutAllowances, cutJoint, hardwareList, hardwarePieces, jointCountRange, jointLimit, jointProblem, joineryXray, joinParts, suggestedSizes, updateJoint } from '../docs/app/src/joints.js';
 
 const leg = (fields = {}) => makePart({ name: 'Leg', length: 700, width: 45, thickness: 45, pose: legacyPose('yzx'), ...fields });
 const rail = (fields = {}) => makePart({ name: 'Rail', length: 600, width: 80, thickness: 24, pose: legacyPose('xyz'), x: 45, y: 600, z: 10, ...fields });
@@ -467,4 +467,36 @@ test('a thin inch-sized shelf gets 1/4 in dowels and a thick one 1/2 in dowels',
   };
   assert.deepEqual(pair(0.5), [6.35, 31.75]);
   assert.deepEqual(pair(1.5), [12.7, 50.8]);
+});
+
+test('a tenon as big as the meeting area is measured with its gaps, even after dowels measured the same two pieces', () => {
+  const housing = triangle();
+  const tall = post({ x: 320 });
+  const project = { name: 'Corner', parts: [housing, tall], joints: [] };
+  const dowels = { id: 'd', kind: 'dowels', part: tall.id, to: housing.id, count: 2, diameter: 8, length: 30 };
+  const tenon = { id: 't', kind: 'tenon', part: tall.id, to: housing.id, length: 5, thickness: 24, width: 80, through: false };
+  assert.equal(cutJoint(project, dowels).depth, 80);
+  assert.equal(cutJoint(project, tenon).depth, 0);
+});
+
+test('a dado near a triangle’s tip is drawn only where the groove has wood on both edges', () => {
+  const dadoAt = (housing, y) => {
+    const housed = shelf({ y });
+    const project = joinParts({ name: 'Slope', parts: [housing, housed], joints: [] }, 'dado', housing.id, housed.id).project;
+    return { traced: joineryXray(project, housed.id), wood: hardwarePieces(project).filter((piece) => piece.type === 'wood') };
+  };
+  const slope = () => updatePart(side(), 'shape', 'triangle');
+  for (const [y, end] of [[300, 166.408], [950, 7.808]]) {
+    const { traced: [groove], wood: [housedEnd] } = dadoAt(slope(), y);
+    assert.deepEqual([groove.min, groove.max.slice(0, 2)], [[12, y, 0], [18, y + 18]]);
+    assert.ok(Math.abs(groove.max[2] - end) < 1e-6, `at y ${y} the groove ends at ${end}, got ${groove.max[2]}`);
+    assert.deepEqual([housedEnd.min, housedEnd.max], [groove.min, groove.max]);
+  }
+  const { traced: [groove], wood: [housedEnd] } = dadoAt(slope(), 970);
+  assert.ok(groove.max[2] <= 2.93, `the groove stops where the upper edge leaves the slope, got ${groove.max[2]}`);
+  assert.ok(housedEnd.max[2] <= groove.max[2] + 1e-9 && housedEnd.min[2] >= groove.min[2] - 1e-9, 'the housed end stays inside the groove');
+
+  const corner = (x, y) => ({ x, y, bend: 0 });
+  const strip = updatePart(updatePart(side({ y: 950 }), 'shape', 'free'), 'points', [corner(0, 0), corner(60, 66.667), corner(60, 76.667), corner(0, 10)]);
+  assert.deepEqual(dadoAt(strip, 970), { traced: [], wood: [] }, 'the two edges of the groove share no wood');
 });
