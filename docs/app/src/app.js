@@ -747,7 +747,8 @@ function renderShapeFields(part) {
   $('arc-inner').textContent = `Inner radius ${lenUnit(part.outerRadius - part.bandWidth)} (outer radius less the band width).`;
   const allowance = cutAllowances(project).get(part.id);
   const extras = allowance ? [includesText(allowance, true), allowance.cuts].filter(Boolean) : [];
-  $('cut-from').textContent = [`Cut from ${blankText(part, cutSize(part, allowance))}${part.shape === 'dowel' ? ' dowel rod' : ''}`, ...extras].join(' · ');
+  const lines = [`Cut from ${blankText(part, cutSize(part, allowance))}${part.shape === 'dowel' ? ' dowel rod' : ''}`, ...extras.flatMap((extra) => extra.split(' · '))];
+  $('cut-from').replaceChildren(...lines.flatMap((line, i) => [...(i ? [element('span', 'cut-sep', ' · ')] : []), element('span', 'cut-line', line)]));
   $('corners-box').hidden = part.shape !== 'board';
   $('free-box').hidden = part.shape !== 'free';
   if (part.shape === 'free') showFreePreview(part);

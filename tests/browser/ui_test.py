@@ -2919,6 +2919,45 @@ try:
         assert reset.evaluate('woodworkingPlanner.project.joints[0].width') == 30, 'Use suggested sizes took more than one undo step'
         reset.close()
 
+        lined_file = json.dumps({'format': 'woodworking-planner', 'version': 4, 'name': 'Lined', 'parts': [
+            {'name': 'Leg', 'length': 700, 'width': 45, 'thickness': 45, 'pose': '+y+z+x'},
+            {'name': 'Rail', 'length': 600, 'width': 80, 'thickness': 24, 'pose': '+x+y+z', 'x': 45, 'y': 600, 'z': 10},
+            {'name': 'Far leg', 'length': 700, 'width': 45, 'thickness': 45, 'pose': '+y+z+x', 'x': 645}], 'joints': [
+            {'kind': 'tenon', 'part': 1, 'to': 0, 'length': 30, 'thickness': 8, 'width': 60, 'through': True, 'glued': True},
+            {'kind': 'dowels', 'part': 1, 'to': 2, 'count': 2, 'diameter': 8, 'length': 40, 'glued': True}]})
+        CUT_FROM_LINES = '''[...document.querySelectorAll("#cut-from > *")].filter((node) => getComputedStyle(node).display !== "none").map((node) => {
+            const box = node.getBoundingClientRect();
+            return { text: node.textContent, top: box.top, bottom: box.bottom, height: box.height, line: parseFloat(getComputedStyle(node).fontSize) * 2 };
+        })'''
+        for width in [1280, 360]:
+            lined = browser.new_page(locale='en-GB', viewport={'width': width, 'height': 900})
+            lined.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+            lined.on('pageerror', lambda e: errors.append(str(e)))
+            lined.goto(URL)
+            lined.evaluate(f'localStorage.setItem("woodworking-planner:project", {json.dumps(lined_file)})')
+            lined.reload()
+            if width == 360:
+                lined.click('.tabs [data-tab=parts]')
+            lined.locator('#parts li').nth(1).locator('.row-main').click()
+            if width == 360:
+                lined.click('.tabs [data-tab=edit]')
+            for unit in ['mm', 'in16']:
+                if width == 360:
+                    lined.click('#menu-toggle')
+                lined.get_by_role('combobox', name='Units', exact=True).select_option(unit)
+                if width == 360:
+                    lined.click('#menu-toggle')
+                if unit == 'mm':
+                    expect(lined.locator('#cut-from')).to_have_text('Cut from 645 × 80 × 24 · includes a 45 tenon · 2 dowel holes ⌀8')
+                text = lined.locator('#cut-from').text_content()
+                lines = lined.evaluate(CUT_FROM_LINES)
+                assert [line['text'] for line in lines] == text.split(' · ') and len(lines) == 3, f'at {width} in {unit} the Cut from parts are not one per line: {lines}'
+                for line in lines:
+                    assert 0 < line['height'] < line['line'], f'at {width} in {unit} "{line["text"]}" is hidden or wraps: {line}'
+                for above, below in zip(lines, lines[1:]):
+                    assert below['top'] >= above['bottom'] - 0.5, f'at {width} in {unit} "{below["text"]}" is not under "{above["text"]}"'
+            lined.close()
+
         shown = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         shown.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         shown.on('pageerror', lambda e: errors.append(str(e)))
