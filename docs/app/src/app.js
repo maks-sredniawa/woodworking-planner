@@ -1390,7 +1390,13 @@ function fillCardStop(card, joint) {
 
 function fillCardFace(card, joint, problem) {
   const faceSelect = card.querySelector('select[data-jf="face"]');
-  if (faceSelect) offWithReason(faceSelect, jointFace(project, joint) ? null : problem ?? NO_FACE);
+  if (!faceSelect) return;
+  const refused = !jointFace(project, joint);
+  offWithReason(faceSelect, refused ? problem ?? NO_FACE : null);
+  const warning = card.querySelector('.joint-body > .warn');
+  warning.id = `joint-warning-${joint.id}`;
+  if (refused && problem) faceSelect.setAttribute('aria-describedby', warning.id);
+  else faceSelect.removeAttribute('aria-describedby');
 }
 
 function showSuggest(card, joint) {
