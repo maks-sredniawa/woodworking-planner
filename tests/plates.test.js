@@ -405,3 +405,38 @@ test('inch pocket screw length follows Kreg by the drilled piece, with 3/4 in sc
     assert.equal(joinParts(project([upright, bottom]), 'pocketScrews', bottom.id, upright.id).joint.length, inches({ length }).length, `${species} ${thickness} in`);
   }
 });
+
+const flat = legacyPose('xzy');
+const flatBoard = (fields = {}) => makePart({ name: 'Board', length: 600, width: 200, thickness: 18, pose: flat, ...fields });
+const legAgainstEnd = () => makePart({ name: 'Tri', shape: 'triangle', length: 300, width: 200, thickness: 18, pose: flat, x: 600 });
+
+test('a corner plate that would hang off a disc touching a board by its rim is refused, as a new joint and as a warning', () => {
+  const board = flatBoard();
+  const disc = makePart({ name: 'Disc', shape: 'disc', diameter: 300, thickness: 18, pose: flat, x: 600, z: 50 });
+  const refusal = 'A corner plate has to lie flat on both pieces, and here it would hang over the edge of Disc. Use screws instead.';
+  assert.equal(joinParts(project([board, disc]), 'cornerPlate', disc.id, board.id).error, refusal);
+  const kept = project([board, disc], [{ id: 'j', kind: 'cornerPlate', part: disc.id, to: board.id, leg: 80, width: 16, screwsEach: 4, screwDiameter: 3.5, screwLength: 16, face: '-y', glued: false }]);
+  assert.equal(jointProblem(kept, 'j'), refusal);
+  assert.deepEqual(jointFaces(kept, kept.joints[0]), []);
+  assert.deepEqual(hardwarePieces(kept), []);
+});
+
+test('the point of a triangle on a board’s edge line is no face for a mending plate, while its leg along the board’s end takes one on both broad faces', () => {
+  const board = flatBoard();
+  const tri = legAgainstEnd();
+  const { project: state, joint, error } = joinParts(project([board, tri]), 'mendingPlate', tri.id, board.id);
+  assert.equal(error, undefined);
+  assert.deepEqual(jointFaces(state, joint), ['-y', '+y', '+z']);
+  assert.equal(joint.face, '-y');
+  assert.equal(jointProblem(state, joint.id), null);
+  assert.equal(jointProblem(updateJoint(state, joint.id, 'length', 300), joint.id), 'The plate (300 × 16) hangs over the edge of Tri. Use a smaller plate.');
+});
+
+test('a board with rounded corners end to end with another takes a mending plate only on the broad faces', () => {
+  const board = flatBoard();
+  const rounded = flatBoard({ name: 'Rounded', x: 600, corners: 'rounded', cornerRadius: 60 });
+  const { project: state, joint } = joinParts(project([board, rounded]), 'mendingPlate', rounded.id, board.id);
+  assert.deepEqual(jointFaces(state, joint), ['-y', '+y']);
+  const onEdge = project([board, rounded], [{ ...joint, face: '-z' }]);
+  assert.equal(jointFace(onEdge, onEdge.joints[0]), '-y');
+});
