@@ -256,6 +256,25 @@ function meeting(part, to) {
   return { ...touch, long: Math.max(...spans), short: Math.min(...spans), through: depths[0], into: depths[1] };
 }
 
+const goesThroughPart = (part, to, touch) => extents(part)[touch.axis] <= extents(to)[touch.axis];
+
+function fixingDepths(part, to, count) {
+  const touch = contact(to, part);
+  const [through, into] = goesThroughPart(part, to, touch) ? [part, to] : [to, part];
+  const spots = dowelSpots(touch, { count, diameter: 0 });
+  const least = (piece, other) => Math.min(...spots.map((spot) => woodDepth(piece, other, spot)));
+  return { through: least(through, into), into: least(into, through) };
+}
+
+function fixingTooLong(joint, part, to, meet) {
+  const wood = fixingDepths(part, to, joint.count);
+  const most = wood.through + wood.into;
+  if (joint.length <= most) return null;
+  const boxed = wood.through === exactMm(meet.through) && wood.into === exactMm(meet.into);
+  const where = boxed ? 'both pieces together' : `the wood where the ${joint.kind} sit`;
+  return `Longer than ${where} (${lenUnit(most)}): it will come out the other side.`;
+}
+
 const edgeAxis = (edge) => edge[1];
 const edgeSign = (edge) => (edge[0] === '-' ? -1 : 1);
 
@@ -443,15 +462,19 @@ function hingeDefaults(meet, part, to) {
 const every = (length, spacing) => Math.max(2, Math.ceil(exactMm(length / spacing)));
 
 const DEFAULTS = {
-  screws: ({ long, through, into }, part, to) => {
+  screws: ({ long }, part, to) => {
     const kit = kitOf(part, to);
+    const count = every(long, kit.screwEvery);
+    const { through, into } = fixingDepths(part, to, count);
     const length = standard(kit.screwLengths, through + Math.min(into, Math.max(kit.screwBite, 1.5 * through)), through + into);
-    return { count: every(long, kit.screwEvery), diameter: kit.screwGauge(through, length), length, glued: false };
+    return { count, diameter: kit.screwGauge(through, length), length, glued: false };
   },
-  nails: ({ long, through, into }, part, to) => {
+  nails: ({ long }, part, to) => {
     const kit = kitOf(part, to);
+    const count = every(long, kit.nailEvery);
+    const { through, into } = fixingDepths(part, to, count);
     const length = standard(kit.nailLengths, 2.5 * through, through + into);
-    return { count: every(long, kit.nailEvery), diameter: kit.nailDiameter(length), length, glued: false };
+    return { count, diameter: kit.nailDiameter(length), length, glued: false };
   },
   glue: () => ({}),
   bracket: ({ long, through }, part, to) => {
@@ -779,9 +802,7 @@ export function jointProblem(project, jointId) {
   const meet = meeting(part, to);
   if (!meet) return `${nameOf(part)} no longer touches ${nameOf(to)}. Move them back together, or remove the joint.`;
   if (CUT_KINDS.includes(joint.kind)) return cutProblem(project, joint);
-  if ((joint.kind === 'screws' || joint.kind === 'nails') && joint.length > meet.through + meet.into) {
-    return `Longer than both pieces together (${lenUnit(meet.through + meet.into)}): it will come out the other side.`;
-  }
+  if (joint.kind === 'screws' || joint.kind === 'nails') return fixingTooLong(joint, part, to, meet);
   if (plateKind(joint.kind)) return plateProblem(joint, part, to, meet);
   if (joint.kind === 'pocketScrews') return pocketProblem(joint, part, to, meet);
   if (joint.kind === 'bracket') {
@@ -1481,23 +1502,16 @@ function at(record) {
 }
 
 function headsFor(joint, part, to, touch) {
-  const depth = (piece) => extents(piece)[touch.axis];
-  const throughPart = depth(part) <= depth(to);
-  const through = throughPart ? part : to;
-  const box = bounds(through);
+  const throughPart = goesThroughPart(part, to, touch);
+  const [through, other] = throughPart ? [part, to] : [to, part];
   const outward = throughPart ? touch.sign : -touch.sign;
-  const face = outward > 0 ? box.max[touch.axis] : box.min[touch.axis];
-  const [long, short] = Object.keys(touch.region).sort(
-    (a, b) => touch.region[b][1] - touch.region[b][0] - (touch.region[a][1] - touch.region[a][0]),
-  );
-  const middle = (touch.region[short][0] + touch.region[short][1]) / 2;
   const radius = Math.max(joint.kind === 'nails' ? 2.5 : 4, joint.diameter * (joint.kind === 'nails' ? 1.25 : 1));
-  return spread(joint.count, ...touch.region[long], 25).map((value) => ({
+  return dowelSpots(touch, { count: joint.count, diameter: 0 }).map((spot) => ({
     type: 'head',
     kind: joint.kind,
     joint: joint.id,
     owner: through.id,
-    centre: at({ [touch.axis]: face, [long]: value, [short]: middle }),
+    centre: at({ ...Object.fromEntries(Object.entries(spot).map(([axis, span]) => [axis, middleOf(span)])), [touch.axis]: touch.at + outward * woodDepth(through, other, spot) }),
     normal: unit(touch.axis, outward),
     radius,
   }));
