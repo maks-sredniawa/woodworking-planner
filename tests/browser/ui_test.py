@@ -3059,6 +3059,37 @@ try:
         assert said() == ['Door stopped by Wall at 90°.'], f'picking the door again or undo and redo read the stop out again: {said()}'
         door_card.locator('[data-jf-act=close]').click()
         resting.wait_for_function('woodworkingPlanner.project.joints[0].open === 0')
+        expect(view_note).to_be_empty()
+        open_number = door_card.locator('input[type=number][data-jf=open]')
+        open_slider = door_card.locator('input[type=range][data-jf=open]')
+        open_number.fill('88')
+        resting.wait_for_function('woodworkingPlanner.project.joints[0].open === 88')
+        resting.evaluate('window.noteSeen = []')
+        open_slider.focus()
+        open_slider.press('ArrowRight')
+        resting.wait_for_function('woodworkingPlanner.project.joints[0].open === 89')
+        resting.wait_for_timeout(300)
+        assert said() == [], f'a step short of the stop read something out: {said()}'
+        open_slider.press('ArrowRight')
+        resting.wait_for_function('woodworkingPlanner.project.joints[0].open === 90')
+        expect(view_note).to_have_text('Door stopped by Wall at 90°.')
+        resting.wait_for_timeout(300)
+        assert said() == ['Door stopped by Wall at 90°.'], f'stepping onto the stop should read it out once: {said()}'
+        open_slider.press('ArrowRight')
+        resting.wait_for_timeout(300)
+        assert door_open() == 90
+        assert said() == ['Door stopped by Wall at 90°.'] * 2, f'a press held back by the stop should read it out once more: {said()}'
+        for typed in ['90', '150']:
+            door_card.locator('[data-jf-act=close]').click()
+            resting.wait_for_function('woodworkingPlanner.project.joints[0].open === 0')
+            expect(view_note).to_be_empty()
+            resting.evaluate('window.noteSeen = []')
+            open_number.fill(typed)
+            resting.wait_for_function('woodworkingPlanner.project.joints[0].open === 90')
+            resting.wait_for_timeout(300)
+            assert said() == ['Door stopped by Wall at 90°.'], f'typing {typed} should read the stop out once: {said()}'
+        door_card.locator('[data-jf-act=close]').click()
+        resting.wait_for_function('woodworkingPlanner.project.joints[0].open === 0')
         door_card.locator('summary').click()
         expect(door_card).not_to_have_attribute('open', re.compile('.*'))
         def swing_door(dx, until=lambda: False):
@@ -3070,17 +3101,23 @@ try:
                 if until():
                     break
             during = said()
+            shown = view_note.text_content()
             resting.mouse.up()
-            return during
-        direction = next((dx for dx in [400, -400] if swing_door(dx) == [] and door_open()), 0)
-        assert direction, 'dragging the door either way did not swing it, or a drag read the stop out before it ended'
-        assert door_open() == 90, door_open()
+            return during, shown
+        opening = -400
+        assert swing_door(opening) == ([], ''), 'a drag read the stop out before it ended'
+        assert door_open() == 90, f'dragging the door {opening} px did not swing it to the wall: {door_open()}'
         expect(view_note).to_have_text('Door stopped by Wall at 90°.')
         resting.wait_for_timeout(300)
         assert said() == ['Door stopped by Wall at 90°.'], said()
+        assert swing_door(-opening, until=lambda: door_open() < 90) == ([], ''), 'the stop’s read-out stayed while the door was dragged off it'
+        assert 0 < door_open() < 90, door_open()
+        resting.keyboard.press('Control+z')
+        resting.wait_for_function('woodworkingPlanner.project.joints[0].open === 90')
         resting.keyboard.press('Control+z')
         resting.wait_for_function('woodworkingPlanner.project.joints[0].open === 0')
-        assert swing_door(direction, until=lambda: door_open() > 0) == []
+        expect(view_note).to_be_empty()
+        assert swing_door(opening, until=lambda: door_open() > 0) == ([], '')
         assert 0 < door_open() < 90, f'the short drag did not leave the door short of the wall: {door_open()}'
         resting.wait_for_timeout(300)
         assert said() == [], f'a drag that ended short of the stop read something out: {said()}'
