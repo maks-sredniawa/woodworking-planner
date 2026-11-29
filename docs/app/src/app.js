@@ -287,7 +287,7 @@ function commit(next, editKey = null) {
 function persist() {
   unreadableStored = false;
   const saved = save(project);
-  $('save-state').textContent = saved ? 'Saved in this browser' : 'Could not save in this browser';
+  writeStatus($('save-state'), saved ? 'Saved in this browser' : 'Could not save in this browser');
   $('save-state').classList.toggle('failed', !saved);
 }
 
@@ -548,6 +548,10 @@ function grainNote(part) {
 function showText(node, text) {
   if (node.textContent !== text) node.textContent = text;
   node.hidden = !text;
+}
+
+function writeStatus(node, text) {
+  if (node.textContent !== text) node.textContent = text;
 }
 
 function silhouette(part) {
@@ -1360,7 +1364,24 @@ function fillCardHead(card, joint, part, problem) {
   summary.textContent = jointSummary(joint);
   summary.hidden = !summary.textContent;
   showText(warn, problem ? problemTexts(project, joint.id).first : '');
-  showText(card.querySelector('.joint-body > .warn'), problem ?? '');
+  const warning = cardWarning(card);
+  cancelAnimationFrame(pendingAnnouncements.get(warning));
+  writeStatus(warning, problem ?? '');
+}
+
+function cardWarning(card) {
+  return card.querySelector('.joint-body > .warn');
+}
+
+function cardWarnings(list) {
+  return new Map([...list.querySelectorAll('[data-joint-card]')].map((card) => [card.dataset.jointCard, cardWarning(card).textContent]));
+}
+
+function rereadChangedWarnings(list, before) {
+  for (const card of list.querySelectorAll('[data-joint-card]')) {
+    const text = cardWarning(card).textContent;
+    if (before.has(card.dataset.jointCard) && before.get(card.dataset.jointCard) !== text) announce(cardWarning(card), text);
+  }
 }
 
 function fillCardFields(card, joint) {
@@ -1399,7 +1420,7 @@ function fillCardFace(card, joint, problem) {
   if (!faceSelect) return;
   const refused = !jointFace(project, joint);
   offWithReason(faceSelect, refused ? problem ?? NO_FACE : null);
-  const warning = card.querySelector('.joint-body > .warn');
+  const warning = cardWarning(card);
   warning.id = `joint-warning-${joint.id}`;
   if (refused && problem) faceSelect.setAttribute('aria-describedby', warning.id);
   else faceSelect.removeAttribute('aria-describedby');
@@ -1427,7 +1448,9 @@ function fillJointCard(card, joint, part) {
 }
 
 let jointsShape = '';
+let jointsPart = null;
 let suggestedIn = null;
+let jointAddSaid = null;
 
 function forgetSuggested() {
   if (!suggestedIn || suggestedIn === project) return;
@@ -1442,11 +1465,14 @@ function renderJoints(part) {
   if (shape !== jointsShape) {
     jointsShape = shape;
     const focusKey = list.contains(document.activeElement) ? focusKeyOf(document.activeElement) : null;
+    const before = jointsPart === part.id ? cardWarnings(list) : new Map();
     list.replaceChildren(...joints.map((joint) => jointCard(joint, part)));
+    rereadChangedWarnings(list, before);
     if (focusKey) list.querySelector(focusKey)?.focus();
   } else {
     for (const joint of joints) fillJointCard(list.querySelector(`[data-joint-card="${joint.id}"]`), joint, part);
   }
+  jointsPart = part.id;
   forgetSuggested();
   $('joints-empty').hidden = joints.length > 0;
   const touching = touchingParts(project.parts, part.id);
@@ -1457,6 +1483,7 @@ function renderJoints(part) {
   $('joint-add-open').setAttribute('aria-expanded', String(addingJoint));
   $('joint-add').hidden = !addingJoint || touching.length === 0;
   if (addingJoint) renderJointAdd(part, touching);
+  else jointAddSaid = null;
 }
 
 const PASS_THROUGH_HELP = $('swing-help').textContent;
@@ -1485,7 +1512,7 @@ function renderJointAdd(part, touching) {
   const free = touching.find((piece) => piece.id === chosen && !joined.has(piece.id)) ?? touching.find((piece) => !joined.has(piece.id));
   if (free) other.value = free.id;
   const result = free ? joinParts(project, kind.value, part.id, free.id) : { error: 'Every piece it touches is already joined to it.' };
-  $('joint-add-note').textContent = result.error ?? joinNote(result.joint, part, free);
+  sayJointAdd(result.error ?? joinNote(result.joint, part, free));
   $('joint-add-ok').disabled = Boolean(result.error);
 }
 
@@ -1496,6 +1523,12 @@ function joinNote(joint, part, other) {
   if (joint.kind === 'tenon') return `${partName(joint.part)} gets the tenon. The mortise is cut in ${partName(joint.to)}.`;
   if (joint.kind === 'dado') return `The ${cutJoint(project, joint)?.side === 'width' ? 'edge' : 'end'} of ${partName(joint.part)} sits in a groove cut across ${partName(joint.to)}.`;
   return '';
+}
+
+function sayJointAdd(text) {
+  if (text === jointAddSaid) return;
+  jointAddSaid = text;
+  announce($('joint-add-note'), text);
 }
 
 function setAddingJoint(on) {
@@ -1513,7 +1546,7 @@ $('joint-add-ok').addEventListener('click', () => {
   if (!part) return;
   const result = joinParts(project, $('joint-kind').value, part.id, $('joint-other').value);
   if (result.error) {
-    $('joint-add-note').textContent = result.error;
+    sayJointAdd(result.error);
     return;
   }
   addingJoint = false;
@@ -1541,7 +1574,7 @@ function showJointError(control, message) {
   else control.removeAttribute('aria-describedby');
   const card = control.closest('[data-joint-card]');
   const messages = [...card.querySelectorAll('[data-error]')].map((each) => each.dataset.error);
-  note.textContent = [...new Set(messages)].join(' ');
+  writeStatus(note, [...new Set(messages)].join(' '));
   const joint = jointById(project, control.dataset.joint);
   if (joint) showSuggest(card, joint);
 }
