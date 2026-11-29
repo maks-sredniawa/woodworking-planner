@@ -1674,7 +1674,7 @@ let stopSaid = null;
 function sayArrival(jointId, heldBack = false) {
   const said = stopAnnouncement(jointById(project, jointId));
   const sayingIt = stopSaid?.jointId === jointId && stopSaid.said === said;
-  if (said && (heldBack || !sayingIt)) sayStop(jointId);
+  if (said && ((heldBack && !keyRepeating) || !sayingIt)) sayStop(jointId);
 }
 
 function sayStop(jointId) {
