@@ -25,6 +25,7 @@ const EDGE_HIT_PX = 10;
 const LABEL_PX = 15;
 const hitRadius = (pointerType) => (pointerType === 'mouse' ? 10 : 22);
 const onStep = (value, step) => exactMm(Math.round(exactMm(value / step)) * step);
+const stopFling = (event) => event.preventDefault();
 const PICK_FIRST = 'Pick a point first.';
 const HISTORY = {
   undo: { hint: 'Undo (Ctrl+Z)', empty: 'Nothing to undo.' },
@@ -486,6 +487,7 @@ export function createOutlineEditor({ maxSize, announce, offWithReason, snap, on
       state.picked = onPoint ?? state.picked;
     }
     event.preventDefault();
+    if (event.pointerType === 'touch') event.target.addEventListener('touchmove', stopFling, { passive: false });
     svg.focus();
     try {
       svg.setPointerCapture(event.pointerId);
