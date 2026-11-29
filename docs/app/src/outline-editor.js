@@ -37,7 +37,7 @@ const AXES = [
   ['bend', 'bend'],
 ];
 
-export function createOutlineEditor({ maxSize, announce, offWithReason, snap, onDone }) {
+export function createOutlineEditor({ maxSize, announce, refuse, offWithReason, snap, onDone }) {
   const $ = (id) => document.getElementById(id);
   const dialog = $('outline-dialog');
   const svg = $('outline-svg');
@@ -289,7 +289,9 @@ export function createOutlineEditor({ maxSize, announce, offWithReason, snap, on
 
   function refused(button) {
     if (button.getAttribute('aria-disabled') !== 'true') return false;
-    tell(button === buttons.done ? problemNote : note, button.title);
+    const target = button === buttons.done ? problemNote : note;
+    target.classList.remove('status');
+    refuse(target, button.title);
     return true;
   }
 

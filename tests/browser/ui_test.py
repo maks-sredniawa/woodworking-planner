@@ -3169,6 +3169,88 @@ try:
         resting.evaluate('localStorage.clear()')
         resting.close()
 
+        next_frames = 'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))'
+        watch_once = WATCH_NOTE.replace('window.noteSeen = [];', 'window.noteSeen = []; if (note.watched) return; note.watched = true;')
+        def held_refusal(page, control, key, note, message):
+            control.focus()
+            note.evaluate(watch_once)
+            page.keyboard.down(key)
+            expect(note).to_have_text(message)
+            page.evaluate(next_frames)
+            page.evaluate('noteSeen.length = 0')
+            for _ in range(3):
+                page.keyboard.down(key)
+                page.evaluate(next_frames)
+            page.keyboard.up(key)
+            page.wait_for_timeout(100)
+            assert page.evaluate('noteSeen') == [], f'{key} held on {control} said "{message}" again on every key repeat: {page.evaluate("noteSeen")}'
+            expect(note).to_have_text(message)
+            page.keyboard.press(key)
+            page.wait_for_function(REREAD)
+            expect(note).to_have_text(message)
+
+        held = opened_with('Held keys', [board_at('Side', 400, 200, '+x+y+z'), board_at('Shelf', 400, 200, '+x+y+z', z=18)], [])
+        pick_on(held, 'Shelf')
+        held.click('#joint-add-open')
+        held.select_option('#joint-other', label='Side')
+        held.select_option('#joint-kind', 'screws')
+        held.click('#joint-add-ok')
+        pick_on(held, 'Side')
+        held.click('#lock')
+        pick_on(held, 'Shelf')
+        pinned_by_side = 'Shelf is joined to Side, which is locked. Unlock Side first.'
+        for axis in ['y', 'x']:
+            expect(held.locator(f'[data-rotate={axis}]')).to_have_attribute('aria-disabled', 'true')
+            held_refusal(held, held.locator(f'[data-rotate={axis}]'), 'Enter', held.locator('#editor-note'), pinned_by_side)
+        pick_on(held, 'Side')
+        row_delete = held.locator('#parts .row-acts button.danger')
+        expect(row_delete).to_have_attribute('aria-disabled', 'true')
+        held_refusal(held, row_delete, 'Enter', held.locator('#parts-note'), 'Side is locked. Unlock it first to delete it.')
+        held.click('#lock')
+        held.locator('[data-add-shape=free]:visible').first.click()
+        expect(held.locator('#outline-dialog')).to_be_visible()
+        expect(held.locator('#outline-undo')).to_have_attribute('aria-disabled', 'true')
+        held_refusal(held, held.locator('#outline-undo'), 'Enter', held.locator('#outline-note'), 'Nothing to undo.')
+        held.keyboard.press('Escape')
+        expect(held.locator('#outline-dialog')).to_be_hidden()
+        held.click('#lock')
+        expect(held.locator('#edit-outline')).to_have_attribute('aria-disabled', 'true')
+        held_refusal(held, held.locator('#edit-outline'), 'Enter', held.locator('#editor-note'), 'Free shape is locked. Unlock it first to change its outline.')
+        held.evaluate('localStorage.clear()')
+        held.close()
+
+        hung_door = lambda name, extra: opened_with(name, [
+            board_at('Side', 1000, 244, '+y+z+x'), board_at('Door', 800, 400, '+y-x+z', z=244), *extra], [])
+        wall = board_at('Wall', 82, 100, '+x+y+z', thickness=456, x=-100, z=244)
+        def hang(page):
+            pick_on(page, 'Door')
+            page.click('#joint-add-open')
+            page.select_option('#joint-kind', 'hinge')
+            page.select_option('#joint-other', label='Side')
+            page.click('#joint-add-ok')
+            return page.locator('details.joint')
+
+        locked_door = hung_door('Locked door', [wall])
+        locked_card = hang(locked_door)
+        locked_card.locator('[data-jf-act=open-full]').click()
+        locked_door.wait_for_function('woodworkingPlanner.project.joints[0].open === 90')
+        locked_door.click('#lock')
+        if locked_card.get_attribute('open') is None:
+            locked_card.locator('summary').click()
+        remove_joint = locked_card.locator('[data-jf-act=remove]')
+        expect(remove_joint).to_have_attribute('aria-disabled', 'true')
+        held_refusal(locked_door, remove_joint, 'Enter', locked_card.locator('.joint-error'), 'That would swing Door, which is locked. Unlock Door first.')
+        locked_door.evaluate('localStorage.clear()')
+        locked_door.close()
+
+        sizes = stock_page(1280)
+        sizes_group = sizes.locator('section.stock-group')
+        for _ in range(3):
+            sizes_group.locator('.stock-add').click()
+        expect(sizes_group.locator('.stock-row')).to_have_count(4)
+        held_refusal(sizes, sizes_group.locator('.stock-add'), 'Enter', sizes_group.locator('.stock-note'), 'A wood can have 4 stock sizes at most. Remove one first.')
+        sizes.close()
+
         flapped = opened_with('Door and flap', [
             board_at('Side', 1000, 244, '+y+z+x'), board_at('Door', 800, 400, '+y-x+z', z=244), board_at('Flap', 200, 400, '+y-x+z', y=800, z=244)], [])
         for piece_name, frame_name in [('Door', 'Side'), ('Flap', 'Door')]:

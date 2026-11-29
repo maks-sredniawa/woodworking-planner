@@ -30,7 +30,7 @@ function svgNode(tag, attributes = {}, className) {
 const ADD_LIMIT = `A wood can have ${MAX_STOCK_SIZES} stock sizes at most. Remove one first.`;
 const DUPLICATE_SIZE = 'That size is already in the list.';
 
-export function createPlanView({ root, element, visible, getProject, onPick, onChange, announce, offWithReason }) {
+export function createPlanView({ root, element, visible, getProject, onPick, onChange, announce, refuse, offWithReason }) {
   const $ = (id) => root.querySelector(`#${id}`);
   const nodes = {
     empty: $('plan-empty'),
@@ -215,7 +215,7 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
     const group = cachedGroup(key);
     if (!group) return;
     if (group.stocks.length >= MAX_STOCK_SIZES) {
-      announce(controls.note, ADD_LIMIT);
+      refuse(controls.note, ADD_LIMIT);
       return;
     }
     const list = listOf(key);
