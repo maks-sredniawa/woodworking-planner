@@ -191,7 +191,8 @@ function swingDrag(swing, invertSnap) {
   if (!next) return;
   project = next;
   placeView();
-  renderEditor();
+  const card = $('joints').querySelector(`[data-joint-card="${start.id}"]`);
+  if (card) fillJointCard(card, jointById(project, start.id), selectedPart());
   renderSelectionChip();
 }
 
