@@ -2257,8 +2257,9 @@ try:
         assert stock_of()[3] == [3000, 144, True]
         own_length.fill('2500.0')
         expect(own_length).to_be_focused()
-        expect(own_width).to_have_value('144')
-        assert stock_of()[3] == [2500, 144, True]
+        expect(own_width).to_have_value('194')
+        expect(own_width).not_to_have_attribute('aria-invalid', 'true')
+        assert stock_of()[3] == [2500, 194, True]
         stocked.keyboard.press('Tab')
         expect(own_length).to_have_value('2500')
         expect(stocked.locator('#rounded-note')).to_be_hidden()
@@ -2274,10 +2275,10 @@ try:
         listed_file.unlink()
         assert listed['version'] == 8 and listed['cutting']['stock']['pine:18'] == [
             {'length': 3000, 'width': 194, 'own': False}, {'length': 2000, 'width': 400, 'own': False},
-            {'length': 2400, 'width': 94, 'own': False}, {'length': 2500, 'width': 144, 'own': True}], listed['cutting']
+            {'length': 2400, 'width': 94, 'own': False}, {'length': 2500, 'width': 194, 'own': True}], listed['cutting']
         stocked.reload()
         expect(rows).to_have_count(4)
-        assert stock_of()[3] == [2500, 144, True]
+        assert stock_of()[3] == [2500, 194, True]
         stocked.select_option('#units', 'in16')
         expect(rows.nth(1).locator('select option:checked')).to_have_text('≈ 78 3/4 × 15 3/4')
         rows.nth(2).locator('select').select_option('2400x244')
@@ -3591,6 +3592,46 @@ try:
         rows = row_lines('#cut-rows')
         assert [line for _, line in rows if line] == ['Exact, in mm: 300.02 × 200 × 18 · Free shape, 4 points'], rows
         alike.close()
+
+        owned = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
+        owned.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+        owned.on('pageerror', lambda e: errors.append(str(e)))
+        owned.goto(URL)
+        owned.evaluate('localStorage.setItem("woodworking-planner:cut-view", "plan")')
+        owned.reload()
+        owned.click('#new-project')
+        owned.click('#add')
+        owned.keyboard.press('Escape')
+        stock = owned.locator('.stock-group').first
+        stock.locator('select').select_option('own')
+        own_length, own_width = stock.locator('.own input').nth(0), stock.locator('.own input').nth(1)
+        width_error = stock.locator('.own .field-error').nth(1)
+        saved_stock = lambda: owned.evaluate('Object.values(woodworkingPlanner.project.cutting.stock)[0]')
+        own_length.fill('2000')
+        own_width.fill('400')
+        assert saved_stock() == [{'length': 2000, 'width': 400, 'own': True}], saved_stock()
+        own_width.fill('50')
+        expect(width_error).to_have_text('Enter a width from 100 to 10000.')
+        own_length.fill('2100')
+        expect(stock.locator('.stock-h .dim')).to_contain_text('2100 × 400')
+        assert saved_stock() == [{'length': 2100, 'width': 400, 'own': True}], saved_stock()
+        expect(own_width).to_have_value('50')
+        expect(width_error).to_have_text('Enter a width from 100 to 10000.')
+        expect(own_width).to_have_attribute('aria-invalid', 'true')
+        own_width.fill('500')
+        expect(width_error).to_have_text('')
+        expect(own_width).not_to_have_attribute('aria-invalid', 'true')
+        assert saved_stock() == [{'length': 2100, 'width': 500, 'own': True}], saved_stock()
+        own_width.fill('50')
+        own_length.fill('2200')
+        expect(own_width).to_have_value('50')
+        expect(width_error).to_have_text('Enter a width from 100 to 10000.')
+        owned.click('#undo')
+        expect(own_width).to_have_value('500')
+        expect(width_error).to_have_text('')
+        expect(own_width).not_to_have_attribute('aria-invalid', 'true')
+        assert saved_stock() == [{'length': 2100, 'width': 500, 'own': True}], saved_stock()
+        owned.close()
 
         nailed = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         nailed.on('console', lambda m: m.type == 'error' and errors.append(m.text))

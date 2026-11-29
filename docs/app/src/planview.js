@@ -70,8 +70,10 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
     return cached.plan;
   }
 
+  const errorNote = (input) => input.closest('.field').querySelector(`[id="${input.id}-error"]`);
+
   function showError(input, message) {
-    const note = input.closest('.field').querySelector(`[id="${input.id}-error"]`);
+    const note = errorNote(input);
     if (note.textContent !== (message ?? '')) note.textContent = message ?? '';
     if (message) {
       input.setAttribute('aria-invalid', 'true');
@@ -116,8 +118,10 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
 
   const listOf = (key) => cachedGroup(key)?.stocks.map(({ length, width, own }) => ({ length, width, own }));
 
+  const rereadable = (input) => input.getAttribute('aria-invalid') !== 'true' || errorNote(input).textContent === DUPLICATE_SIZE;
+
   function pairedValue(input, saved) {
-    const typed = input.value !== fieldText(saved) && input.getAttribute('aria-invalid') !== 'true';
+    const typed = input.value !== fieldText(saved) && rereadable(input);
     if (typed) return readWithin(input, STOCK_LIMITS, input.dataset.side);
     if (saved >= STOCK_LIMITS.min && saved <= STOCK_LIMITS.max) return saved;
     showError(input, rangeError(STOCK_LIMITS, input.dataset.side));
@@ -149,10 +153,19 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
         showError(input, DUPLICATE_SIZE);
         return;
       }
+      const pending = pair.getAttribute('aria-invalid') === 'true' && { text: pair.value, message: errorNote(pair).textContent };
       list[row] = next;
       setStock(key, list, `own-${side}-${key}-${row}`);
+      if (pending) keepPending(pair.id, pending);
     });
     return wrap;
+  }
+
+  function keepPending(id, { text, message }) {
+    const input = document.getElementById(id);
+    if (!input) return;
+    input.value = text;
+    showError(input, message);
   }
 
   const cachedGroup = (key) => cached.plan?.groups.find((group) => group.key === key);
