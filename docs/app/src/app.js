@@ -50,6 +50,7 @@ import {
   moveAssembly,
   partRemoval,
   placements,
+  pocketThicknesses,
   problemTexts,
   removePart,
   shoulderSizes,
@@ -1083,6 +1084,7 @@ const JOINT_FORMS = {
   ],
   pocketScrews: [
     { group: 'trio', fields: [['count', 'Screws', 'count'], ['diameter', 'Diameter (mm)', 'gauge'], ['length', 'Length (mm)', 'length']] },
+    { live: pocketHelp },
     { select: ['face', 'Pockets on the', faceOptions] },
     { check: ['glued', 'Also glued'] },
   ],
@@ -1107,6 +1109,12 @@ const JOINT_FORMS = {
     { check: ['stops', 'Stops at the first piece in its way'] },
   ],
 };
+
+function pocketHelp(joint) {
+  const sizes = pocketThicknesses(project, joint);
+  if (!sizes) return '';
+  return `Sized for ${partName(joint.part)}, the drilled piece (${lenUnit(sizes.drilled)}). ${partName(joint.to)} is thinner (${lenUnit(sizes.other)}): use a shorter screw if this one would come through it.`;
+}
 
 const NO_FACE = 'No face fits';
 
@@ -1363,7 +1371,7 @@ function fillCardFields(card, joint) {
 
 function fillCardHelp(card, joint) {
   const live = card.querySelector('[data-live]');
-  if (live) live.textContent = JOINT_FORMS[joint.kind].find((row) => row.live).live(joint);
+  if (live) showText(live, JOINT_FORMS[joint.kind].find((row) => row.live).live(joint));
 }
 
 function fillCardStop(card, joint) {
