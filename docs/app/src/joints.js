@@ -1,4 +1,4 @@
-import { ceilLen, exactMm, floorLen, inchSize, len, lenUnit, num, unitName } from './format.js';
+import { ceilLen, exactMm, floorLen, inchSize, len, lenUnit, mmSteps, num, unitName } from './format.js';
 import {
   MAX_SIZE_MM,
   SHAPES,
@@ -561,14 +561,14 @@ function hingeDefaults(meet, part, to) {
 const every = (length, spacing) => Math.max(2, Math.ceil(exactMm(length / spacing)));
 
 const DEFAULTS = {
-  screws: (meet, part, to) => {
+  screws: (_, part, to) => {
     const kit = kitOf(part, to);
     const count = every(sharedLength(part, to), kit.screwEvery);
     const { through, into } = fixingDepths(part, to, count);
     const length = standard(kit.screwLengths, through + Math.min(into, Math.max(kit.screwBite, 1.5 * through)), through + into);
     return { count, diameter: kit.screwGauge(through, length), length, glued: false };
   },
-  nails: (meet, part, to) => {
+  nails: (_, part, to) => {
     const kit = kitOf(part, to);
     const count = every(sharedLength(part, to), kit.nailEvery);
     const { through, into } = fixingDepths(part, to, count);
@@ -607,7 +607,7 @@ const DEFAULTS = {
     const step = kit.tenonLengthStep;
     return { length: Math.min(depth, Math.max(step, floorTo((2 * depth) / 3, step))), ...sizes, through: false, glued: true };
   },
-  dowels: (meet, part, to) => {
+  dowels: (_, part, to) => {
     const kit = kitOf(part, to);
     const [diameter, longest] = kit.dowel(Math.min(thickness(part), thickness(to)));
     const count = Math.max(2, Math.floor(exactMm(sharedLength(part, to) / kit.dowelEvery)));
@@ -666,10 +666,10 @@ const lengthOf = (runs) => runs.reduce((sum, [from, to]) => sum + (to - from), 0
 const sharedLength = (part, to) => lengthOf(sharedWood(part, to));
 
 function shareOut(runs, count) {
-  const total = lengthOf(runs);
-  const quotas = runs.map(([from, to]) => exactMm((count * (to - from)) / total));
-  const counts = quotas.map(Math.floor);
-  const byRemainder = quotas.map((quota, i) => [quota - counts[i], i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+  const steps = runs.map(([from, to]) => mmSteps(to - from));
+  const total = steps.reduce((sum, each) => sum + each, 0);
+  const counts = steps.map((each) => Math.floor((count * each) / total));
+  const byRemainder = steps.map((each, i) => [(count * each) % total, i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
   const left = count - counts.reduce((sum, each) => sum + each, 0);
   for (const [, i] of byRemainder.slice(0, left)) counts[i] += 1;
   return counts;
