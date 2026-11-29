@@ -1342,8 +1342,13 @@ function fillCardFace(card, joint, problem) {
   if (faceSelect) offWithReason(faceSelect, jointFace(project, joint) ? null : problem ?? NO_FACE);
 }
 
+function showSuggest(card, joint) {
+  const refused = Boolean(card.querySelector('[data-jf][aria-invalid="true"]'));
+  card.querySelector('[data-jf-act="suggest"]').hidden = !differsFromSuggestion(joint) && !(refused && suggestedSizes(project, joint));
+}
+
 function fillCardActions(card, joint) {
-  card.querySelector('[data-jf-act="suggest"]').hidden = !differsFromSuggestion(joint);
+  showSuggest(card, joint);
   const removal = jointRemoval(project, joint.id);
   offWithReason(card.querySelector('[data-jf-act="remove"]'), removal.refused && lockedMoveMessage(removal.piece));
 }
@@ -1466,6 +1471,8 @@ function showJointError(control, message) {
   const card = control.closest('[data-joint-card]');
   const messages = [...card.querySelectorAll('[data-error]')].map((each) => each.dataset.error);
   note.textContent = [...new Set(messages)].join(' ');
+  const joint = jointById(project, control.dataset.joint);
+  if (joint) showSuggest(card, joint);
 }
 
 const jointKind = (control) => jointById(project, control.dataset.joint)?.kind;
@@ -1557,7 +1564,8 @@ $('joints').addEventListener('click', keepingFocus((event) => {
       announce(jointNote(button), refusalMessage(result, button));
       return;
     }
-    commit(result.project);
+    if (differsFromSuggestion(joint)) commit(result.project);
+    else renderEditor();
     if (!usable(button)) button.closest('[data-joint-card]')?.querySelector('summary').focus();
     return;
   }
