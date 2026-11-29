@@ -3887,6 +3887,25 @@ try:
         assert saved_stock() == [{'length': 2100, 'width': 500, 'own': True}], saved_stock()
         owned.close()
 
+        arch_file = json.dumps({'format': 'woodworking-planner', 'version': 8, 'name': 'Arch on a board', 'joints': [], 'parts': [
+            board('Board', 600, 200, '+x-z+y'),
+            {'name': 'Arch', 'shape': 'arc', 'outerRadius': 200, 'bandWidth': 40, 'sweep': 180, 'thickness': 18, 'pose': '+x+y+z', 'y': 18, 'z': 90}]})
+        arched = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
+        arched.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+        arched.on('pageerror', lambda e: errors.append(str(e)))
+        arched.goto(URL)
+        arched.evaluate(f'localStorage.setItem("woodworking-planner:project", {json.dumps(arch_file)})')
+        arched.reload()
+        expect(arched.locator('#parts li')).to_have_count(2)
+        named(arched, 'Arch')
+        arched.click('#joint-add-open')
+        arched.select_option('#joint-kind', 'screws')
+        arched.click('#joint-add-ok')
+        card = arched.locator('details.joint')
+        expect(card.locator('summary .dim')).to_have_text('2 × 4 × 45')
+        expect(card.locator('summary .warn')).to_be_hidden()
+        arched.close()
+
         bulged = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         bulged.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         bulged.on('pageerror', lambda e: errors.append(str(e)))

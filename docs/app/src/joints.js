@@ -285,7 +285,7 @@ const goesThroughPart = (part, to, touch) => extents(part)[touch.axis] <= extent
 function fixingDepths(part, to, count) {
   const touch = contact(to, part);
   const [through, into] = goesThroughPart(part, to, touch) ? [part, to] : [to, part];
-  const spots = dowelSpots(touch, { count, diameter: 0 });
+  const spots = dowelSpots(part, to, { count, diameter: 0 });
   const least = (piece, other) => Math.min(...spots.map((spot) => woodDepth(piece, other, spot)));
   return { through: least(through, into), into: least(into, through) };
 }
@@ -561,16 +561,16 @@ function hingeDefaults(meet, part, to) {
 const every = (length, spacing) => Math.max(2, Math.ceil(exactMm(length / spacing)));
 
 const DEFAULTS = {
-  screws: ({ long }, part, to) => {
+  screws: (meet, part, to) => {
     const kit = kitOf(part, to);
-    const count = every(long, kit.screwEvery);
+    const count = every(sharedLength(part, to), kit.screwEvery);
     const { through, into } = fixingDepths(part, to, count);
     const length = standard(kit.screwLengths, through + Math.min(into, Math.max(kit.screwBite, 1.5 * through)), through + into);
     return { count, diameter: kit.screwGauge(through, length), length, glued: false };
   },
-  nails: ({ long }, part, to) => {
+  nails: (meet, part, to) => {
     const kit = kitOf(part, to);
-    const count = every(long, kit.nailEvery);
+    const count = every(sharedLength(part, to), kit.nailEvery);
     const { through, into } = fixingDepths(part, to, count);
     const length = standard(kit.nailLengths, 2.5 * through, through + into);
     return { count, diameter: kit.nailDiameter(length), length, glued: false };
@@ -607,10 +607,10 @@ const DEFAULTS = {
     const step = kit.tenonLengthStep;
     return { length: Math.min(depth, Math.max(step, floorTo((2 * depth) / 3, step))), ...sizes, through: false, glued: true };
   },
-  dowels: ({ long }, part, to) => {
+  dowels: (meet, part, to) => {
     const kit = kitOf(part, to);
     const [diameter, longest] = kit.dowel(Math.min(thickness(part), thickness(to)));
-    const count = Math.max(2, Math.floor(exactMm(long / kit.dowelEvery)));
+    const count = Math.max(2, Math.floor(exactMm(sharedLength(part, to) / kit.dowelEvery)));
     const length = Math.min(longest, largestUpTo(kit.dowelLengths, holeRoom(part, to, { count, diameter })));
     return { count, diameter, length, glued: true };
   },
@@ -638,15 +638,56 @@ const DEFAULTS = {
 
 const longAndShort = (region) => Object.keys(region).sort((a, b) => region[b][1] - region[b][0] - (region[a][1] - region[a][0]));
 
-function dowelSpots({ region }, { count, diameter }) {
+const FIXING_INSET_MM = 25;
+const sharedLines = new WeakMap();
+
+function sharedWood(piece, other) {
+  if (!sharedLines.has(piece)) sharedLines.set(piece, new WeakMap());
+  const known = sharedLines.get(piece);
+  if (!known.has(other)) known.set(other, findSharedWood(piece, other));
+  return known.get(other);
+}
+
+function findSharedWood(piece, other) {
+  const { axis, at: plane, region } = contact(other, piece);
   const [long, short] = longAndShort(region);
-  const middle = (region[short][0] + region[short][1]) / 2;
+  const [low, high] = region[long];
+  const lineStart = at({ [axis]: plane, [long]: low, [short]: middleOf(region[short]) });
+  const [mine, theirs] = [piece, other].map((owner) => woodRuns(solidOf(owner), AXES.indexOf(long), lineStart));
+  const snapped = (end, value) => (near(end, value) ? end : exactMm(value));
+  const shared = mine
+    .flatMap(([from, to]) => theirs.map(([start, stop]) => [snapped(low, Math.max(from, start, low)), snapped(high, Math.min(to, stop, high))]))
+    .filter(([from, to]) => to - from > TOUCH_MM)
+    .sort((a, b) => a[0] - b[0]);
+  return shared.length ? shared : [[low, high]];
+}
+
+const lengthOf = (runs) => runs.reduce((sum, [from, to]) => sum + (to - from), 0);
+const sharedLength = (part, to) => lengthOf(sharedWood(part, to));
+
+function shareOut(runs, count) {
+  const total = lengthOf(runs);
+  const quotas = runs.map(([from, to]) => exactMm((count * (to - from)) / total));
+  const counts = quotas.map(Math.floor);
+  const byRemainder = quotas.map((quota, i) => [quota - counts[i], i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+  const left = count - counts.reduce((sum, each) => sum + each, 0);
+  for (const [, i] of byRemainder.slice(0, left)) counts[i] += 1;
+  return counts;
+}
+
+function dowelSpots(piece, other, { count, diameter }) {
+  const { region } = contact(other, piece);
+  const [long, short] = longAndShort(region);
+  const middle = middleOf(region[short]);
   const half = diameter / 2;
-  return spread(count, ...region[long], 25).map((value) => ({ [long]: [value - half, value + half], [short]: [middle - half, middle + half] }));
+  const runs = sharedWood(piece, other);
+  const counts = shareOut(runs, count);
+  const centres = runs.flatMap((run, i) => (counts[i] ? spread(counts[i], ...run, FIXING_INSET_MM) : []));
+  return centres.map((value) => ({ [long]: [value - half, value + half], [short]: [middle - half, middle + half] }));
 }
 
 function holeDepth(piece, other, dowels) {
-  const shallowest = Math.min(...dowelSpots(contact(other, piece), dowels).map((spot) => woodDepth(piece, other, spot)));
+  const shallowest = Math.min(...dowelSpots(piece, other, dowels).map((spot) => woodDepth(piece, other, spot)));
   return Math.floor((2 * shallowest) / 3);
 }
 
@@ -1633,7 +1674,7 @@ function headsFor(joint, part, to, touch) {
   const [through, other] = throughPart ? [part, to] : [to, part];
   const outward = throughPart ? touch.sign : -touch.sign;
   const radius = Math.max(joint.kind === 'nails' ? 2.5 : 4, joint.diameter * (joint.kind === 'nails' ? 1.25 : 1));
-  return dowelSpots(touch, { count: joint.count, diameter: 0 }).map((spot) => ({
+  return dowelSpots(part, to, { count: joint.count, diameter: 0 }).map((spot) => ({
     type: 'head',
     kind: joint.kind,
     joint: joint.id,
@@ -1707,8 +1748,8 @@ function dowelTraces(joint, { part, to, touch }) {
   const [long, short] = longAndShort(region);
   const intoTo = Math.min(holeDepth(to, part, joint), Math.max(joint.length / 2, joint.length - holeDepth(part, to, joint)));
   const ends = [plane - sign * (joint.length - intoTo), plane + sign * intoTo];
-  return spread(joint.count, ...region[long], 25).map((value) => {
-    const [from, end] = ends.map((coordinate) => at({ [axis]: coordinate, [long]: value, [short]: middleOf(region[short]) }));
+  return dowelSpots(part, to, { count: joint.count, diameter: 0 }).map((spot) => {
+    const [from, end] = ends.map((coordinate) => at({ [axis]: coordinate, [long]: middleOf(spot[long]), [short]: middleOf(region[short]) }));
     return { type: 'dowel', owner: part.id, from, to: end, radius: joint.diameter / 2 };
   });
 }

@@ -570,3 +570,58 @@ test('a joint’s problem is cut to its first sentence outside the names, and re
   assert.equal(jointProblem(project, 'j'), 'Shelf no longer touches Side no. 2. Move them back together, or remove the joint.', 'names are marked only while the texts are asked for');
   assert.equal(problemTexts(tenoned(), tenoned().joints[0].id), null);
 });
+
+const flatBoard = () => makePart({ name: 'Board', length: 600, width: 200, thickness: 18, pose: '+x-z+y' });
+const arch = () => makePart({ name: 'Arch', shape: 'arc', outerRadius: 200, bandWidth: 40, sweep: 180, thickness: 18, pose: '+x+y+z', y: 18, z: 90 });
+const lyingTriangle = () => makePart({ name: 'Tri', shape: 'triangle', length: 300, width: 200, thickness: 18, pose: '+x-z+y', y: 18 });
+const lyingRing = () => makePart({ name: 'Ring', shape: 'arc', outerRadius: 150, bandWidth: 20, sweep: 360, thickness: 18, pose: '+x-z+y', y: 18 });
+const onBoard = (piece, kind) => {
+  const board = flatBoard();
+  const { project, joint } = joinParts({ name: 'On wood', parts: [board, piece], joints: [] }, kind, piece.id, board.id);
+  const heads = hardwarePieces(project).filter((each) => each.type === 'head');
+  const dowels = joineryXray(project, piece.id).filter((each) => each.type === 'dowel');
+  return { board, project, joint, heads, dowels };
+};
+const sizes = ({ count, diameter, length }) => [count, diameter, length];
+const xs = (centres) => centres.map((x) => Math.round(x * 10) / 10);
+
+test('an arch standing on its two feet on a board gets its screws, nails and dowels in both feet and none in the gap', () => {
+  const screwed = onBoard(arch(), 'screws');
+  assert.deepEqual(sizes(screwed.joint), [2, 4, 45]);
+  assert.equal(jointProblem(screwed.project, screwed.joint.id), null);
+  assert.deepEqual(screwed.heads.map((head) => [head.owner, head.centre[0], head.centre[1]]), [[screwed.board.id, 20, 0], [screwed.board.id, 380, 0]]);
+  const three = updateJoint(screwed.project, screwed.joint.id, 'count', '3');
+  assert.deepEqual(xs(hardwarePieces(three).filter((each) => each.type === 'head').map((head) => head.centre[0])), [10, 30, 380], 'the left foot takes the odd one');
+  const saved = { ...screwed.project, joints: [{ ...screwed.joint, count: 3, length: 16 }] };
+  assert.deepEqual(sizes(saved.joints[0]), [3, 4, 16], 'a saved joint keeps its sizes');
+  assert.deepEqual(xs(hardwarePieces(saved).filter((each) => each.type === 'head').map((head) => head.centre[0])), [10, 30, 380], 'and its fixings move onto the wood');
+  assert.deepEqual(suggestedSizes(saved, saved.joints[0]), { count: 2, diameter: 4, length: 45, glued: false });
+
+  const nailed = onBoard(arch(), 'nails');
+  assert.deepEqual(sizes(nailed.joint), [2, 2, 50]);
+  assert.deepEqual(nailed.heads.map((head) => [head.owner, head.centre[0], head.centre[1]]), [[nailed.board.id, 20, 0], [nailed.board.id, 380, 0]]);
+
+  const doweled = onBoard(arch(), 'dowels');
+  assert.deepEqual(sizes(doweled.joint), [2, 8, 40]);
+  assert.equal(jointProblem(doweled.project, doweled.joint.id), null);
+  assert.deepEqual(doweled.dowels.map((dowel) => [dowel.from[0], dowel.to[0]]), [[20, 20], [380, 380]]);
+});
+
+test('a triangle lying on a board gets its fixings only where it covers the joint line', () => {
+  for (const kind of ['screws', 'nails']) {
+    const { joint, heads } = onBoard(lyingTriangle(), kind);
+    assert.equal(joint.count, 2, kind);
+    assert.deepEqual(heads.map((head) => head.centre[0]), [25, 125], kind);
+  }
+  const { joint, dowels } = onBoard(lyingTriangle(), 'dowels');
+  assert.equal(joint.count, 3);
+  assert.deepEqual(dowels.map((dowel) => dowel.from[0]), [25, 75, 125]);
+});
+
+test('three screws through a ring lying on a board all sit on its band', () => {
+  const { project, joint } = onBoard(lyingRing(), 'screws');
+  const heads = hardwarePieces(updateJoint(project, joint.id, 'count', '3')).filter((each) => each.type === 'head');
+  const centres = heads.map((head) => head.centre[0]);
+  [14.2, 24.7, 280.6].forEach((expected, i) => assert.ok(Math.abs(centres[i] - expected) < 0.15, `screw ${i + 1} at about ${expected}, got ${centres[i]}`));
+  assert.ok(heads.every((head) => head.centre[1] === 36), 'every head sits on the ring’s top face');
+});
