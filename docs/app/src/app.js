@@ -532,8 +532,9 @@ const SILHOUETTE_PX = 14;
 const GRAIN_NOTE_SHAPES = new Set(['board', 'triangle', 'free']);
 
 function grainNote(part) {
-  const across = part.grain && SPECIES[part.species].grain && GRAIN_NOTE_SHAPES.has(part.shape) && part.width > part.length;
-  return across ? `The grain runs along the length (${lenUnit(part.length)}), this piece’s shorter side. If it should run the long way, make the longer side the length.` : '';
+  if (!part.grain || !SPECIES[part.species].grain || !GRAIN_NOTE_SHAPES.has(part.shape)) return '';
+  const cut = cutSize(part, cutAllowances(project).get(part.id));
+  return cut.width > cut.length ? `The grain runs along the length (${lenUnit(cut.length)}), this piece’s shorter side. If it should run the long way, make the longer side the length.` : '';
 }
 
 function showText(node, text) {

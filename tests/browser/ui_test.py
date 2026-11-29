@@ -3531,6 +3531,26 @@ try:
                 assert contrast(stroke, fill) >= 3, f'{scheme}: the free-shape preview outline is lost on {wood}: {stroke} on {fill}'
             previewed.close()
 
+        grained_file = json.dumps({'format': 'woodworking-planner', 'version': 4, 'name': 'Grain by cut size', 'parts': [
+            board('Leg', 700, 45, '+y+z+x', thickness=45), board('Rail', 200, 210, '+x+y+z', thickness=24, x=45, y=300, z=10),
+            board('Back', 600, 400, '+y-x+z', thickness=45, x=400), board('Shelf', 200, 190, '+x-z+y', x=500, y=300, z=45)], 'joints': [
+            {'kind': 'tenon', 'part': 1, 'to': 0, 'length': 30, 'thickness': 8, 'width': 60, 'through': False, 'glued': True},
+            {'kind': 'dado', 'part': 3, 'to': 2, 'depth': 20, 'glued': True}]})
+        grained = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
+        grained.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+        grained.on('pageerror', lambda e: errors.append(str(e)))
+        grained.goto(URL)
+        grained.evaluate(f'localStorage.setItem("woodworking-planner:project", {json.dumps(grained_file)})')
+        grained.reload()
+        expect(grained.locator('#parts li')).to_have_count(4)
+        named(grained, 'Rail')
+        expect(grained.locator('#cut-from')).to_contain_text('230 × 210')
+        expect(grained.locator('#grain-note')).to_be_hidden()
+        named(grained, 'Shelf')
+        expect(grained.locator('#cut-from')).to_contain_text('200 × 210')
+        expect(grained.locator('#grain-note')).to_have_text('The grain runs along the length (200 mm), this piece’s shorter side. If it should run the long way, make the longer side the length.')
+        grained.close()
+
         nailed = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         nailed.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         nailed.on('pageerror', lambda e: errors.append(str(e)))
