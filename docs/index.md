@@ -48,8 +48,8 @@ anything.
 - **Cut list.** Identical parts of the same wood are grouped, each with the board size to cut it
   from, and totals for count, volume, face area, approximate weight and the overall size.
 - **Cutting plan.** Lay every part onto boards and plywood sheets, of one or several stock sizes
-  per wood, with saw kerf and edge trim, keeping the grain along the length, and see how many to
-  buy and what is left over.
+  per wood, with saw kerf and edge trim, keeping the grain along the length (MDF has none, so its
+  pieces may be turned unless you tick it), and see how many to buy and what is left over.
 - **Lock what's finished.** A locked part can't be moved, turned, resized or deleted by mistake.
 - **Undo and redo** with Ctrl+Z and Ctrl+Shift+Z.
 - **Your project stays yours.** It saves itself in the browser, and you can save and open it as a
