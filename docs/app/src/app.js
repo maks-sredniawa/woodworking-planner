@@ -270,7 +270,7 @@ function nudge(axis, amount, origin) {
   else commit(moved.project, `${part.id}:nudge`);
 }
 
-function commit(next, editKey = null) {
+function commit(next, editKey = null, sayStops = sayArrivedStops) {
   const stopsBefore = shownStops(project);
   untouchedExample = null;
   const now = Date.now();
@@ -285,7 +285,7 @@ function commit(next, editKey = null) {
   if (!project.parts.some((part) => part.id === selectedId)) selectedId = null;
   persist();
   render();
-  sayArrivedStops(stopsBefore);
+  sayStops(stopsBefore);
 }
 
 function persist() {
@@ -369,9 +369,9 @@ function selectedPart() {
   return project.parts.find((part) => part.id === selectedId) ?? null;
 }
 
-function replacePart(next, mergeKey = null) {
+function replacePart(next, mergeKey = null, sayStops = sayArrivedStops) {
   const result = changePart(project, next);
-  if (result.project) commit(result.project, mergeKey && `${next.id}:${mergeKey}`);
+  if (result.project) commit(result.project, mergeKey && `${next.id}:${mergeKey}`, sayStops);
   return result;
 }
 
@@ -1033,7 +1033,7 @@ function pendingFields(changed) {
     .map((field) => ({ field, typed: field.value }));
 }
 
-function recheckPendingFields(pending) {
+function recheckPendingFields(pending, sayStops) {
   const stillInvalid = [];
   for (const { field, typed } of pending) {
     const part = selectedPart();
@@ -1044,7 +1044,7 @@ function recheckPendingFields(pending) {
       continue;
     }
     const next = updatePart(part, field.name, isLengthField(field) ? lengthRaw(readField(field, typed)) : typed);
-    const result = next && replacePart(next, field.name);
+    const result = next && replacePart(next, field.name, sayStops);
     if (!result?.project) stillInvalid.push({ field, typed, refusal: result?.refused && lockedMoveMessage(result.piece) });
   }
   for (const { field, typed, refusal } of stillInvalid) {
@@ -1699,6 +1699,21 @@ function sayArrivedStops(before) {
   if (arrived) sayStop(arrived[0]);
 }
 
+let typedStops = null;
+
+function sayStopsOnceTyped(before) {
+  clearTimeout(typedStops?.timer);
+  typedStops = { before: typedStops?.before ?? before, picked: selectedId, timer: setTimeout(sayTypedStops, TYPING_MERGE_MS) };
+}
+
+function sayTypedStops() {
+  if (!typedStops) return;
+  const { before, picked, timer } = typedStops;
+  clearTimeout(timer);
+  typedStops = null;
+  if (picked === selectedId) sayArrivedStops(before);
+}
+
 function sayStop(jointId) {
   const said = stopAnnouncement(jointById(project, jointId));
   if (!said) return;
@@ -1944,6 +1959,7 @@ $('editor').addEventListener('input', (event) => {
     return;
   }
   const pending = pendingFields(input);
+  const sayStops = typed ? sayStopsOnceTyped : sayArrivedStops;
   if (next && ['x', 'y', 'z'].includes(input.name)) {
     const move = changePosition(project, part.id, { [input.name]: next[input.name] });
     if (move.refused) {
@@ -1951,9 +1967,9 @@ $('editor').addEventListener('input', (event) => {
       return;
     }
     showFieldError(input, null);
-    commit(move.project, `${part.id}:${input.name}`);
+    commit(move.project, `${part.id}:${input.name}`, sayStops);
   } else if (next) {
-    const result = replacePart(next, typed ? input.name : null);
+    const result = replacePart(next, typed ? input.name : null, sayStops);
     if (result.refused) {
       refusePartEdit(input, lockedMoveMessage(result.piece), typed);
       return;
@@ -1962,8 +1978,9 @@ $('editor').addEventListener('input', (event) => {
   } else {
     renderEditor();
   }
-  recheckPendingFields(pending);
+  recheckPendingFields(pending, sayStops);
 });
+$('editor').addEventListener('change', sayTypedStops);
 $('editor').addEventListener('submit', (event) => event.preventDefault());
 $('editor').addEventListener('focusout', (event) => {
   const input = event.target;

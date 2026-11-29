@@ -3439,6 +3439,40 @@ try:
         clicked.evaluate('localStorage.clear()')
         clicked.close()
 
+        cant_open = 'Door can’t open: Block is in the way.'
+        typed_frame = hung_door('Frame position typed', [block])
+        hang(typed_frame)
+        pick_on(typed_frame, 'Side')
+        typed_note = typed_frame.locator('#view-note')
+        typed_note.evaluate(WATCH_NOTE)
+        typed_heard = lambda: typed_frame.evaluate('noteSeen.filter(Boolean)')
+        frame_z = typed_frame.locator('#editor [name=z]')
+        frame_z.click()
+        frame_z.press('Control+a')
+        frame_z.press_sequentially('2385', delay=60)
+        typed_frame.wait_for_function('woodworkingPlanner.project.parts[0].z === 2385')
+        typed_frame.wait_for_timeout(1800)
+        assert typed_heard() == [], f'typing 2385 read out a stop the door met only at 238: {typed_heard()}'
+        frame_z.press('Control+a')
+        frame_z.press_sequentially('238', delay=60)
+        expect(typed_note).to_have_text(cant_open)
+        typed_frame.wait_for_timeout(1800)
+        assert typed_heard() == [cant_open], f'typing 238 should read the stop once: {typed_heard()}'
+        frame_z.press('Control+a')
+        frame_z.press_sequentially('2385', delay=60)
+        typed_frame.wait_for_function('woodworkingPlanner.project.parts[0].z === 2385')
+        frame_z.press('Tab')
+        typed_frame.wait_for_timeout(300)
+        typed_frame.evaluate('noteSeen.length = 0')
+        frame_z.click()
+        frame_z.press('Control+a')
+        frame_z.press_sequentially('238', delay=60)
+        frame_z.press('Tab')
+        typed_frame.wait_for_function('noteSeen.filter(Boolean).length', timeout=900)
+        assert typed_heard() == [cant_open], f'leaving the field should read the stop at once: {typed_heard()}'
+        typed_frame.evaluate('localStorage.clear()')
+        typed_frame.close()
+
         flapped = opened_with('Door and flap', [
             board_at('Side', 1000, 244, '+y+z+x'), board_at('Door', 800, 400, '+y-x+z', z=244), board_at('Flap', 200, 400, '+y-x+z', y=800, z=244)], [])
         for piece_name, frame_name in [('Door', 'Side'), ('Flap', 'Door')]:
