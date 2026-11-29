@@ -3451,6 +3451,25 @@ try:
         expect(hardware.locator('details.joint[open] [data-jf-act=suggest]')).to_be_hidden()
         hardware.close()
 
+        tenoned_file = json.dumps({'format': 'woodworking-planner', 'version': 4, 'name': 'Tenoned', 'parts': [
+            {'name': 'Leg', 'length': 700, 'width': 45, 'thickness': 45, 'pose': '+y+z+x'},
+            {'name': 'Rail', 'length': 600, 'width': 80, 'thickness': 24, 'pose': '+x+y+z', 'x': 45, 'y': 600, 'z': 10}],
+            'joints': [{'kind': 'tenon', 'part': 1, 'to': 0, 'length': 30, 'thickness': 8, 'width': 60, 'through': False, 'glued': True}]})
+        roled = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
+        roled.add_init_script('delete Element.prototype.role')
+        roled.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+        roled.on('pageerror', lambda e: errors.append(str(e)))
+        roled.goto(URL)
+        roled.evaluate(f'localStorage.setItem("woodworking-planner:project", {json.dumps(tenoned_file)})')
+        roled.reload()
+        roled.locator('#parts li').nth(1).locator('.row-main').click()
+        expect(roled.locator('details.joint .joint-body > .warn')).to_have_count(1)
+        expect(roled.locator('details.joint .joint-body > .warn')).to_have_attribute('role', 'status')
+        roled.click('#view-plan')
+        expect(roled.locator('.stock-warnings').first).to_be_attached()
+        assert roled.evaluate('[...document.querySelectorAll(".stock-warnings")].every((node) => node.getAttribute("role") === "status")'), 'a stock warning box has no role attribute'
+        roled.close()
+
         nailed = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         nailed.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         nailed.on('pageerror', lambda e: errors.append(str(e)))

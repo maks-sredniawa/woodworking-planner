@@ -1245,7 +1245,9 @@ function jointHelp(joint, row, body) {
 
 function jointBody(joint) {
   const body = element('div', 'joint-body');
-  body.append(Object.assign(element('p', 'warn'), { role: 'status' }));
+  const warning = element('p', 'warn');
+  warning.setAttribute('role', 'status');
+  body.append(warning);
   for (const row of JOINT_FORMS[joint.kind]) {
     if (row.swing) {
       body.append(swingControls(joint));
