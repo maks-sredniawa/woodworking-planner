@@ -916,7 +916,7 @@ try:
         expect(joined.locator('#view-sel')).to_contain_text('open 90°')
         expect(row('Door').locator('.tag')).to_have_text('Swings on Left side · open 90°')
         expect(row('Door').locator('.warn')).to_have_text('Doesn’t fit its stock')
-        expect(joined.locator('.warn:visible')).to_have_count(1)
+        expect(joined.locator('.warn:not(:empty):visible')).to_have_count(1)
         joined.locator('details.joint[open] input[type=number][data-jf=open]').fill('200')
         expect(joined.locator('details.joint[open] .joint-error')).to_contain_text('up to how far it opens')
         assert hinge_open() == 90
@@ -1304,7 +1304,7 @@ try:
         expect(number).to_have_value('90')
         expect(card.locator('summary .dim')).to_have_text('2 × butt 75 mm · open 90° · stopped')
         expect(framed.locator('#view-sel')).to_have_text('Door · open 90° · stopped by Wall')
-        expect(framed.locator('.warn:visible')).to_have_count(0)
+        expect(framed.locator('.warn:not(:empty):visible')).to_have_count(0)
         assert framed.evaluate('getComputedStyle(document.querySelector(".stop-note")).color') == framed.evaluate('getComputedStyle(document.querySelector("#swing-help")).color'), 'the stop note should be muted, not red'
         card.locator('[data-jf-act=close]').click()
         expect(stop_note).to_be_empty()
@@ -1334,7 +1334,7 @@ try:
         expect(card.locator('.joint-body > .warn')).to_have_text('Door is open 180°, past Wall at 90°. Close it to 90° or move Wall.')
         expect(framed.locator('#parts li').filter(has_text='Open past a piece in its way').locator('.nm')).to_have_text(['Side', 'Door'])
         card.locator('[data-jf-act=close]').click()
-        expect(card.locator('.joint-body > .warn')).to_be_hidden()
+        expect(card.locator('.joint-body > .warn')).to_be_empty()
 
         with framed.expect_download() as download:
             framed.click('#save-file')
@@ -1544,7 +1544,7 @@ try:
         expect(card.locator('.joint-body > .warn')).to_have_text('The tenon (265) is longer than Triangle is deep there (10). Shorten it or tick Through tenon.')
         card.locator('[data-jf-act=suggest]').click()
         expect(card.locator('summary .dim')).to_have_text('5 × 8 × 60 tenon · glued')
-        expect(card.locator('.joint-body > .warn')).to_be_hidden()
+        expect(card.locator('.joint-body > .warn')).to_be_empty()
         sloped_item('Top rail').locator('.row-main').click()
         card = sloped.locator('details.joint').first
         card.locator('summary').click()
@@ -3432,6 +3432,108 @@ try:
                 assert no_sideways(unspaced, '.inspector'), 'a name with no space scrolls the edit panel sideways'
         unspaced.evaluate('localStorage.clear()')
         unspaced.close()
+
+        stacked = opened_with('Stacked', [board_at('Bottom', 400, 200, '+x-z+y'), board_at('Top', 400, 200, '+x-z+y', y=18)], [screwed(1, 0)])
+        pick_on(stacked, 'Top')
+        stacked_card = stacked.locator('details.joint')
+        stacked_card.locator('summary').click()
+        quiet = stacked_card.locator('.joint-body > .warn')
+        expect(quiet).to_be_empty()
+        rendered = quiet.evaluate('''(warn) => {
+            const box = warn.getBoundingClientRect(), body = warn.parentElement;
+            const row = [...body.children].find((child) => child.querySelector('input[type=number]'));
+            const gap = row.getBoundingClientRect().top - body.getBoundingClientRect().top - parseFloat(getComputedStyle(body).paddingTop);
+            return { hidden: warn.hasAttribute('hidden'), display: getComputedStyle(warn).display, width: box.width, height: box.height, gap };
+        }''')
+        assert not rendered['hidden'] and rendered['display'] != 'none', f'an empty card warning is taken out of the page: {rendered}'
+        assert rendered['width'] <= 1 and rendered['height'] <= 1 and abs(rendered['gap']) < 0.5, f'an empty card warning takes room: {rendered}'
+        cdp = stacked.context.new_cdp_session(stacked)
+        root = cdp.send('DOM.getDocument', {'depth': 0})['root']['nodeId']
+        warn_node = cdp.send('DOM.querySelector', {'nodeId': root, 'selector': 'details.joint .joint-body > .warn'})['nodeId']
+        exposed = cdp.send('Accessibility.getPartialAXTree', {'nodeId': warn_node, 'fetchRelatives': False})['nodes'][0]
+        assert not exposed.get('ignored') and exposed['role']['value'] == 'status', f'an empty card warning is not in the accessibility tree: {exposed}'
+        cdp.detach()
+        quiet.evaluate('''(warn) => {
+            window.warnSeen = [];
+            new MutationObserver((records) => records.forEach((record) => warnSeen.push({ type: record.type, attribute: record.attributeName, text: warn.textContent,
+                rendered: !warn.hidden && getComputedStyle(warn).display !== 'none' }))).observe(warn, { childList: true, characterData: true, subtree: true, attributes: true });
+        }''')
+        stacked_card.locator('[data-jf=length]').fill('50')
+        expect(quiet).to_have_text('Longer than both pieces together (36 mm): it will come out the other side.')
+        stacked.wait_for_timeout(300)
+        warn_seen = stacked.evaluate('warnSeen')
+        texts = [record for record in warn_seen if record['type'] != 'attributes']
+        assert len(texts) == 1 and texts[0]['rendered'], f'the card warning should change once, already in the page: {warn_seen}'
+        assert not any(record['attribute'] == 'hidden' for record in warn_seen), f'the card warning was hidden or shown: {warn_seen}'
+        stacked_count = stacked_card.locator('[data-jf=count]')
+        stacked_count.fill('0')
+        expect(stacked_card.locator('.joint-error')).to_have_text(re.compile('^Enter a whole number from'))
+        stacked_card.locator('.joint-error').evaluate('(n) => { window.errorSeen = 0; new MutationObserver((records) => (errorSeen += records.length)).observe(n, { childList: true, characterData: true, subtree: true }); }')
+        stacked_count.fill('-1')
+        expect(stacked_count).to_have_attribute('aria-invalid', 'true')
+        stacked.wait_for_timeout(300)
+        assert stacked.evaluate('errorSeen') == 0, 'a joint error was rewritten with the text it already had'
+        stacked_count.fill('2')
+        expect(stacked_card.locator('.joint-error')).to_be_empty()
+
+        save_state = stacked.locator('#save-state')
+        expect(save_state).to_have_text('Saved in this browser')
+        save_state.evaluate('(n) => { window.savedSeen = 0; new MutationObserver((records) => (savedSeen += records.length)).observe(n, { childList: true, characterData: true, subtree: true, attributes: true }); }')
+        stacked.fill('#editor [name=name]', 'Top board')
+        stacked.fill('#editor [name=name]', 'Top')
+        stacked.wait_for_function('woodworkingPlanner.project.parts[1].name === "Top"')
+        stacked.wait_for_timeout(300)
+        assert stacked.evaluate('savedSeen') == 0, 'the save state was rewritten with the text it already had'
+
+        all_joined = 'Every piece it touches is already joined to it.'
+        stacked.locator('#joint-add').evaluate('''(panel) => {
+            const note = panel.querySelector('#joint-add-note');
+            window.addSeen = [];
+            new MutationObserver(() => addSeen.push([panel.hidden, note.textContent]))
+                .observe(panel, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+        }''')
+        for opening in ['first', 'again']:
+            stacked.evaluate('window.addSeen = []')
+            stacked.click('#joint-add-open')
+            expect(stacked.locator('#joint-add-note')).to_have_text(all_joined)
+            stacked.wait_for_timeout(300)
+            shown = [text for hidden, text in stacked.evaluate('addSeen') if not hidden]
+            assert shown and shown[0] == '' and shown[-1] == all_joined, f'Add joint… opened {opening} with its note already written: {shown}'
+            stacked.evaluate('window.addSeen = []')
+            stacked.select_option('#joint-kind', 'nails')
+            stacked.wait_for_timeout(300)
+            assert '' not in [text for hidden, text in stacked.evaluate('addSeen')], 'the Add joint note was said again with the same text'
+            stacked.click('#joint-add-cancel')
+        stacked.evaluate('localStorage.clear()')
+        stacked.close()
+
+        concealed_text = 'Concealed hinges need a door at least 16 mm thick; Door is 12 mm.'
+        thin = opened_with('Thin door', [board_at('Side', 1000, 244, '+y+z+x'), board_at('Door', 800, 400, '+y-x+z', thickness=12, z=244)], [])
+        pick_on(thin, 'Door')
+        thin.click('#joint-add-open')
+        thin.select_option('#joint-kind', 'hinge')
+        thin.select_option('#joint-other', label='Side')
+        thin.click('#joint-add-ok')
+        thin_card = thin.locator('details.joint')
+        expect(thin_card).to_have_attribute('open', '')
+        thin.locator('#joints').evaluate('''(list) => {
+            window.noteSeen = [];
+            new MutationObserver(() => noteSeen.push(list.querySelector('.joint-body > .warn')?.textContent))
+                .observe(list, { childList: true, characterData: true, subtree: true });
+        }''')
+        thin_card.locator('[data-jf=hingeType]').select_option('concealed')
+        expect(thin_card.locator('.joint-body > .warn')).to_have_text(concealed_text)
+        thin.wait_for_function(REREAD)
+        pick_on(thin, 'Side')
+        expect(thin_card.locator('.joint-body > .warn')).to_have_text(concealed_text)
+        thin.evaluate('window.noteSeen = []')
+        pick_on(thin, 'Door')
+        expect(thin_card.locator('.joint-body > .warn')).to_have_text(concealed_text)
+        thin.wait_for_timeout(300)
+        picked_seen = thin.evaluate('noteSeen')
+        assert picked_seen and set(picked_seen) == {concealed_text}, f'picking the door again read its card warning out: {picked_seen}'
+        thin.evaluate('localStorage.clear()')
+        thin.close()
 
 
         lined_file = json.dumps({'format': 'woodworking-planner', 'version': 4, 'name': 'Lined', 'parts': [
