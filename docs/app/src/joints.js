@@ -82,7 +82,7 @@ function woodDepth(piece, other, footprint) {
   const byArea = known.get(other);
   const touch = contact(other, piece);
   const area = footprint ? within(touch.region, footprint) : touch.region;
-  const key = JSON.stringify(AXES.map((axis) => area[axis] ?? null));
+  const key = JSON.stringify([Boolean(footprint), ...AXES.map((axis) => area[axis] ?? null)]);
   if (!byArea.has(key)) {
     const region = Object.fromEntries(Object.entries(area).map(([axis, span]) => [AXES.indexOf(axis), span]));
     const depth = depthBehind(solidOf(piece), AXES.indexOf(touch.axis), touch.at, touch.sign, region, footprint ? 0 : null);
@@ -1578,15 +1578,24 @@ function onEnd(span, size, end) {
   return [low + shift, low + shift + size];
 }
 
+const overlapIn = ([from, end], [low, high]) => Math.min(end, high) - Math.max(from, low);
+
+function edgeRun(runs, span) {
+  const middle = middleOf(span);
+  const inside = runs.filter((run) => overlapIn(run, span) > 0);
+  return inside.find(([from, end]) => from <= middle && end >= middle) ?? inside.sort((a, b) => overlapIn(b, span) - overlapIn(a, span))[0] ?? null;
+}
+
 function grooveSpan({ to, touch, room, reach }) {
   const { axis, sign, at: plane, region } = touch;
-  const middle = middleOf(region[room.along]);
+  const span = region[room.along];
   const runs = region[room.across].map((edge) => {
-    const point = at({ [axis]: plane + (sign * reach) / 2, [room.across]: edge, [room.along]: middle });
-    return woodRuns(solidOf(to), AXES.indexOf(room.along), point).find(([from, end]) => from <= middle && end >= middle);
+    const point = at({ [axis]: plane + (sign * reach) / 2, [room.across]: edge, [room.along]: middleOf(span) });
+    return edgeRun(woodRuns(solidOf(to), AXES.indexOf(room.along), point), span);
   });
-  if (runs.some((run) => !run)) return region[room.along];
-  return [Math.max(...runs.map(([from]) => from)) + 0, Math.min(...runs.map(([, end]) => end)) + 0];
+  if (runs.some((run) => !run)) return null;
+  const shared = [Math.max(...runs.map(([from]) => from)) + 0, Math.min(...runs.map(([, end]) => end)) + 0];
+  return overlapIn(shared, span) > 0 ? shared : null;
 }
 
 function cutPieces(project, joint) {
@@ -1602,6 +1611,7 @@ function cutPieces(project, joint) {
     return { wood: [{ type: 'wood', joint: joint.id, owner: part.id, species: part.species, ...end }], xray: [{ type: 'box', owner: part.id, ...end }] };
   }
   const length = grooveSpan(cut);
+  if (!length) return { wood: [], xray: [] };
   box[along] = [Math.max(region[along][0], length[0]), Math.min(region[along][1], length[1])];
   const wood = [{ type: 'wood', joint: joint.id, owner: part.id, species: part.species, ...corners(box) }];
   return { wood, xray: [{ type: 'box', owner: to.id, ...corners({ ...box, [along]: length }) }] };
