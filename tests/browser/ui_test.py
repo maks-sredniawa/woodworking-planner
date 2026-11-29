@@ -3114,6 +3114,8 @@ try:
         assert 0 < door_open() < 90, door_open()
         resting.keyboard.press('Control+z')
         resting.wait_for_function('woodworkingPlanner.project.joints[0].open === 90')
+        resting.wait_for_timeout(300)
+        assert said() == [], f'undo back onto the stop read it out: {said()}'
         resting.keyboard.press('Control+z')
         resting.wait_for_function('woodworkingPlanner.project.joints[0].open === 0')
         expect(view_note).to_be_empty()
@@ -3121,6 +3123,49 @@ try:
         assert 0 < door_open() < 90, f'the short drag did not leave the door short of the wall: {door_open()}'
         resting.wait_for_timeout(300)
         assert said() == [], f'a drag that ended short of the stop read something out: {said()}'
+        if not door_card.is_visible():
+            pick_on(resting, 'Door')
+        door_card.locator('summary').click()
+        door_card.locator('[data-jf-act=open-full]').click()
+        resting.wait_for_function('woodworkingPlanner.project.joints[0].open === 90')
+        expect(view_note).to_have_text('Door stopped by Wall at 90°.')
+        door_card.locator('summary').click()
+        expect(door_card).not_to_have_attribute('open', re.compile('.*'))
+        x, y = picked_spot(resting)
+        resting.evaluate('window.noteSeen = []')
+        resting.mouse.down()
+        for step in range(1, 81):
+            resting.mouse.move(x + 400 * step / 80, y)
+            if door_open() < 90:
+                break
+        assert door_open() < 90, 'the drag did not take the door off its stop'
+        expect(view_note).to_be_empty()
+        for step in range(1, 81):
+            resting.mouse.move(x - 400 * step / 80, y)
+        assert door_open() == 90, f'the drag did not bring the door back to its stop: {door_open()}'
+        resting.mouse.up()
+        expect(view_note).to_have_text('Door stopped by Wall at 90°.')
+        resting.wait_for_timeout(300)
+        assert said() == ['Door stopped by Wall at 90°.'], f'a drag off the stop and back onto it should read it out once: {said()}'
+        if not door_card.is_visible():
+            pick_on(resting, 'Door')
+        door_card.locator('summary').click()
+        door_card.locator('[data-jf-act=close]').click()
+        resting.wait_for_function('woodworkingPlanner.project.joints[0].open === 0')
+        expect(view_note).to_be_empty()
+        resting.evaluate('window.noteSeen = []')
+        track = open_slider.bounding_box()
+        resting.mouse.move(track['x'] + 4, track['y'] + track['height'] / 2)
+        resting.mouse.down()
+        for step in range(1, 41):
+            resting.mouse.move(track['x'] + 4 + (track['width'] - 4) * step / 40, track['y'] + track['height'] / 2)
+        resting.mouse.up()
+        assert door_open() == 90, f'sliding the Open slider past the wall did not stop the door at it: {door_open()}'
+        resting.wait_for_timeout(300)
+        assert said() == ['Door stopped by Wall at 90°.'], f'sliding past the stop with the mouse should read it out once: {said()}'
+        open_slider.press('ArrowRight')
+        resting.wait_for_timeout(300)
+        assert said() == ['Door stopped by Wall at 90°.'] * 2, f'a key press held back after the slide should still read it out: {said()}'
         resting.evaluate('localStorage.clear()')
         resting.close()
 
