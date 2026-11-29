@@ -30,7 +30,7 @@ export const STOCK_PRESETS = {
         [120, 7.25, 8], [120, 9.25, 10], [120, 11.25, 12],
       ]),
     },
-    { label: 'Glued panels (inches)', system: 'in', sizes: inches([[72, 15.25], [72, 19.25], [48, 23.25]]) },
+    { label: 'Glued panels (inches)', system: 'in', sizes: inches([[72, 15.25], [72, 19.25], [48, 23.25]]), soldThick: { min: 15.875, max: 17.4625 } },
   ],
 };
 
@@ -85,14 +85,16 @@ export const presetGroups = (kind, thickness = 0) => systemFirst(STOCK_PRESETS[k
 
 export const presetsOf = (kind, thickness = 0) => presetGroups(kind, thickness).flatMap((group) => group.sizes);
 
-const systemPresets = (kind, system) => STOCK_PRESETS[kind].filter((group) => group.system === system).flatMap((group) => group.sizes);
+const soldIn = (group, thickness) => !group.soldThick || (thickness >= group.soldThick.min - EPSILON && thickness <= group.soldThick.max + EPSILON);
+const defaultPresets = (kind, thickness) =>
+  STOCK_PRESETS[kind].filter((group) => group.system === stockSystem(thickness) && soldIn(group, thickness)).flatMap((group) => group.sizes);
 
 export function defaultStock(kind, pieces, trim = 0, thickness = 0) {
   const system = stockSystem(thickness);
   const fallback = FALLBACK_STOCK[system][kind];
   if (kind === 'sheet') return fallback;
   let best = null;
-  for (const stock of systemPresets(kind, system)) {
+  for (const stock of defaultPresets(kind, thickness)) {
     const fitting = pieces.filter((piece) => !fit(piece, stock, trim)).length;
     const smaller = best && fitting === best.fitting && stock.length * stock.width < best.stock.length * best.stock.width;
     if (!best || fitting > best.fitting || smaller) best = { stock, fitting };

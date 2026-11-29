@@ -270,7 +270,7 @@ test('an inch-sized group defaults to inch presets and a millimetre group never 
   assert.deepEqual(size(defaultStock('board', inches([96, 9.25], [30.5, 9.25]), 0, 19.05)), [2438.4, 234.95]);
   assert.deepEqual(size(defaultStock('board', inches([30.5, 3.5]), 0, 19.05)), [2438.4, 88.9]);
   assert.deepEqual(size(defaultStock('board', inches([110, 7]), 0, 19.05)), [3048, 184.15]);
-  assert.deepEqual(size(defaultStock('board', inches([60, 18]), 0, 19.05)), [1828.8, 488.95]);
+  assert.deepEqual(size(defaultStock('board', inches([60, 18]), 0, 15.875)), [1828.8, 488.95]);
   assert.deepEqual(size(defaultStock('board', pieces([2000, 590]), 0, 19.05)), [2438.4, 234.95], 'a metric preset is never the default of an inch-sized group');
   assert.deepEqual(size(defaultStock('board', inches([96, 9.25]), 0, 18)), [3000, 244], 'an inch preset is never the default of a millimetre group');
   assert.deepEqual(size(defaultStock('sheet', inches([40, 32]), 0, 6.35)), [2438.4, 1219.2]);
@@ -571,4 +571,21 @@ test('stock lists load from a file: an old single size, up to four sizes, no rep
   assert.deepEqual(parseProject(text).cutting.stock, { 'pine:18': [one, two] });
   const newer = JSON.stringify({ ...JSON.parse(text), version: 9 });
   assert.throws(() => parseProject(newer), /saved by a newer version/);
+});
+
+test('inch glued panels are a default only for wood 5/8 to 11/16 in thick, as they are sold', () => {
+  const size = (stock) => [stock.length, stock.width];
+  const wide = (thickness) => board({ name: 'Top', length: 60 * 25.4, width: 14 * 25.4, thickness });
+  const threeQuarter = planOf([wide(19.05)]).groups[0];
+  assert.deepEqual(size(threeQuarter.stocks[0]), [2438.4, 234.95]);
+  assert.deepEqual(threeQuarter.misfits.map((piece) => [piece.name, piece.reason]), [['Top', 'big']]);
+  assert.deepEqual(size(planOf([wide(15.875)]).groups[0].stocks[0]), [1828.8, 387.35]);
+  assert.deepEqual(size(planOf([wide(17.4625)]).groups[0].stocks[0]), [1828.8, 387.35]);
+  assert.deepEqual(size(planOf([wide(12.7)]).groups[0].stocks[0]), [2438.4, 234.95]);
+  assert.deepEqual(
+    presetsOf('board', 19.05).map(size).slice(10, 13),
+    [[1828.8, 387.35], [1828.8, 488.95], [1219.2, 590.55]],
+    'the panels are still listed for every thickness',
+  );
+  assert.deepEqual(size(planOf([board({ length: 1500, width: 500, thickness: 18 })]).groups[0].stocks[0]), [2000, 600]);
 });
