@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cutList, legacyPose, makePart, makeShape, totals, updatePart } from '../docs/app/src/model.js';
+import { setUnits } from '../docs/app/src/format.js';
 import { assemblyOverlaps, changeJoint, changePart, cutAllowances, cutJoint, hardwareList, hardwarePieces, jointCountRange, jointLimit, jointProblem, joineryXray, joinParts, suggestedSizes, updateJoint } from '../docs/app/src/joints.js';
 
 const leg = (fields = {}) => makePart({ name: 'Leg', length: 700, width: 45, thickness: 45, pose: legacyPose('yzx'), ...fields });
@@ -499,4 +500,41 @@ test('a dado near a triangle’s tip is drawn only where the groove has wood on 
   const corner = (x, y) => ({ x, y, bend: 0 });
   const strip = updatePart(updatePart(side({ y: 950 }), 'shape', 'free'), 'points', [corner(0, 0), corner(60, 66.667), corner(60, 76.667), corner(0, 10)]);
   assert.deepEqual(dadoAt(strip, 970), { traced: [], wood: [] }, 'the two edges of the groove share no wood');
+});
+
+test('screws into a triangle near its corner are sized by the wood under the screw nearest the corner', () => {
+  const housing = triangle();
+  const short = post({ x: 320 });
+  const project = { name: 'Corner', parts: [housing, short], joints: [] };
+  const screwed = joinParts(project, 'screws', short.id, housing.id);
+  assert.deepEqual([screwed.joint.count, screwed.joint.diameter, screwed.joint.length], [2, 4, 50], 'spots at x 340 and 380, 60 and 20 of wood');
+  assert.equal(jointProblem(screwed.project, screwed.joint.id), null);
+  setUnits('in16');
+  try {
+    assert.deepEqual(suggestedSizes(screwed.project, screwed.joint), { count: 2, diameter: 4, length: 50, glued: false }, 'the suggestion is the same in inches');
+  } finally {
+    setUnits('mm');
+  }
+});
+
+test('an 18 board screwed to the triangle near its tip takes screws no longer than the wood where they sit', () => {
+  const housing = triangle();
+  const board = makePart({ name: 'Board', length: 80, width: 45, thickness: 18, pose: legacyPose('xzy'), x: 320, y: 582 });
+  const { project, joint } = joinParts({ name: 'Tip', parts: [housing, board], joints: [] }, 'screws', board.id, housing.id);
+  assert.equal(joint.length, 35, '18 through the board and 20 of wood under the screw nearer the tip');
+  assert.equal(jointProblem(project, joint.id), null);
+  assert.equal(jointProblem(updateJoint(project, joint.id, 'length', '50'), joint.id), 'Longer than the wood where the screws sit (38 mm): it will come out the other side.');
+  const nailed = joinParts({ name: 'Tip', parts: [housing, board], joints: [] }, 'nails', board.id, housing.id);
+  assert.deepEqual([nailed.joint.length, jointProblem(nailed.project, nailed.joint.id)], [35, null]);
+  assert.equal(jointProblem(updateJoint(nailed.project, nailed.joint.id, 'length', '50'), nailed.joint.id), 'Longer than the wood where the nails sit (38 mm): it will come out the other side.');
+  const heads = hardwarePieces(project).filter((piece) => piece.type === 'head');
+  assert.deepEqual(heads.map((head) => [head.owner, head.centre[0], head.centre[1]]), [[board.id, 340, 582], [board.id, 380, 582]]);
+});
+
+test('screw heads sit on the wood where each screw goes in, not on the top of the triangle’s box', () => {
+  const housing = triangle();
+  const short = post({ x: 320 });
+  const { project } = joinParts({ name: 'Corner', parts: [housing, short], joints: [] }, 'screws', short.id, housing.id);
+  const heads = hardwarePieces(project).filter((piece) => piece.type === 'head');
+  assert.deepEqual(heads.map((head) => [head.owner, head.centre, head.normal]), [[housing.id, [340, 660, 22], [0, 1, 0]], [housing.id, [380, 620, 22], [0, 1, 0]]]);
 });
