@@ -24,10 +24,10 @@ anything.
 
 - **Parts in 3D.** Each part has its size and its wood, and you see it with wood colour and grain.
   Add, copy, delete and edit them.
-- **Millimetres or inches.** Pick the unit in the top bar; a browser set to US English starts in
-  inches. In inches every size is a fraction to the nearest 1/16 or 1/32 (`3 1/2`), and you can
-  type `3 1/2`, `6' 3"`, `6'-3"` or `89mm` in any size field. Pieces sized in inches get inch
-  stock, screws by gauge and nails by penny size.
+- **Millimetres or inches.** Pick the unit in the top bar; a browser set to US English or US
+  Spanish starts in inches. In inches every size is a fraction to the nearest 1/16 or 1/32
+  (`3 1/2`), and you can type `3 1/2`, `6' 3"`, `6'-3"` or `89mm` in any size field. Pieces sized
+  in inches get inch stock, screws by gauge and nails by penny size.
 - **More than boards.** A part can be a board, a round disc, a dowel, a curved arc, a triangle or a
   free shape, and a board can have rounded or cut corners.
 - **Free shapes.** Draw an outline point by point or in one freehand stroke, bend any edge into a
