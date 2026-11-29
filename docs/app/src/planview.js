@@ -153,15 +153,31 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
         showError(input, DUPLICATE_SIZE);
         return;
       }
-      const pending = pair.getAttribute('aria-invalid') === 'true' && { text: pair.value, message: errorNote(pair).textContent };
       list[row] = next;
+      const kept = refusedFields(key, input).filter((field) => !freedDuplicate(list, field)).map(pendingEntry);
       setStock(key, list, `own-${side}-${key}-${row}`);
-      if (pending) keepPending(pair.id, pending);
+      kept.forEach(keepPending);
     });
     return wrap;
   }
 
-  function keepPending(id, { text, message }) {
+  const refusedFields = (key, typed) =>
+    [...document.querySelectorAll('.own input')].filter((field) => field !== typed && field.dataset.group === key && field.getAttribute('aria-invalid') === 'true');
+
+  function freedDuplicate(list, field) {
+    if (errorNote(field).textContent !== DUPLICATE_SIZE) return false;
+    const row = Number(field.dataset.row);
+    const read = readLength(field);
+    if (!list[row] || read.incomplete || read.empty || read.error || !(read.mm >= STOCK_LIMITS.min && read.mm <= STOCK_LIMITS.max)) return false;
+    const next = { length: list[row].length, width: list[row].width, [field.dataset.side]: read.mm, own: true };
+    if (list.some((other, i) => i !== row && sameSize(other, next))) return false;
+    list[row] = next;
+    return true;
+  }
+
+  const pendingEntry = (field) => ({ id: field.id, text: field.value, message: errorNote(field).textContent });
+
+  function keepPending({ id, text, message }) {
     const input = document.getElementById(id);
     if (!input) return;
     input.value = text;
