@@ -2919,8 +2919,14 @@ try:
         expect(suggest).to_be_visible()
         suggest.click()
         expect(reset_card.locator('[data-jf=width]')).to_have_value('60')
+        expect(reset_card.locator('.joint-said')).to_have_text('Set to the suggested sizes.')
         reset.click('#undo')
         assert reset.evaluate('woodworkingPlanner.project.joints[0].width') == 30, 'Use suggested sizes took more than one undo step'
+        expect(reset_card.locator('[data-jf=width]')).to_have_value('30')
+        expect(reset_card.locator('.joint-said')).to_be_empty()
+        reset.click('#redo')
+        expect(reset_card.locator('[data-jf=width]')).to_have_value('60')
+        expect(reset_card.locator('.joint-said')).to_be_empty()
         reset.close()
 
         lined_file = json.dumps({'format': 'woodworking-planner', 'version': 4, 'name': 'Lined', 'parts': [
