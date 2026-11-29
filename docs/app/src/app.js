@@ -237,7 +237,7 @@ const handleDrag = timed(({ phase, id, delta, vertical, invertSnap, swing }) => 
   lastEdit = null;
   persist();
   render();
-  if (hinge) sayArrival(before, hinge.id);
+  if (hinge) sayArrival(hinge.id);
 });
 
 function rotateSelected(axis, origin, held = false) {
@@ -1154,12 +1154,6 @@ function stopAnnouncement(joint) {
   return `${door} stopped by ${partName(stop.by)} at ${num(stop.angle)}°.`;
 }
 
-function restingKey(state, jointId) {
-  const hinge = jointById(state, jointId);
-  const stop = hinge && swingStop(state, jointId);
-  return stop && hinge.open === stop.angle ? `${stop.by}@${stop.angle}` : '';
-}
-
 const JOINT_ERRORS = {
   deg: 'Enter an angle from 1° to 270°.',
   open: 'Enter an angle from 0° up to how far it opens.',
@@ -1604,9 +1598,8 @@ $('joints').addEventListener('input', (event) => {
     return;
   }
   showJointError(control, null);
-  const before = project;
   commit(result.project, typed ? `${jointId}:${field}` : null);
-  if (field === 'open') sayArrival(before, jointId, result.stopped);
+  if (field === 'open') sayArrival(jointId, result.stopped && control !== slidByPointer);
 });
 
 function sayInCard(jointId, message) {
@@ -1620,11 +1613,19 @@ function saySuggested(jointId) {
 }
 const clearSaid = (jointId) => sayInCard(jointId, '');
 
+let slidByPointer = null;
+
+$('joints').addEventListener('pointerdown', (event) => {
+  if (event.target.matches('input[type=range]')) slidByPointer = event.target;
+});
+for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => (slidByPointer = null));
+
 let stopSaid = null;
 
-function sayArrival(before, jointId, heldBack = false) {
-  const resting = restingKey(project, jointId);
-  if (resting && (heldBack || resting !== restingKey(before, jointId))) sayStop(jointId);
+function sayArrival(jointId, heldBack = false) {
+  const said = stopAnnouncement(jointById(project, jointId));
+  const sayingIt = stopSaid?.jointId === jointId && stopSaid.said === said;
+  if (said && (heldBack || !sayingIt)) sayStop(jointId);
 }
 
 function sayStop(jointId) {
@@ -1675,10 +1676,9 @@ $('joints').addEventListener('click', keepingFocus((event) => {
     saySuggested(joint.id);
     return;
   }
-  const before = project;
   const result = changeJoint(project, joint.id, 'open', act === 'close' ? 0 : joint.opensTo);
   if (result.project && jointById(result.project, joint.id).open !== joint.open) commit(result.project);
-  sayArrival(before, joint.id, result.stopped);
+  sayArrival(joint.id, result.stopped);
 }));
 
 const FASTENERS = { Screw: screwSize, 'Pocket screw': screwSize, Nail: nailSize };
