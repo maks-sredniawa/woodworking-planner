@@ -70,6 +70,8 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
     return cached.plan;
   }
 
+  const held = new Map();
+
   const errorNote = (input) => input.closest('.field').querySelector(`[id="${input.id}-error"]`);
 
   function showError(input, message) {
@@ -88,16 +90,18 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
 
   const rangeError = (limits, word) => `Enter a ${word} from ${ceilLen(limits.min)} to ${floorLen(limits.max)}.`;
 
-  function readWithin(input, limits, word) {
+  function lengthWithin(input, limits, word) {
     const read = readLength(input);
-    if (read.incomplete) return null;
+    if (read.incomplete) return { mm: null, incomplete: true };
     const value = read.empty ? NaN : read.mm;
-    if (read.error || !(value >= limits.min && value <= limits.max)) {
-      showError(input, read.error ?? rangeError(limits, word));
-      return null;
-    }
-    showError(input, null);
-    return value;
+    if (read.error || !(value >= limits.min && value <= limits.max)) return { mm: null, error: read.error ?? rangeError(limits, word) };
+    return { mm: value };
+  }
+
+  function readWithin(input, limits, word) {
+    const { mm, incomplete, error } = lengthWithin(input, limits, word);
+    if (!incomplete) showError(input, error ?? null);
+    return mm;
   }
 
   function sawField(input, field, limits, word) {
@@ -154,9 +158,14 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
         return;
       }
       list[row] = next;
-      const kept = refusedFields(key, input).filter((field) => !freedDuplicate(list, field)).map(pendingEntry);
+      held.clear();
+      for (const field of refusedFields(key, input)) {
+        const freed = freedSize(list, field);
+        if (freed) list[Number(field.dataset.row)] = freed;
+        else held.set(field.id, { text: field.value, message: errorNote(field).textContent });
+      }
       setStock(key, list, `own-${side}-${key}-${row}`);
-      kept.forEach(keepPending);
+      held.clear();
     });
     return wrap;
   }
@@ -164,24 +173,13 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
   const refusedFields = (key, typed) =>
     [...document.querySelectorAll('.own input')].filter((field) => field !== typed && field.dataset.group === key && field.getAttribute('aria-invalid') === 'true');
 
-  function freedDuplicate(list, field) {
-    if (errorNote(field).textContent !== DUPLICATE_SIZE) return false;
+  function freedSize(list, field) {
     const row = Number(field.dataset.row);
-    const read = readLength(field);
-    if (!list[row] || read.incomplete || read.empty || read.error || !(read.mm >= STOCK_LIMITS.min && read.mm <= STOCK_LIMITS.max)) return false;
-    const next = { length: list[row].length, width: list[row].width, [field.dataset.side]: read.mm, own: true };
-    if (list.some((other, i) => i !== row && sameSize(other, next))) return false;
-    list[row] = next;
-    return true;
-  }
-
-  const pendingEntry = (field) => ({ id: field.id, text: field.value, message: errorNote(field).textContent });
-
-  function keepPending({ id, text, message }) {
-    const input = document.getElementById(id);
-    if (!input) return;
-    input.value = text;
-    showError(input, message);
+    if (errorNote(field).textContent !== DUPLICATE_SIZE || !list[row]) return null;
+    const { mm } = lengthWithin(field, STOCK_LIMITS, field.dataset.side);
+    if (mm === null) return null;
+    const next = { length: list[row].length, width: list[row].width, [field.dataset.side]: mm, own: true };
+    return list.some((other, i) => i !== row && sameSize(other, next)) ? null : next;
   }
 
   const cachedGroup = (key) => cached.plan?.groups.find((group) => group.key === key);
@@ -337,8 +335,9 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
       each.own.hidden = each.select.value !== OWN;
       for (const input of each.own.querySelectorAll('input')) {
         if (input === document.activeElement) continue;
-        input.value = fieldText(stock[input.dataset.side]);
-        showError(input, null);
+        const kept = held.get(input.id);
+        input.value = kept ? kept.text : fieldText(stock[input.dataset.side]);
+        showError(input, kept ? kept.message : null);
       }
       each.remove?.setAttribute('aria-label', `Remove stock size ${sizeOf(stock)}`);
       each.unused.hidden = count < 2 || used.includes(stock);
