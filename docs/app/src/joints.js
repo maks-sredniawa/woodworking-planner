@@ -356,7 +356,27 @@ const SAMPLE_INSET_MM = 0.1;
 
 const sampled = ([low, high]) => Array.from({ length: PLATE_SAMPLES }, (_, i) => low + ((high - low) * i) / (PLATE_SAMPLES - 1));
 
+const BARE_KEPT = 500;
+const bareAnswers = new Map();
+
+function placedShape(piece, origin) {
+  const { id, name, x, y, z, ...shape } = piece;
+  return { ...shape, at: AXES.map((axis) => exactMm(piece[axis] - origin[axis])) };
+}
+
+const shiftedFootprint = (footprint, origin) =>
+  AXES.map((axis) => footprint[axis]?.map((value) => exactMm(value - origin[axis])) ?? null);
+
 function bareUnder(footprints, part, to, face) {
+  const key = JSON.stringify([face, placedShape(part, part), placedShape(to, part), footprints.map((footprint) => shiftedFootprint(footprint, part))]);
+  if (!bareAnswers.has(key)) {
+    if (bareAnswers.size > BARE_KEPT) bareAnswers.clear();
+    bareAnswers.set(key, [part, to].indexOf(findBare(footprints, part, to, face)));
+  }
+  return [part, to][bareAnswers.get(key)] ?? null;
+}
+
+function findBare(footprints, part, to, face) {
   const axis = edgeAxis(face);
   const [first, second] = AXES.filter((each) => each !== axis);
   for (const piece of [part, to]) {
