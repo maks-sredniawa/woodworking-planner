@@ -634,3 +634,51 @@ test('only walnut is a dark wood, and every wood gets a line it can be seen by',
     assert.ok(contrast(line, color) >= 3, `${species}: ${contrast(line, color).toFixed(2)}`);
   }
 });
+
+const wallAt = (x, fields = {}) => makePart({ name: 'Wall', length: 1000, width: 244, thickness: 18, pose: legacyPose('yzx'), x, ...fields });
+const shelf400 = () => makePart({ name: 'Shelf', length: 400, width: 244, thickness: 18, pose: legacyPose('xzy') });
+
+test('with Snap on a shelf dragged into a wall stays flush however far in it goes, and moves to the far side once that is nearer', () => {
+  const shelf = shelf400();
+  const wall = wallAt(500);
+  const cases = [[105, 100], [130, 100], [200, 100], [300, 100], [308, 100], [310, 518], [400, 518], [505, 518], [540, 540]];
+  for (const [proposed, expected] of cases) assert.equal(snapPosition(shelf, { x: proposed }, [wall]).x, expected, `proposed ${proposed}`);
+  assert.equal(snapPosition(shelf, { x: 200 }, [wall], { snap: false }).x, 200);
+});
+
+test('a snapped piece never rests inside a disc, two walls close together or a shelf it is lifted into', () => {
+  const disc = { ...makeShape('disc'), diameter: 400, x: 500 };
+  const rod = makePart({ name: 'Rod', length: 200, width: 10, thickness: 10, pose: legacyPose('xzy'), z: 195 });
+  for (const [proposed, expected] of [[590, 300], [610, 900]]) {
+    const { x } = snapPosition(rod, { x: proposed }, [disc]);
+    assert.ok(Math.abs(x - expected) < 1, `proposed ${proposed} snapped to ${x}`);
+    assert.deepEqual(overlaps([{ ...rod, x }, disc]), [], `proposed ${proposed} snapped to ${x}`);
+  }
+  const walls = [wallAt(500), wallAt(530)];
+  assert.equal(snapPosition(shelf400(), { x: 320 }, walls).x, 100);
+  assert.equal(snapPosition(shelf400(), { x: 330 }, walls).x, 548);
+  const above = makePart({ name: 'Above', length: 400, width: 244, thickness: 18, pose: legacyPose('xzy'), y: 300 });
+  assert.equal(snapPosition(shelf400(), { y: 290 }, [above]).y, 282);
+  assert.equal(snapPosition(shelf400(), { y: 310 }, [above]).y, 318);
+});
+
+test('a dowel pushed 40 mm into a wall in any of the 24 poses ends flush where it would meet the wall from outside', () => {
+  const wall = wallAt(1000, { thickness: 200 });
+  for (const pose of POSES) {
+    const dowel = { ...makeShape('dowel'), pose };
+    const reach = extents(dowel).x;
+    const outside = snapPosition(dowel, { x: 1000 - reach - 5 }, [wall]).x;
+    const pushed = snapPosition(dowel, { x: 1000 - reach + 40 }, [wall]).x;
+    assert.equal(pushed, outside, pose);
+    assert.deepEqual(overlaps([{ ...dowel, x: pushed }, wall]), [], pose);
+  }
+});
+
+test('a shelf dragged into the exact gap between two sides sits in it, and one lifted into a shelf near the floor goes on top', () => {
+  const shelf = makePart({ name: 'Shelf', length: 764, width: 244, thickness: 18, pose: legacyPose('xzy') });
+  const sides = [wallAt(0), wallAt(782)];
+  assert.equal(snapPosition(shelf, { x: 40 }, sides).x, 18);
+  assert.equal(snapPosition(shelf, { x: -10 }, sides).x, 18);
+  const low = makePart({ name: 'Low', length: 400, width: 244, thickness: 18, pose: legacyPose('xzy'), y: 10 });
+  assert.equal(snapPosition(shelf400(), { y: 5 }, [low]).y, 28);
+});
