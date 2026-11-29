@@ -2476,6 +2476,56 @@ try:
             assert min(heights) >= 36, f'at {width} px a key button is under 36 px tall: {min(heights)}'
         keyed.close()
 
+        fingers = browser.new_context(locale='en-GB', viewport={'width': 360, 'height': 800}, has_touch=True, is_mobile=True)
+        flicked = fingers.new_page()
+        flicked.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+        flicked.on('pageerror', lambda e: errors.append(str(e)))
+        touch = fingers.new_cdp_session(flicked)
+        def stroke(path):
+            touch.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': path[0][0], 'y': path[0][1]}]})
+            for x, y in path[1:]:
+                touch.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': x, 'y': y}]})
+            touch.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+        def centre(locator):
+            spot = locator.bounding_box()
+            return spot['x'] + spot['width'] / 2, spot['y'] + spot['height'] / 2
+        def tap(locator):
+            stroke([centre(locator)])
+        flicked.goto(URL)
+        expect(flicked.locator('#parts li')).to_have_count(7)
+        outline = flicked.locator('#outline-dialog')
+        flicked.locator('.add-bar [data-add-shape=free]').click()
+        expect(outline).to_be_visible()
+        flicked.click('#outline-draw')
+        middle_x, middle_y = centre(flicked.locator('#outline-svg'))
+        reach = flicked.locator('#outline-svg').bounding_box()['width'] / 3
+        stroke([(middle_x + reach * math.cos(k * math.pi / 12), middle_y + reach * math.sin(k * math.pi / 12)) for k in range(25)])
+        expect(flicked.locator('#outline-draw')).to_have_attribute('aria-pressed', 'false')
+        drawn = flicked.evaluate('woodworkingPlanner.project.parts.at(-1).points.length')
+        drawn_rows = flicked.locator('#outline-points li').count()
+        tap(flicked.locator('#outline-done'))
+        expect(outline).to_be_hidden()
+        kept = flicked.evaluate('woodworkingPlanner.project.parts.at(-1).points')
+        assert len(kept) == drawn_rows and any(point['bend'] for point in kept), f'Done right after a drawn stroke did not keep the drawn outline: {kept} (was {drawn} points before Done)'
+        flicked.click('#edit-outline')
+        expect(outline).to_be_visible()
+        point_x, point_y = centre(flicked.locator('#outline-svg circle.pt').first)
+        stroke([(point_x - k * 2, point_y - k) for k in range(25)])
+        tap(flicked.locator('#outline-done'))
+        expect(outline).to_be_hidden()
+        flicked.click('.tabs [data-tab=parts]')
+        view_x, view_y = centre(flicked.locator('#viewport canvas'))
+        stroke([(view_x - 60 + k * 5, view_y) for k in range(25)])
+        tap(flicked.locator('.tabs [data-tab=edit]'))
+        expect(flicked.locator('main')).to_have_attribute('data-tab', 'edit')
+        flicked.click('.tabs [data-tab=parts]')
+        flicked.evaluate('woodworkingPlanner.select(null)')
+        expect(flicked.locator('.row.sel')).to_have_count(0)
+        flicked.wait_for_timeout(400)
+        tap(flicked.locator('#viewport canvas'))
+        expect(flicked.locator('.row.sel')).to_have_count(1)
+        fingers.close()
+
         picked = '(field) => woodworkingPlanner.project.parts.find((each) => document.getElementById("part-" + each.id).classList.contains("sel"))[field]'
         typed = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         typed.on('console', lambda m: m.type == 'error' and errors.append(m.text))

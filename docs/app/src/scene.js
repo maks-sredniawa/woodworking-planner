@@ -608,6 +608,7 @@ export function createScene(container, { onSelect, onDrag, dragKind }) {
     onDrag({ phase: 'end', id });
   }
   canvas.addEventListener('pointercancel', endDrag);
+  canvas.addEventListener('touchmove', (event) => event.preventDefault(), { passive: false });
 
   canvas.addEventListener('pointerup', (event) => {
     endDrag();
