@@ -1292,7 +1292,7 @@ try:
         expect(card.locator('label.check').filter(has=framed.locator('[data-jf=stops]'))).to_have_text('Stops at the first piece in its way')
         expect(framed.locator('#swing-help')).to_have_text('Drag this piece in the 3D view to swing it; drag the piece it hangs on to move both. It stops at the first piece in its way.')
         stop_note = card.locator('.stop-note')
-        expect(stop_note).to_have_attribute('aria-live', 'polite')
+        expect(stop_note).not_to_have_attribute('aria-live', re.compile('.'))
         expect(stop_note).to_be_empty()
         number = card.locator('input[type=number][data-jf=open]')
         number.fill('150')
@@ -1312,9 +1312,10 @@ try:
         card.locator('[data-jf-act=open-full]').click()
         assert door_joint('open') == 90
         expect(stop_note).to_have_text('Stopped by Wall at 90°. The hinge itself opens to 180°.')
-        stop_note.evaluate(WATCH_NOTE)
+        framed.locator('#view-note').evaluate(WATCH_NOTE)
         card.locator('[data-jf-act=open-full]').click()
         framed.wait_for_function(REREAD)
+        expect(framed.locator('#view-note')).to_have_text('Door stopped by Wall at 90°.')
         card.locator('[data-jf-act=close]').click()
         slider = card.locator('input[type=range][data-jf=open]')
         expect(slider).to_have_attribute('max', '180')
@@ -2985,6 +2986,15 @@ try:
             page.reload()
             expect(page.locator('#parts li')).to_have_count(len(parts))
             return page
+        def picked_spot(page):
+            canvas_box = page.locator('#viewport canvas').bounding_box()
+            for fy in [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8]:
+                for fx in [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8, 0.1, 0.9]:
+                    x, y = canvas_box['x'] + canvas_box['width'] * fx, canvas_box['y'] + canvas_box['height'] * fy
+                    page.mouse.move(x, y)
+                    if page.evaluate('document.querySelector("#viewport canvas").style.cursor') == 'grab':
+                        return x, y
+            raise AssertionError('the picked piece is nowhere in the 3D view')
 
         plated = opened_with('Plates', [
             board_at('Short rail', 30, 60, '+x+y+z'), board_at('Next rail', 400, 60, '+x+y+z', x=30),
@@ -3016,6 +3026,66 @@ try:
         expect(no_face).not_to_have_attribute('title', re.compile('.'))
         unlined.evaluate('localStorage.clear()')
         unlined.close()
+
+        resting = opened_with('Door and wall', [
+            board_at('Side', 1000, 244, '+y+z+x'), board_at('Door', 800, 400, '+y-x+z', z=244),
+            board_at('Wall', 82, 100, '+x+y+z', thickness=456, x=-100, z=244)], [])
+        pick_on(resting, 'Door')
+        resting.click('#joint-add-open')
+        resting.select_option('#joint-kind', 'hinge')
+        resting.select_option('#joint-other', label='Side')
+        resting.click('#joint-add-ok')
+        door_card = resting.locator('details.joint')
+        door_open = lambda: resting.evaluate('woodworkingPlanner.project.joints[0].open')
+        view_note = resting.locator('#view-note')
+        expect(view_note).to_have_attribute('aria-live', 'polite')
+        expect(view_note).to_have_class('vh')
+        view_note.evaluate(WATCH_NOTE)
+        said = lambda: resting.evaluate('noteSeen.filter(Boolean)')
+        door_card.locator('[data-jf-act=open-full]').click()
+        expect(view_note).to_have_text('Door stopped by Wall at 90°.')
+        expect(door_card.locator('.stop-note')).to_have_text('Stopped by Wall at 90°. The hinge itself opens to 180°.')
+        expect(door_card.locator('.stop-note')).not_to_have_attribute('aria-live', re.compile('.'))
+        resting.wait_for_timeout(300)
+        assert said() == ['Door stopped by Wall at 90°.'], said()
+        pick_on(resting, 'Side')
+        pick_on(resting, 'Door')
+        expect(door_card.locator('.stop-note')).to_have_text('Stopped by Wall at 90°. The hinge itself opens to 180°.')
+        resting.keyboard.press('Control+z')
+        resting.wait_for_function('woodworkingPlanner.project.joints[0].open === 0')
+        resting.keyboard.press('Control+Shift+z')
+        resting.wait_for_function('woodworkingPlanner.project.joints[0].open === 90')
+        resting.wait_for_timeout(300)
+        assert said() == ['Door stopped by Wall at 90°.'], f'picking the door again or undo and redo read the stop out again: {said()}'
+        door_card.locator('[data-jf-act=close]').click()
+        resting.wait_for_function('woodworkingPlanner.project.joints[0].open === 0')
+        door_card.locator('summary').click()
+        expect(door_card).not_to_have_attribute('open', re.compile('.*'))
+        def swing_door(dx, until=lambda: False):
+            x, y = picked_spot(resting)
+            resting.evaluate('window.noteSeen = []')
+            resting.mouse.down()
+            for step in range(1, 81):
+                resting.mouse.move(x + dx * step / 80, y)
+                if until():
+                    break
+            during = said()
+            resting.mouse.up()
+            return during
+        direction = next((dx for dx in [400, -400] if swing_door(dx) == [] and door_open()), 0)
+        assert direction, 'dragging the door either way did not swing it, or a drag read the stop out before it ended'
+        assert door_open() == 90, door_open()
+        expect(view_note).to_have_text('Door stopped by Wall at 90°.')
+        resting.wait_for_timeout(300)
+        assert said() == ['Door stopped by Wall at 90°.'], said()
+        resting.keyboard.press('Control+z')
+        resting.wait_for_function('woodworkingPlanner.project.joints[0].open === 0')
+        assert swing_door(direction, until=lambda: door_open() > 0) == []
+        assert 0 < door_open() < 90, f'the short drag did not leave the door short of the wall: {door_open()}'
+        resting.wait_for_timeout(300)
+        assert said() == [], f'a drag that ended short of the stop read something out: {said()}'
+        resting.evaluate('localStorage.clear()')
+        resting.close()
 
         stack = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         stack.on('console', lambda m: m.type == 'error' and errors.append(m.text))
