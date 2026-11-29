@@ -237,3 +237,12 @@ test('a stop is kept across edits that leave the pieces where they are, and foun
   const back = { ...moved, parts: project.parts.map((part) => ({ ...part })) };
   assert.deepEqual(swingStop(back, joint.id), found);
 });
+
+test('a piece already poking into the closed door does not stop it, and is flagged as overlapping instead', () => {
+  const poking = block('Poking', [100, 200], [256, 300]);
+  const { project, joint } = hungWith(poking);
+  assert.equal(swingStop(project, joint.id), null);
+  const overlaps = assemblyOverlaps(project);
+  assert.equal(overlaps.length, 1);
+  assert.deepEqual([...overlaps[0]].sort(), [project.parts[1].id, poking.id].sort());
+});
