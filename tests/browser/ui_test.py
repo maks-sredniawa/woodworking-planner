@@ -3535,6 +3535,30 @@ try:
         thin.evaluate('localStorage.clear()')
         thin.close()
 
+        swung = opened_with('Suggested swing', [board_at('Side', 1000, 244, '+y+z+x'), board_at('Door', 800, 400, '+y-x+z', z=244)], [])
+        pick_on(swung, 'Door')
+        swung.click('#joint-add-open')
+        swung.select_option('#joint-kind', 'hinge')
+        swung.select_option('#joint-other', label='Side')
+        swung.click('#joint-add-ok')
+        swung_card = swung.locator('details.joint')
+        swung_card.locator('[data-jf=count]').fill('5')
+        swung_card.locator('[data-jf-act=suggest]').click()
+        expect(swung_card.locator('.joint-said')).to_have_text('Set to the suggested sizes.')
+        swung_open = lambda: swung.evaluate('woodworkingPlanner.project.joints[0].open')
+        start_open = swung_open()
+        x, y = picked_spot(swung)
+        swung.mouse.down()
+        for step in range(1, 81):
+            swung.mouse.move(x - 400 * step / 80, y)
+            if swung_open() != start_open:
+                break
+        assert swung_open() != start_open, 'the drag did not swing the door'
+        said_mid_drag = swung_card.locator('.joint-said').text_content()
+        swung.mouse.up()
+        assert said_mid_drag == '', f'the suggested sizes note stayed while the door swung: {said_mid_drag}'
+        swung.evaluate('localStorage.clear()')
+        swung.close()
 
         lined_file = json.dumps({'format': 'woodworking-planner', 'version': 4, 'name': 'Lined', 'parts': [
             {'name': 'Leg', 'length': 700, 'width': 45, 'thickness': 45, 'pose': '+y+z+x'},
