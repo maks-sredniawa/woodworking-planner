@@ -237,7 +237,8 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
     add.type = 'button';
     const note = element('p', 'help stock-note');
     note.setAttribute('aria-live', 'polite');
-    const warnings = Object.assign(element('div', 'stock-warnings'), { role: 'status' });
+    const warnings = element('div', 'stock-warnings');
+    warnings.setAttribute('role', 'status');
     const diagrams = element('div', 'stock-diagrams');
     node.append(heading, list, warnings, diagrams);
     const controls = { node, heading, list, legend, rows: [], add, note, warnings, warned: null, diagrams };
