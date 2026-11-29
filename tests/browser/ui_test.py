@@ -3251,6 +3251,43 @@ try:
         held_refusal(sizes, sizes_group.locator('.stock-add'), 'Enter', sizes_group.locator('.stock-note'), 'A wood can have 4 stock sizes at most. Remove one first.')
         sizes.close()
 
+        repeating = hung_door('Held at the stop', [wall])
+        repeating_card = hang(repeating)
+        stop_said = 'Door stopped by Wall at 90°.'
+        repeating_note = repeating.locator('#view-note')
+        heard = lambda: repeating.evaluate('noteSeen.filter(Boolean)')
+        def hold_at_stop(control, key, events):
+            control.focus()
+            repeating_note.evaluate(watch_once)
+            for _ in range(events):
+                repeating.keyboard.down(key)
+                repeating.evaluate(next_frames)
+            repeating.keyboard.up(key)
+            repeating.wait_for_timeout(300)
+        door_angle = lambda: repeating.evaluate('woodworkingPlanner.project.joints[0].open')
+        repeating_number = repeating_card.locator('input[type=number][data-jf=open]')
+        repeating_slider = repeating_card.locator('input[type=range][data-jf=open]')
+        repeating_number.fill('88')
+        repeating.wait_for_function('woodworkingPlanner.project.joints[0].open === 88')
+        hold_at_stop(repeating_slider, 'ArrowRight', 8)
+        assert door_angle() == 90, door_angle()
+        assert heard() == [stop_said], f'ArrowRight held against the stop read it out more than once: {heard()}'
+        repeating_slider.press('ArrowRight')
+        repeating.wait_for_timeout(300)
+        assert heard() == [stop_said] * 2, f'a fresh press held back by the stop should read it once more: {heard()}'
+        repeating_card.locator('[data-jf-act=close]').click()
+        repeating.wait_for_function('woodworkingPlanner.project.joints[0].open === 0')
+        hold_at_stop(repeating_card.locator('[data-jf-act=open-full]'), 'Enter', 6)
+        assert door_angle() == 90, door_angle()
+        assert heard() == [stop_said], f'Enter held on Open fully read the stop out more than once: {heard()}'
+        repeating_number.fill('88')
+        repeating.wait_for_function('woodworkingPlanner.project.joints[0].open === 88')
+        hold_at_stop(repeating_number, 'ArrowUp', 6)
+        assert door_angle() == 90, door_angle()
+        assert heard() == [stop_said], f'ArrowUp held in the Open field read the stop out more than once: {heard()}'
+        repeating.evaluate('localStorage.clear()')
+        repeating.close()
+
         flapped = opened_with('Door and flap', [
             board_at('Side', 1000, 244, '+y+z+x'), board_at('Door', 800, 400, '+y-x+z', z=244), board_at('Flap', 200, 400, '+y-x+z', y=800, z=244)], [])
         for piece_name, frame_name in [('Door', 'Side'), ('Flap', 'Door')]:
