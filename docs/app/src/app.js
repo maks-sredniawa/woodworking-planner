@@ -416,12 +416,18 @@ function announce(note, message) {
   if (message) pendingAnnouncements.set(note, requestAnimationFrame(() => (note.textContent = message)));
 }
 
+const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph']);
 let keyRepeating = false;
-window.addEventListener('keydown', (event) => (keyRepeating = event.repeat), true);
+let lastRefusal = null;
+window.addEventListener('keydown', (event) => {
+  if (MODIFIER_KEYS.has(event.key)) return;
+  keyRepeating = event.repeat;
+  if (!event.repeat) lastRefusal = null;
+}, true);
 window.addEventListener('keyup', () => (keyRepeating = false), true);
 window.addEventListener('blur', () => (keyRepeating = false));
+window.addEventListener('pointerdown', () => (lastRefusal = null), true);
 
-let lastRefusal = null;
 const sayingAgain = (note, message) => keyRepeating && lastRefusal?.note === note && lastRefusal.message === message;
 
 function refuse(note, message) {

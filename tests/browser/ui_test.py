@@ -3364,6 +3364,81 @@ try:
         moved_in.evaluate('localStorage.clear()')
         moved_in.close()
 
+        def held_into(page, key, note, message):
+            note.evaluate(watch_once)
+            page.evaluate('noteSeen.length = 0')
+            for _ in range(6):
+                page.keyboard.down(key)
+                page.evaluate(next_frames)
+            page.keyboard.up(key)
+            page.wait_for_timeout(200)
+            assert page.evaluate('noteSeen.filter(Boolean)') == [message], f'{key} held into "{message}", said once before, should say it once: {page.evaluate("noteSeen")}'
+            expect(note).to_have_text(message)
+
+        past_limit = 'That would move Edge past ±10000 mm.'
+        limit = opened_with('Held into the limit again', [board_at('Edge', 400, 200, '+x+y+z', x=9960)], [])
+        pick_on(limit, 'Edge')
+        limit_note = limit.locator('#parts-note')
+        for _ in range(5):
+            limit.keyboard.press('ArrowRight')
+        expect(limit_note).to_have_text(past_limit)
+        for _ in range(3):
+            limit.keyboard.press('ArrowLeft')
+        limit.wait_for_function('woodworkingPlanner.project.parts[0].x === 9970')
+        expect(limit_note).to_be_empty()
+        held_into(limit, 'ArrowRight', limit_note, past_limit)
+        limit.evaluate('localStorage.clear()')
+        limit.close()
+
+        undoing = opened_with('Held into Nothing to undo again', [board_at('Side', 400, 200, '+x+y+z')], [])
+        undoing.locator('[data-add-shape=free]:visible').first.click()
+        expect(undoing.locator('#outline-dialog')).to_be_visible()
+        outline_note = undoing.locator('#outline-note')
+        outline_undo = undoing.locator('#outline-undo')
+        outline_undo.focus()
+        undoing.keyboard.press('Enter')
+        expect(outline_note).to_have_text('Nothing to undo.')
+        undoing.locator('#outline-svg').focus()
+        undoing.keyboard.press('PageDown')
+        undoing.click('#outline-add')
+        undoing.click('#outline-add')
+        expect(outline_note).not_to_have_text('Nothing to undo.')
+        outline_undo.focus()
+        held_into(undoing, 'Enter', outline_note, 'Nothing to undo.')
+        undoing.keyboard.press('Escape')
+        undoing.evaluate('localStorage.clear()')
+        undoing.close()
+
+        clicked = opened_with('Clicked while a key is held', [board_at('Side', 400, 200, '+x+y+z', locked=True)], [])
+        pick_on(clicked, 'Side')
+        clicked_note = clicked.locator('#editor-note')
+        clicked_heard = lambda: clicked.evaluate('noteSeen.filter(Boolean)')
+        turn_locked = 'Side is locked. Unlock it first to turn it.'
+        clicked_turn = clicked.locator('[data-rotate=y]')
+        clicked_note.evaluate(WATCH_NOTE)
+        clicked.keyboard.down('Shift')
+        clicked.keyboard.down('Shift')
+        for count in [1, 2]:
+            clicked_turn.click(force=True)
+            clicked.wait_for_timeout(200)
+            assert clicked_heard() == [turn_locked] * count, f'click {count} on a refusing Turn with Shift held: {clicked_heard()}'
+        clicked.keyboard.up('Shift')
+        clicked_row = clicked.locator('#parts .row-main').first
+        clicked_parts_note = clicked.locator('#parts-note')
+        delete_locked = 'Side is locked. Unlock it first to delete it.'
+        clicked_row.focus()
+        clicked_parts_note.evaluate(WATCH_NOTE)
+        clicked.keyboard.down('Delete')
+        clicked.keyboard.down('Delete')
+        expect(clicked_parts_note).to_have_text(delete_locked)
+        clicked.wait_for_timeout(200)
+        clicked.locator('#parts .row-acts button.danger').click(force=True)
+        clicked.wait_for_timeout(200)
+        clicked.keyboard.up('Delete')
+        assert clicked_heard() == [delete_locked] * 2, f'a click on Delete while the Delete key is held should say it again: {clicked_heard()}'
+        clicked.evaluate('localStorage.clear()')
+        clicked.close()
+
         flapped = opened_with('Door and flap', [
             board_at('Side', 1000, 244, '+y+z+x'), board_at('Door', 800, 400, '+y-x+z', z=244), board_at('Flap', 200, 400, '+y-x+z', y=800, z=244)], [])
         for piece_name, frame_name in [('Door', 'Side'), ('Flap', 'Door')]:
