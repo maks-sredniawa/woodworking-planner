@@ -3124,6 +3124,26 @@ try:
         flapped.evaluate('localStorage.clear()')
         flapped.close()
 
+        lying = '+x-z+y'
+        overhung = opened_with('Overhung plates', [
+            board_at('Board', 600, 200, lying), {'name': 'Disc', 'shape': 'disc', 'diameter': 300, 'thickness': 18, 'pose': lying, 'x': 600, 'z': 50},
+            board_at('Long board', 600, 200, lying, x=2000), {'name': 'Tri', 'shape': 'triangle', 'length': 300, 'width': 200, 'thickness': 18, 'pose': lying, 'x': 2600}], [
+            plate_on('cornerPlate', 1, 0, leg=80, width=16, face='-y'), plate_on('mendingPlate', 3, 2, count=1, length=300, width=16, face='-y')])
+        hung = lambda name: overhung.locator('#parts li').filter(has=overhung.locator('.nm', has_text=re.compile(f'^{name}$'))).locator('.warn')
+        for name in ['Board', 'Disc']:
+            expect(hung(name)).to_have_text('Joint doesn’t suit how the pieces meet')
+        for name in ['Long board', 'Tri']:
+            expect(hung(name)).to_have_text('Plate hangs over an edge')
+        pick_on(overhung, 'Disc')
+        overhung.locator('details.joint summary').click()
+        expect(overhung.locator('details.joint .joint-body > .warn')).to_have_text('A corner plate has to lie flat on both pieces, and here it would hang over the edge of Disc. Use screws instead.')
+        expect(overhung.locator('details.joint [data-jf=face]')).to_have_attribute('aria-disabled', 'true')
+        pick_on(overhung, 'Tri')
+        overhung.locator('details.joint summary').click()
+        expect(overhung.locator('details.joint .joint-body > .warn')).to_have_text('The plate (300 × 16) hangs over the edge of Tri. Use a smaller plate.')
+        overhung.evaluate('localStorage.clear()')
+        overhung.close()
+
         stack = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         stack.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         stack.on('pageerror', lambda e: errors.append(str(e)))

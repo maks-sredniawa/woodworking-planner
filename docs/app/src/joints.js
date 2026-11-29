@@ -351,14 +351,65 @@ function plateCorner(part, to, touch, face) {
 
 const plateKind = (kind) => kind === 'mendingPlate' || kind === 'cornerPlate';
 
+const PLATE_SAMPLES = 5;
+const SAMPLE_INSET_MM = 0.1;
+
+const sampled = ([low, high]) => Array.from({ length: PLATE_SAMPLES }, (_, i) => low + ((high - low) * i) / (PLATE_SAMPLES - 1));
+
+function bareUnder(footprints, part, to, face) {
+  const axis = edgeAxis(face);
+  const [first, second] = AXES.filter((each) => each !== axis);
+  for (const piece of [part, to]) {
+    const box = bounds(piece);
+    const surface = edgeCoordinate(piece, face);
+    const clip = (range, along) => [Math.max(Math.min(...range), box.min[along]) + SAMPLE_INSET_MM, Math.min(Math.max(...range), box.max[along]) - SAMPLE_INSET_MM];
+    for (const footprint of footprints) {
+      const [one, two] = [clip(footprint[first], first), clip(footprint[second], second)];
+      if (one[0] > one[1] || two[0] > two[1]) continue;
+      for (const a of sampled(one)) {
+        for (const b of sampled(two)) {
+          const point = at({ [axis]: surface, [first]: a, [second]: b });
+          const runs = woodRuns(solidOf(piece), AXES.indexOf(axis), point);
+          if (!runs.some(([low, high]) => low <= surface + TOUCH_MM && high >= surface - TOUCH_MM)) return piece;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function stockPlateBare(kind, part, to, touch, face) {
+  const kit = kitOf(part, to);
+  const room = plateRoom(kind, part, to, touch, face);
+  const plate = stockPlate(room, kit.plates[kind]);
+  if (!plate) return null;
+  const [length, width] = plate;
+  const joint = kind === 'mendingPlate' ? { kind, length, width, count: platesAlong(room, kit) } : { kind, leg: length, width };
+  return bareUnder(plateFootprints(joint, part, to, touch, face), part, to, face);
+}
+
+const plateSpots = new WeakMap();
+
+function platesOn(kind, part, to, touch) {
+  if (!plateSpots.has(part)) plateSpots.set(part, new WeakMap());
+  const known = plateSpots.get(part);
+  if (!known.has(to)) known.set(to, new Map());
+  const byKind = known.get(to);
+  if (!byKind.has(kind)) {
+    const flush = flushFaces(part, to, touch);
+    const placed = kind === 'cornerPlate' ? flush.filter((face) => plateCorner(part, to, touch, face)) : flush;
+    const spots = placed.map((face) => ({ face, bare: stockPlateBare(kind, part, to, touch, face) }));
+    byKind.set(kind, { placed, faces: spots.filter(({ bare }) => !bare).map(({ face }) => face), bare: spots.find(({ bare }) => bare)?.bare ?? null });
+  }
+  return byKind.get(kind);
+}
+
 function facesFor(kind, part, to, touch) {
   if (kind === 'pocketScrews') {
     const axis = thicknessAxis(part);
     return axis === touch.axis ? [] : [`-${axis}`, `+${axis}`];
   }
-  if (!plateKind(kind)) return [];
-  const faces = flushFaces(part, to, touch);
-  return kind === 'cornerPlate' ? faces.filter((face) => plateCorner(part, to, touch, face)) : faces;
+  return plateKind(kind) ? platesOn(kind, part, to, touch).faces : [];
 }
 
 export function jointFaces(project, joint) {
@@ -393,10 +444,13 @@ function roomiestPlate(kind, part, to, touch) {
 function plateRefusal(kind, part, to, touch) {
   const lineUp = `Line up a face of ${nameOf(part)} with a face of ${nameOf(to)} first.`;
   const flush = flushFaces(part, to, touch);
-  if (kind === 'mendingPlate') return flush.length ? null : `A mending plate needs one flat face running across both pieces. ${lineUp}`;
+  if (kind === 'mendingPlate' && !flush.length) return `A mending plate needs one flat face running across both pieces. ${lineUp}`;
   const needs = 'A corner plate needs two pieces meeting at a right angle with one flat face across both';
   if (!flush.length) return `${needs}. ${lineUp}`;
-  return facesFor(kind, part, to, touch).length ? null : `${needs}, and these are in line. Use a mending plate instead.`;
+  const { placed, faces, bare } = platesOn(kind, part, to, touch);
+  if (!placed.length) return `${needs}, and these are in line. Use a mending plate instead.`;
+  if (faces.length) return null;
+  return `A ${JOINT_KINDS[kind].toLowerCase()} has to lie flat on both pieces, and here it would hang over the edge of ${nameOf(bare)}. Use screws instead.`;
 }
 
 const pocketLength = (drilled, kit) => kit.pocketLength(extents(drilled)[thicknessAxis(drilled)], drilled.species);
@@ -411,6 +465,7 @@ function pocketProblem(joint, part, to, touch) {
 }
 
 const plateFits = (room, [length, width]) => width <= room.width && length <= room.length(width);
+const platesAlong = (room, kit) => (room.line > kit.twoPlatesOver ? 2 : 1);
 const stockPlate = (room, plates) => plates.filter((plate) => plateFits(room, plate)).at(-1) ?? null;
 const plateSize = (kind, length, width) => (kind === 'mendingPlate' ? [length, width] : [length, length, width]).map(len).join(' × ');
 
@@ -544,7 +599,7 @@ const DEFAULTS = {
     const face = faceOf({ kind: 'mendingPlate', face: wanted?.face }, part, to, meet);
     const room = plateRoom('mendingPlate', part, to, meet, face);
     const plate = stockPlate(room, kit.plates.mendingPlate);
-    return { count: room.line > kit.twoPlatesOver ? 2 : 1, ...(plate && { length: plate[0], width: plate[1] }), ...plateScrews(part, to, face), face, glued: false };
+    return { count: platesAlong(room, kit), ...(plate && { length: plate[0], width: plate[1] }), ...plateScrews(part, to, face), face, glued: false };
   },
   cornerPlate: (meet, part, to, wanted) => {
     const face = faceOf({ kind: 'cornerPlate', face: wanted?.face }, part, to, meet);
@@ -908,6 +963,8 @@ function plateProblem(joint, part, to, touch) {
   const size = plateSize(joint.kind, length, joint.width);
   if (joint.width > room.width) return `The plate (${size}) is wider than the face it sits on (${len(room.width)}).`;
   if (length > room.length(joint.width)) return `The plate (${size}) is longer than the pieces leave room for (${len(room.length(joint.width))}).`;
+  const bare = bareUnder(plateFootprints(joint, part, to, touch, face), part, to, face);
+  if (bare) return `The plate (${size}) hangs over the edge of ${nameOf(bare)}. Use a smaller plate.`;
   return screwsTooLong(joint.screwLength, [part, to].map((piece) => ({ piece, depth: extents(piece)[edgeAxis(face)] })));
 }
 
@@ -1706,6 +1763,24 @@ function plateHead(joint, owner, face, coordinate, spot) {
   };
 }
 
+function plateFootprints(joint, part, to, touch, face) {
+  if (joint.kind === 'mendingPlate') {
+    const along = thirdAxis(touch.axis, edgeAxis(face));
+    const half = joint.length / 2;
+    return spread(joint.count, ...touch.region[along], joint.width).map((centre) => ({
+      [touch.axis]: [touch.at - half, touch.at + half],
+      [along]: [centre - joint.width / 2, centre + joint.width / 2],
+    }));
+  }
+  const { along, end, out, into } = plateCorner(part, to, touch, face);
+  const { leg, width } = joint;
+  const inner = end - out * width;
+  return [
+    { [touch.axis]: [touch.at, touch.at + into * width], [along]: [inner, inner + out * leg] },
+    { [touch.axis]: [touch.at - into * (leg - width), touch.at], [along]: [inner, end] },
+  ];
+}
+
 function platePieces(joint, part, to, touch) {
   const face = faceOf(joint, part, to, touch);
   if (!face || plateRefusal(joint.kind, part, to, touch)) return [];
@@ -1713,12 +1788,11 @@ function platePieces(joint, part, to, touch) {
   const surface = edgeCoordinate(part, face);
   const outside = surface + edgeSign(face) * PLATE_MM;
   const sheet = [surface, outside];
-  const pieces = [];
+  const pieces = plateFootprints(joint, part, to, touch, face).map((footprint) => boxBetween(to.id, joint, { ...footprint, [across]: sheet }));
   if (joint.kind === 'mendingPlate') {
     const along = thirdAxis(touch.axis, across);
     const half = joint.length / 2;
     for (const centre of spread(joint.count, ...touch.region[along], joint.width)) {
-      pieces.push(boxBetween(to.id, joint, { [touch.axis]: [touch.at - half, touch.at + half], [across]: sheet, [along]: [centre - joint.width / 2, centre + joint.width / 2] }));
       const screws = spots(joint.screwsEach, touch.at - half, touch.at + half, joint.length / 8);
       for (const spot of screws) pieces.push(plateHead(joint, to.id, face, outside, { [touch.axis]: spot, [along]: centre }));
     }
@@ -1727,8 +1801,6 @@ function platePieces(joint, part, to, touch) {
   const { along, end, out, into } = plateCorner(part, to, touch, face);
   const { leg, width } = joint;
   const inner = end - out * width;
-  pieces.push(boxBetween(to.id, joint, { [touch.axis]: [touch.at, touch.at + into * width], [across]: sheet, [along]: [inner, inner + out * leg] }));
-  pieces.push(boxBetween(to.id, joint, { [touch.axis]: [touch.at - into * (leg - width), touch.at], [across]: sheet, [along]: [inner, end] }));
   const onGoing = Math.ceil(joint.screwsEach / 2);
   for (const spot of spots(onGoing, end, inner + out * leg, width / 2)) {
     pieces.push(plateHead(joint, to.id, face, outside, { [touch.axis]: touch.at + (into * width) / 2, [along]: spot }));
