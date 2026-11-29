@@ -440,3 +440,25 @@ test('a board with rounded corners end to end with another takes a mending plate
   const onEdge = project([board, rounded], [{ ...joint, face: '-z' }]);
   assert.equal(jointFace(onEdge, onEdge.joints[0]), '-y');
 });
+
+test('a plate check gives the same answer after the pieces move together, names a renamed piece and goes by its current shape', () => {
+  const board = flatBoard();
+  const disc = makePart({ name: 'Disc', shape: 'disc', diameter: 300, thickness: 18, pose: flat, x: 600, z: 50 });
+  const tri = legAgainstEnd();
+  const sized = joinParts(project([board, tri]), 'mendingPlate', tri.id, board.id);
+  const long = updateJoint(sized.project, sized.joint.id, 'length', 300);
+  const shifted = (state, by) => ({ ...state, parts: state.parts.map((part) => ({ ...part, x: part.x + by, y: part.y + by / 2, z: part.z - by })) });
+  for (const by of [0, 0.1, 37.5, 1234.567]) {
+    assert.equal(jointProblem(shifted(long, by), sized.joint.id), 'The plate (300 × 16) hangs over the edge of Tri. Use a smaller plate.', `moved ${by}`);
+    assert.deepEqual(jointFaces(shifted(sized.project, by), sized.joint), ['-y', '+y', '+z'], `moved ${by}`);
+  }
+  const renamed = { ...long, parts: long.parts.map((part) => (part.id === tri.id ? { ...part, name: 'Wedge' } : part)) };
+  assert.equal(jointProblem(renamed, sized.joint.id), 'The plate (300 × 16) hangs over the edge of Wedge. Use a smaller plate.');
+  const turned = { ...long, joints: long.joints.map((joint) => ({ ...joint, part: board.id, to: tri.id })) };
+  assert.equal(jointProblem(turned, sized.joint.id), 'The plate (300 × 16) hangs over the edge of Tri. Use a smaller plate.');
+  const squared = { ...long, parts: long.parts.map((part) => (part.id === tri.id ? makePart({ ...part, shape: 'board' }) : part)) };
+  assert.notEqual(jointProblem(squared, sized.joint.id), 'The plate (300 × 16) hangs over the edge of Tri. Use a smaller plate.');
+  const rimOnly = { name: 'Frame', parts: [board, disc], joints: [] };
+  assert.match(joinParts(rimOnly, 'cornerPlate', disc.id, board.id).error, /hang over the edge of Disc/);
+  assert.match(joinParts(shifted(rimOnly, 55), 'cornerPlate', disc.id, board.id).error, /hang over the edge of Disc/);
+});
