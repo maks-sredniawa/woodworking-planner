@@ -2915,6 +2915,7 @@ try:
             f'Use suggested sizes dropped focus to {reset.evaluate("document.activeElement.tagName")}'
         expect(reset.locator('#undo')).to_be_disabled()
         reset_card.locator('[data-jf=width]').fill('30')
+        expect(reset_card.locator('.joint-said')).to_be_empty()
         expect(suggest).to_be_visible()
         suggest.click()
         expect(reset_card.locator('[data-jf=width]')).to_have_value('60')
