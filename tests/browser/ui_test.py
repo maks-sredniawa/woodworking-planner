@@ -3941,8 +3941,14 @@ try:
         assert saved_sizes() == [[2000, 400], [2000, 500]], saved_sizes()
         own_input(1, 'width').fill('50')
         expect(own_error(1, 'width')).to_have_text('Enter a width from 100 to 10000.')
-        own_input(0, 'length').fill('2200')
+        own_error(1, 'width').evaluate('''(note) => {
+            window.noteWrites = 0;
+            new MutationObserver((records) => { window.noteWrites += records.length; }).observe(note, { childList: true, characterData: true, subtree: true });
+        }''')
+        own_input(0, 'length').select_text()
+        own_input(0, 'length').press_sequentially('2200')
         assert saved_sizes() == [[2200, 400], [2000, 500]], saved_sizes()
+        assert stocked.evaluate('window.noteWrites') == 0, 'a keystroke in another field leaves a refused field’s error note as it is'
         expect(own_input(1, 'width')).to_have_value('50')
         expect(own_error(1, 'width')).to_have_text('Enter a width from 100 to 10000.')
         expect(own_input(1, 'width')).to_have_attribute('aria-invalid', 'true')
