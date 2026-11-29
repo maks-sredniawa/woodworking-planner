@@ -32,7 +32,7 @@ try:
     with sync_playwright() as p:
         browser = p.chromium.launch(channel='chrome', headless=True, args=['--enable-unsafe-swiftshader'])
         for width, height in [(1280, 900), (360, 800)]:
-            page = browser.new_page(viewport={'width': width, 'height': height})
+            page = browser.new_page(locale='en-GB', viewport={'width': width, 'height': height})
             page.on('console', lambda m: m.type == 'error' and errors.append(m.text))
             page.on('pageerror', lambda e: errors.append(str(e)))
             page.goto(URL)
@@ -113,7 +113,7 @@ try:
                 bad.unlink()
             page.close()
 
-        page = browser.new_page(viewport={'width': 1280, 'height': 900})
+        page = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         page.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.goto(URL)
@@ -318,7 +318,7 @@ try:
         print(debug_text)
         page.close()
 
-        page = browser.new_page(viewport={'width': 1280, 'height': 900})
+        page = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         page.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.goto(URL)
@@ -460,7 +460,7 @@ try:
         page.evaluate('localStorage.clear()')
         page.close()
 
-        full = browser.new_page(viewport={'width': 1280, 'height': 900})
+        full = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         full.on('pageerror', lambda e: errors.append(str(e)))
         full.add_init_script(f'''localStorage.setItem("woodworking-planner:project", {unreadable!r});
             const setItem = Storage.prototype.setItem;
@@ -477,7 +477,7 @@ try:
         assert full.evaluate('localStorage.getItem("woodworking-planner:project")') == unreadable, 'a Units switch replaced the only copy of the unreadable save'
         full.close()
 
-        old = browser.new_page(viewport={'width': 1280, 'height': 900})
+        old = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         old.on('pageerror', lambda e: errors.append(str(e)))
         old.add_init_script('delete Element.prototype.checkVisibility')
         old.goto(URL)
@@ -493,7 +493,7 @@ try:
         assert len(errors) == old_errors, f'focus restore without checkVisibility threw: {errors[old_errors:]}'
         old.close()
 
-        phone = browser.new_page(viewport={'width': 360, 'height': 800})
+        phone = browser.new_page(locale='en-GB', viewport={'width': 360, 'height': 800})
         phone.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         phone.on('pageerror', lambda e: errors.append(str(e)))
         phone.goto(URL)
@@ -546,7 +546,7 @@ try:
 
         for width in (360, 320):
             for scheme in ('light', 'dark'):
-                narrow = browser.new_page(viewport={'width': width, 'height': 640}, color_scheme=scheme)
+                narrow = browser.new_page(locale='en-GB', viewport={'width': width, 'height': 640}, color_scheme=scheme)
                 narrow.on('console', lambda m: m.type == 'error' and errors.append(m.text))
                 narrow.on('pageerror', lambda e: errors.append(str(e)))
                 narrow.goto(URL)
@@ -630,7 +630,7 @@ try:
                     narrow.screenshot(path=str(HERE / f'failed-{width}.png'))
                 narrow.close()
 
-        zoomed = browser.new_page(viewport={'width': 320, 'height': 256})
+        zoomed = browser.new_page(locale='en-GB', viewport={'width': 320, 'height': 256})
         zoomed.on('pageerror', lambda e: errors.append(str(e)))
         zoomed.goto(URL)
         expect(zoomed.locator('#parts li')).to_have_count(7)
@@ -662,7 +662,7 @@ try:
         zoomed.screenshot(path=str(HERE / 'zoom-400.png'), full_page=True)
         zoomed.close()
 
-        wide = browser.new_page(viewport={'width': 680, 'height': 900})
+        wide = browser.new_page(locale='en-GB', viewport={'width': 680, 'height': 900})
         wide.on('pageerror', lambda e: errors.append(str(e)))
         wide.goto(URL)
         wide.click('.tabs [data-tab=parts]')
@@ -676,7 +676,7 @@ try:
             assert not outside, f'at 680 px the widened {corners} sketch leaves these corner boxes outside: {outside}'
         wide.close()
 
-        shaped = browser.new_page(viewport={'width': 1280, 'height': 900})
+        shaped = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         shaped.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         shaped.on('pageerror', lambda e: errors.append(str(e)))
         shaped.goto(URL)
@@ -849,7 +849,7 @@ try:
             board('Left side', 1000, 244, '+y+z+x'), board('Right side', 1000, 244, '+y+z+x', x=782),
             board('Bottom', 764, 244, '+x-z+y', x=18), board('Top', 764, 244, '+x-z+y', x=18, y=982),
             board('Door', 1000, 800, '+y-x+z', z=244)]})
-        joined = browser.new_page(viewport={'width': 1280, 'height': 900})
+        joined = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         joined.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         joined.on('pageerror', lambda e: errors.append(str(e)))
         joined.goto(URL)
@@ -1115,7 +1115,7 @@ try:
         rounded = json.dumps({'format': 'woodworking-planner', 'version': 3, 'name': 'Round pieces', 'joints': [], 'parts': [
             board('Side', 1000, 244, '+y+z+x'), disc('Corner disc', x=18, y=300, z=200), disc('Rim disc', x=18, y=600),
             {'name': 'Block', 'length': 50, 'width': 50, 'thickness': 50, 'pose': '+x-z+y', 'x': 18, 'y': 600}]})
-        outlined = browser.new_page(viewport={'width': 1280, 'height': 900})
+        outlined = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         outlined.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         outlined.on('pageerror', lambda e: errors.append(str(e)))
         outlined.goto(URL)
@@ -1144,7 +1144,7 @@ try:
             piece('Side', 1000, 244, '+y+z+x', x=2000), piece('Door', 800, 400, '+y-x+z', x=2000, z=244),
             piece('Wall', 82, 100, '+x+y+z', thickness=456, x=1900, z=244)]})
         def frame_page(width, scheme='light'):
-            page = browser.new_page(viewport={'width': width, 'height': 900 if width > 720 else 800}, color_scheme=scheme)
+            page = browser.new_page(locale='en-GB', viewport={'width': width, 'height': 900 if width > 720 else 800}, color_scheme=scheme)
             page.on('console', lambda m: m.type == 'error' and errors.append(m.text))
             page.on('pageerror', lambda e: errors.append(str(e)))
             page.goto(URL)
@@ -1218,7 +1218,7 @@ try:
             piece('Panel', 400, 300, '+x-z+y', thickness=9, x=2000), piece('Thick panel', 400, 300, '+x-z+y', thickness=12, x=2400)], 'joints': [
             plate('mendingPlate', 1, 0, count=1, length=80, width=16), plate('cornerPlate', 3, 2, leg=80, width=16),
             {**plate('mendingPlate', 5, 4, count=1, length=80, width=16), 'screwLength': 8, 'face': '+y'}]})
-        loose = browser.new_page(viewport={'width': 1280, 'height': 900})
+        loose = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         loose.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         loose.on('pageerror', lambda e: errors.append(str(e)))
         loose.goto(URL)
@@ -1254,7 +1254,7 @@ try:
         inset = json.dumps({'format': 'woodworking-planner', 'version': 3, 'name': 'Inset door', 'parts': [
             piece('Left', 1000, 244, '+y+z+x'), piece('Right', 1000, 244, '+y+z+x', x=418), piece('Door', 800, 400, '+y-x+z', x=18, z=226)], 'joints': [
             {'kind': 'hinge', 'part': 2, 'to': 0, 'hingeType': 'butt', 'edge': '+z', 'open': 90, 'count': 2, 'size': 75, 'screwsEach': 6, 'screwDiameter': 3.5, 'screwLength': 16, 'opensTo': 180}]})
-        flush = browser.new_page(viewport={'width': 1280, 'height': 900})
+        flush = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         flush.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         flush.on('pageerror', lambda e: errors.append(str(e)))
         flush.goto(URL)
@@ -1385,7 +1385,7 @@ try:
                 phone.evaluate('localStorage.clear()')
                 phone.close()
 
-        handset = browser.new_page(viewport={'width': 360, 'height': 800})
+        handset = browser.new_page(locale='en-GB', viewport={'width': 360, 'height': 800})
         handset.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         handset.on('pageerror', lambda e: errors.append(str(e)))
         handset.goto(URL)
@@ -1416,7 +1416,7 @@ try:
             {'name': 'Rail', 'length': 600, 'width': 80, 'thickness': 24, 'pose': '+x+y+z', 'x': 45, 'y': 600, 'z': 10},
             {'name': 'Far leg', 'length': 700, 'width': 45, 'thickness': 45, 'pose': '+y+z+x', 'x': 645}]})
         for width, scheme in [(1280, 'light'), (360, 'light'), (1280, 'dark'), (360, 'dark')]:
-            cut = browser.new_page(viewport={'width': width, 'height': 900}, color_scheme=scheme)
+            cut = browser.new_page(locale='en-GB', viewport={'width': width, 'height': 900}, color_scheme=scheme)
             cut.on('console', lambda m: m.type == 'error' and errors.append(m.text))
             cut.on('pageerror', lambda e: errors.append(str(e)))
             cut.goto(URL)
@@ -1509,7 +1509,7 @@ try:
             {'name': 'Leg', 'length': 45, 'width': 700, 'thickness': 45, 'pose': '+x+y+z', 'grain': False},
             {'name': 'Rail', 'length': 600, 'width': 80, 'thickness': 24, 'pose': '+x+y+z', 'x': 45, 'y': 600, 'z': 10}],
             'joints': [{'kind': 'tenon', 'part': 1, 'to': 0, 'length': 30, 'thickness': 8, 'width': 60, 'through': False, 'glued': True}]})
-        turned = browser.new_page(viewport={'width': 1280, 'height': 900})
+        turned = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         turned.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         turned.on('pageerror', lambda e: errors.append(str(e)))
         turned.goto(URL)
@@ -1527,7 +1527,7 @@ try:
             'joints': [
                 {'kind': 'tenon', 'part': 1, 'to': 0, 'length': 265, 'thickness': 8, 'width': 60, 'through': False, 'glued': True},
                 {'kind': 'tenon', 'part': 3, 'to': 2, 'length': 30, 'thickness': 8, 'width': 60, 'through': False, 'glued': True}]})
-        sloped = browser.new_page(viewport={'width': 1280, 'height': 900})
+        sloped = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         sloped.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         sloped.on('pageerror', lambda e: errors.append(str(e)))
         sloped.goto(URL)
@@ -1563,7 +1563,7 @@ try:
         sloped.evaluate('localStorage.clear()')
         sloped.close()
 
-        offline_context = browser.new_context(viewport={'width': 1280, 'height': 900})
+        offline_context = browser.new_context(locale='en-GB', viewport={'width': 1280, 'height': 900})
         away = offline_context.new_page()
         away.on('pageerror', lambda e: errors.append(str(e)))
         away.goto(URL)
@@ -1575,7 +1575,7 @@ try:
         assert away.evaluate('typeof woodworkingPlanner') == 'object', 'the app did not start offline'
         offline_context.close()
 
-        free = browser.new_page(viewport={'width': 1280, 'height': 900})
+        free = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         free.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         free.on('pageerror', lambda e: errors.append(str(e)))
         free.goto(URL)
@@ -1771,7 +1771,7 @@ try:
         expect(free.locator('#parts li').last.locator('.dim')).to_have_text('Free 800 × 300 × 18')
         free.close()
 
-        keys = browser.new_page(viewport={'width': 1280, 'height': 900})
+        keys = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         keys.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         keys.on('pageerror', lambda e: errors.append(str(e)))
         keys.goto(URL)
@@ -1832,7 +1832,7 @@ try:
         keys.close()
 
         for width, height in [(320, 256), (667, 375)]:
-            short = browser.new_page(viewport={'width': width, 'height': height}, has_touch=True)
+            short = browser.new_page(locale='en-GB', viewport={'width': width, 'height': height}, has_touch=True)
             short.on('console', lambda m: m.type == 'error' and errors.append(m.text))
             short.on('pageerror', lambda e: errors.append(str(e)))
             short.goto(URL)
@@ -1853,7 +1853,7 @@ try:
             short.close()
 
         for width, scheme in [(360, 'light'), (360, 'dark'), (320, 'light'), (1280, 'dark')]:
-            small = browser.new_page(viewport={'width': width, 'height': 740}, color_scheme=scheme, has_touch=width < 1280)
+            small = browser.new_page(locale='en-GB', viewport={'width': width, 'height': 740}, color_scheme=scheme, has_touch=width < 1280)
             small.on('console', lambda m: m.type == 'error' and errors.append(m.text))
             small.on('pageerror', lambda e: errors.append(str(e)))
             small.goto(URL)
@@ -1893,7 +1893,7 @@ try:
             assert small.evaluate('document.documentElement.scrollWidth') <= width, f'at {width} px a free shape scrolls sideways'
             small.close()
 
-        dark = browser.new_page(viewport={'width': 1280, 'height': 900}, color_scheme='dark')
+        dark = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900}, color_scheme='dark')
         dark.goto(URL)
         dark.wait_for_timeout(600)
         panel = dark.evaluate('getComputedStyle(document.querySelector(".bar")).backgroundColor')
@@ -1904,7 +1904,7 @@ try:
         dark.screenshot(path=str(HERE / 'dark-1280.png'))
         dark.close()
 
-        planner = browser.new_page(viewport={'width': 1280, 'height': 900})
+        planner = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         planner.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         planner.on('pageerror', lambda e: errors.append(str(e)))
         planner.goto(URL)
@@ -2159,7 +2159,7 @@ try:
             'joints': [], 'cutting': {'kerf': 3, 'trim': 0, 'stock': {'pine:18': [{'length': 3000, 'width': 194, 'own': False}]}}})
 
         def stock_page(width, scheme='light', project=long_wide):
-            page = browser.new_page(viewport={'width': width, 'height': 900 if width > 720 else 800}, color_scheme=scheme)
+            page = browser.new_page(locale='en-GB', viewport={'width': width, 'height': 900 if width > 720 else 800}, color_scheme=scheme)
             page.on('console', lambda m: m.type == 'error' and errors.append(m.text))
             page.on('pageerror', lambda e: errors.append(str(e)))
             page.goto(URL)
@@ -2320,7 +2320,7 @@ try:
                 shown.close()
 
         for scheme, wood in (('light', 'walnut'), ('dark', 'spruce')):
-            themed = browser.new_page(viewport={'width': 1280, 'height': 900}, color_scheme=scheme)
+            themed = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900}, color_scheme=scheme)
             themed.on('pageerror', lambda e: errors.append(str(e)))
             themed.goto(URL)
             themed.evaluate('localStorage.setItem("woodworking-planner:cut-view", "plan")')
@@ -2344,7 +2344,7 @@ try:
             return getComputedStyle(document.body).backgroundColor;
         }'''
         for scheme in ('light', 'dark'):
-            woods = browser.new_page(viewport={'width': 1280, 'height': 900}, color_scheme=scheme)
+            woods = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900}, color_scheme=scheme)
             woods.on('pageerror', lambda e: errors.append(str(e)))
             woods.goto(URL)
             woods.evaluate('localStorage.setItem("woodworking-planner:cut-view", "plan")')
@@ -2389,7 +2389,7 @@ try:
 
         for width in (360, 320):
             for scheme in ('light', 'dark'):
-                handheld = browser.new_page(viewport={'width': width, 'height': 800}, color_scheme=scheme)
+                handheld = browser.new_page(locale='en-GB', viewport={'width': width, 'height': 800}, color_scheme=scheme)
                 handheld.on('pageerror', lambda e: errors.append(str(e)))
                 handheld.goto(URL)
                 handheld.click('.tabs [data-tab=cut]')
@@ -2452,7 +2452,7 @@ try:
         clipped_keys = '[...document.querySelectorAll(".stock-key button")].filter((b) => b.scrollWidth > b.clientWidth + 1 || b.scrollHeight > b.clientHeight + 1).map((b) => b.textContent)'
         long_name = 'Back panel for the left-hand wardrobe carcass, routed for the cable slot up top'
         assert len(long_name) <= 80
-        keyed = browser.new_page(viewport={'width': 1280, 'height': 900})
+        keyed = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         keyed.on('pageerror', lambda e: errors.append(str(e)))
         keyed.goto(URL)
         keyed.evaluate('localStorage.setItem("woodworking-planner:cut-view", "plan")')
@@ -2475,7 +2475,7 @@ try:
         keyed.close()
 
         picked = '(field) => woodworkingPlanner.project.parts.find((each) => document.getElementById("part-" + each.id).classList.contains("sel"))[field]'
-        typed = browser.new_page(viewport={'width': 1280, 'height': 900})
+        typed = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         typed.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         typed.on('pageerror', lambda e: errors.append(str(e)))
         typed.goto(URL)
@@ -2525,7 +2525,7 @@ try:
         expect(typed.locator('#kerf-error')).to_have_text('Enter a kerf from 0 to 10.')
         typed.close()
 
-        pointed = browser.new_page(viewport={'width': 1280, 'height': 900})
+        pointed = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         pointed.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         pointed.on('pageerror', lambda e: errors.append(str(e)))
         pointed.goto(URL)
@@ -2544,7 +2544,7 @@ try:
         expect(length).to_have_value('3')
         assert pointed.evaluate(picked, 'length') == 76.2, 'a length with a trailing point is not kept'
         pointed.close()
-        pointed = browser.new_page(viewport={'width': 1280, 'height': 900})
+        pointed = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         pointed.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         pointed.on('pageerror', lambda e: errors.append(str(e)))
         pointed.goto(URL)
@@ -2575,7 +2575,7 @@ try:
             {'name': 'Far leg', 'length': 700, 'width': 45, 'thickness': 45, 'pose': '+y+z+x', 'x': 645},
             {'name': 'Cap', 'length': 45, 'width': 45, 'thickness': 18, 'pose': '+z+x+y', 'x': 645, 'y': 700},
             {'name': 'Brace', 'length': 600, 'width': 80, 'thickness': 24, 'pose': '+x+y+z', 'x': 45, 'y': 100, 'z': 10}]})
-        capped = browser.new_page(viewport={'width': 1280, 'height': 900})
+        capped = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         capped.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         capped.on('pageerror', lambda e: errors.append(str(e)))
         capped.goto(URL)
@@ -2643,7 +2643,7 @@ try:
         refused('Mortise and tenon', 'length', '20000', 'Enter a size above 0, up to 10000 mm.')
         capped.close()
 
-        drawn = browser.new_page(viewport={'width': 1280, 'height': 900})
+        drawn = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         drawn.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         drawn.on('pageerror', lambda e: errors.append(str(e)))
         drawn.goto(URL)
@@ -2681,7 +2681,7 @@ try:
             'joints': [tenon, {**tenon, 'part': 2, 'length': 30.5},
                        {'kind': 'screws', 'part': 1, 'to': 3, 'count': 2, 'diameter': 4, 'length': 40, 'glued': False},
                        {'kind': 'screws', 'part': 2, 'to': 3, 'count': 2, 'diameter': 4, 'length': 40.3, 'glued': False}]})
-        twins = browser.new_page(viewport={'width': 1280, 'height': 900})
+        twins = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         twins.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         twins.on('pageerror', lambda e: errors.append(str(e)))
         twins.goto(URL)
@@ -2731,7 +2731,7 @@ try:
             assert exact_lines('#cut-rows') == [], f'rows whose exact sizes are the same got an exact line in {unit}: {exact_lines("#cut-rows")}'
         twins.close()
 
-        inch = browser.new_page(viewport={'width': 1280, 'height': 900})
+        inch = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         inch.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         inch.on('pageerror', lambda e: errors.append(str(e)))
         inch.goto(URL)
@@ -2770,7 +2770,7 @@ try:
         assert inch.text_content('#view-sel') == mm_chip
         inch.close()
 
-        blocked = browser.new_page(viewport={'width': 1280, 'height': 900})
+        blocked = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         blocked.add_init_script('Object.defineProperty(window, "localStorage", { get() { throw new Error("blocked"); } })')
         blocked.on('pageerror', lambda e: errors.append(str(e)))
         blocked.goto(URL)
@@ -2780,7 +2780,7 @@ try:
         expect(blocked.locator('#overall')).to_contain_text('(in)')
         blocked.close()
 
-        stack = browser.new_page(viewport={'width': 1280, 'height': 900})
+        stack = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         stack.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         stack.on('pageerror', lambda e: errors.append(str(e)))
         stack.goto(URL)
@@ -2828,7 +2828,7 @@ try:
         expect(length).to_have_value('abc')
         stack.close()
 
-        shown = browser.new_page(viewport={'width': 1280, 'height': 900})
+        shown = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         shown.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         shown.on('pageerror', lambda e: errors.append(str(e)))
         shown.goto(URL)
@@ -2927,7 +2927,7 @@ try:
         expect(shown.locator('#editor [name=length]')).to_have_value('16 1/2')
         shown.close()
 
-        stocked = browser.new_page(viewport={'width': 1280, 'height': 900})
+        stocked = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         stocked.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         stocked.on('pageerror', lambda e: errors.append(str(e)))
         stocked.goto(URL)
@@ -2974,7 +2974,7 @@ try:
 
         INCH_OVERALL = 'Overall 32 wide × 39\u00a03/4 high × 9\u00a01/2 deep (in)'
         ROUNDED_ANYWHERE = '[...document.querySelectorAll("#parts .dim, #cut-rows td, #plan .stock-h, #plan figure, #plan-rods")].map((n) => n.textContent).filter((t) => t.includes("≈"))'
-        example = browser.new_page(viewport={'width': 1280, 'height': 900})
+        example = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         example.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         example.on('pageerror', lambda e: errors.append(str(e)))
         example.goto(URL)
@@ -2995,7 +2995,7 @@ try:
         assert example.evaluate(ROUNDED_ANYWHERE) == [], 'the inch example shows a rounded size'
         example.close()
 
-        fresh = browser.new_page(viewport={'width': 1280, 'height': 900})
+        fresh = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         fresh.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         fresh.on('pageerror', lambda e: errors.append(str(e)))
         fresh.goto(URL)
@@ -3025,7 +3025,7 @@ try:
         fresh.close()
 
         ON_GRID = '(step) => woodworkingPlanner.project.parts.at(-1).points.flatMap((p) => [p.x, p.y]).filter((v) => Math.abs(v / step - Math.round(v / step)) > 1e-6)'
-        stepped = browser.new_page(viewport={'width': 1280, 'height': 900})
+        stepped = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         stepped.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         stepped.on('pageerror', lambda e: errors.append(str(e)))
         stepped.goto(URL)
@@ -3081,7 +3081,7 @@ try:
         stepped.click('#outline-cancel')
         stepped.close()
 
-        fine = browser.new_page(viewport={'width': 1280, 'height': 900})
+        fine = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         fine.on('pageerror', lambda e: errors.append(str(e)))
         fine.goto(URL)
         fine.get_by_role('combobox', name='Units', exact=True).select_option('in32')
@@ -3094,7 +3094,7 @@ try:
         assert fine.evaluate('woodworkingPlanner.project.parts.at(-1).points[0].x') == 0.79375, 'Shift+arrow in 1/32 in did not move 1/32 in'
         fine.close()
 
-        hardware = browser.new_page(viewport={'width': 1280, 'height': 900})
+        hardware = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         hardware.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         hardware.on('pageerror', lambda e: errors.append(str(e)))
         hardware.goto(URL)
@@ -3123,7 +3123,7 @@ try:
         expect(hardware.locator('details.joint[open] [data-jf-act=suggest]')).to_be_hidden()
         hardware.close()
 
-        nailed = browser.new_page(viewport={'width': 1280, 'height': 900})
+        nailed = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         nailed.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         nailed.on('pageerror', lambda e: errors.append(str(e)))
         nailed.goto(URL)
@@ -3187,7 +3187,7 @@ try:
 
         for width in (1280, 360):
             for scheme in ('light', 'dark'):
-                pictured = browser.new_page(viewport={'width': width, 'height': 800}, color_scheme=scheme)
+                pictured = browser.new_page(locale='en-GB', viewport={'width': width, 'height': 800}, color_scheme=scheme)
                 pictured.on('pageerror', lambda e: errors.append(str(e)))
                 pictured.add_init_script('localStorage.getItem("woodworking-planner:units") || localStorage.setItem("woodworking-planner:units", "in16")')
                 pictured.goto(URL)
@@ -3198,7 +3198,7 @@ try:
                 pictured.close()
 
         for width, scheme in [(1280, 'light'), (360, 'light'), (320, 'dark')]:
-            narrow = browser.new_page(viewport={'width': width, 'height': 800}, color_scheme=scheme)
+            narrow = browser.new_page(locale='en-GB', viewport={'width': width, 'height': 800}, color_scheme=scheme)
             narrow.on('pageerror', lambda e: errors.append(str(e)))
             narrow.goto(URL)
             narrow.reload()
@@ -3235,7 +3235,7 @@ try:
 
         for width in (1280, 360, 320):
             for scheme in ('light', 'dark'):
-                barred = browser.new_page(viewport={'width': width, 'height': 800}, color_scheme=scheme)
+                barred = browser.new_page(locale='en-GB', viewport={'width': width, 'height': 800}, color_scheme=scheme)
                 barred.on('pageerror', lambda e: errors.append(str(e)))
                 barred.goto(URL)
                 expect(barred.locator('#parts li')).to_have_count(7)
@@ -3267,7 +3267,7 @@ try:
         })'''
         for width in (1280, 360):
             for unit in ('mm', 'in16'):
-                labelled = browser.new_page(viewport={'width': width, 'height': 900})
+                labelled = browser.new_page(locale='en-GB', viewport={'width': width, 'height': 900})
                 labelled.on('pageerror', lambda e: errors.append(str(e)))
                 labelled.goto(URL)
                 if width < 1000:

@@ -1290,14 +1290,16 @@ function differsFromSuggestion(joint) {
   return Boolean(suggested) && Object.entries(suggested).some(([field, value]) => field !== 'open' && joint[field] !== value);
 }
 
-function fillJointCard(card, joint, part) {
-  const problem = jointProblem(project, joint.id);
+function fillCardHead(card, joint, part, problem) {
   const [title, summary, warn] = card.querySelector('summary').children;
   title.textContent = jointTitle(joint, part);
   summary.textContent = jointSummary(joint);
   summary.hidden = !summary.textContent;
   showText(warn, problem ? problem.split(/\.(?=\s|$)|;/)[0] : '');
   showText(card.querySelector('.joint-body > .warn'), problem ?? '');
+}
+
+function fillCardFields(card, joint) {
   const stuck = joint.kind === 'hinge' && dragMode(project, joint.part) !== 'swing';
   for (const control of card.querySelectorAll('[data-jf]')) {
     const field = control.dataset.jf;
@@ -1311,22 +1313,44 @@ function fillJointCard(card, joint, part) {
     else control.value = field === 'face' ? jointFace(project, joint) ?? '' : shownValue(control, through ? cutJoint(project, joint)?.reach ?? joint.length : joint[field]);
     if (control.getAttribute('aria-invalid') === 'true') showJointError(control, null);
   }
-  const live = card.querySelector('[data-live]');
-  if (live) live.textContent = JOINT_FORMS[joint.kind].find((row) => row.live).live(joint);
   const size = card.querySelector('[data-jf-field="size"]');
   if (size) size.hidden = joint.hingeType === 'concealed';
   for (const button of card.querySelectorAll('[data-jf-act="close"], [data-jf-act="open-full"]')) button.disabled = stuck;
+}
+
+function fillCardHelp(card, joint) {
+  const live = card.querySelector('[data-live]');
+  if (live) live.textContent = JOINT_FORMS[joint.kind].find((row) => row.live).live(joint);
+}
+
+function fillCardStop(card, joint) {
   const stop = card.querySelector('.stop-note');
   const said = stopNote(joint);
   if (stop && stop.dataset.said !== said) {
     stop.dataset.said = said;
     announce(stop, said);
   }
+}
+
+function fillCardFace(card, joint, problem) {
   const faceSelect = card.querySelector('select[data-jf="face"]');
   if (faceSelect) offWithReason(faceSelect, jointFace(project, joint) ? null : problem ?? NO_FACE);
+}
+
+function fillCardActions(card, joint) {
   card.querySelector('[data-jf-act="suggest"]').hidden = !differsFromSuggestion(joint);
   const removal = jointRemoval(project, joint.id);
   offWithReason(card.querySelector('[data-jf-act="remove"]'), removal.refused && lockedMoveMessage(removal.piece));
+}
+
+function fillJointCard(card, joint, part) {
+  const problem = jointProblem(project, joint.id);
+  fillCardHead(card, joint, part, problem);
+  fillCardFields(card, joint);
+  fillCardHelp(card, joint);
+  fillCardStop(card, joint);
+  fillCardFace(card, joint, problem);
+  fillCardActions(card, joint);
 }
 
 let jointsShape = '';
