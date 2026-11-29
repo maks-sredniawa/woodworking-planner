@@ -3470,6 +3470,53 @@ try:
         assert roled.evaluate('[...document.querySelectorAll(".stock-warnings")].every((node) => node.getAttribute("role") === "status")'), 'a stock warning box has no role attribute'
         roled.close()
 
+        board = lambda name, length, width, pose, thickness=18, **at: {'name': name, 'length': length, 'width': width, 'thickness': thickness, 'pose': pose, **at}
+        named = lambda page, name: page.locator('#parts li').filter(has=page.locator('.nm', has_text=re.compile(f'^{name}$'))).locator('.row-main').click()
+        limited_file = json.dumps({'format': 'woodworking-planner', 'version': 4, 'name': 'Limits', 'parts': [
+            board('Left', 1000, 244, '+y+z+x'), board('Right', 1000, 244, '+y+z+x', x=418), board('Door', 800, 400, '+y-x+z', x=18, z=226),
+            board('Shelf', 400, 200, '+x-z+y', x=18, y=500)], 'joints': [
+            {'kind': 'hinge', 'part': 2, 'to': 0, 'hingeType': 'butt', 'edge': '+z', 'open': 90, 'count': 2, 'size': 75, 'screwsEach': 6, 'screwDiameter': 3.5, 'screwLength': 16, 'opensTo': 180},
+            {'kind': 'screws', 'part': 3, 'to': 0, 'count': 2, 'diameter': 4, 'length': 40, 'glued': False},
+            {'kind': 'bracket', 'part': 3, 'to': 1, 'count': 2, 'leg': 40, 'width': 15, 'screwsEach': 4, 'screwDiameter': 3.5, 'screwLength': 16, 'glued': False}]})
+        limited = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
+        limited.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+        limited.on('pageerror', lambda e: errors.append(str(e)))
+        limited.goto(URL)
+        limited.evaluate(f'localStorage.setItem("woodworking-planner:project", {json.dumps(limited_file)})')
+        limited.reload()
+        expect(limited.locator('#parts li')).to_have_count(4)
+        named(limited, 'Shelf')
+        screws = limited.locator('details.joint').filter(has_text='Screws · to Left')
+        bracket = limited.locator('details.joint').filter(has_text='Angle bracket · to Right')
+        screws.locator('summary').click()
+        screw_count = screws.locator('[data-jf=count]')
+        expect(screw_count).to_have_attribute('min', '1')
+        expect(screw_count).to_have_attribute('max', '500')
+        bracket.locator('summary').click()
+        expect(bracket.locator('[data-jf=count]')).to_have_attribute('max', '500')
+        expect(bracket.locator('[data-jf=screwsEach]')).to_have_attribute('min', '0')
+        expect(bracket.locator('[data-jf=screwsEach]')).to_have_attribute('max', '100')
+        screws.locator('summary').click()
+        screw_count.fill('500')
+        limited.wait_for_function('woodworkingPlanner.project.joints[1].count === 500')
+        screw_count.press('ArrowUp')
+        expect(screw_count).to_have_value('500')
+        expect(screw_count).not_to_have_attribute('aria-invalid', 'true')
+        assert limited.evaluate('woodworkingPlanner.project.joints[1].count') == 500
+        named(limited, 'Door')
+        hinge = limited.locator('details.joint')
+        hinge.locator('summary').click()
+        expect(hinge.locator('[data-jf=count]')).to_have_attribute('max', '100')
+        expect(hinge.locator('[data-jf=screwsEach]')).to_have_attribute('max', '500')
+        expect(hinge.locator('[data-jf=opensTo]')).to_have_attribute('max', '270')
+        expect(hinge.locator('input[type=number][data-jf=open]')).to_have_attribute('max', '180')
+        expect(hinge.locator('input[type=range][data-jf=open]')).to_have_attribute('max', '180')
+        hinge.locator('[data-jf=opensTo]').fill('120')
+        limited.wait_for_function('woodworkingPlanner.project.joints[0].opensTo === 120')
+        expect(hinge.locator('input[type=number][data-jf=open]')).to_have_attribute('max', '120')
+        expect(hinge.locator('input[type=range][data-jf=open]')).to_have_attribute('max', '120')
+        limited.close()
+
         nailed = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
         nailed.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         nailed.on('pageerror', lambda e: errors.append(str(e)))

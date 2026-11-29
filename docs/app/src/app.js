@@ -1165,10 +1165,16 @@ function jointSummary(joint) {
 }
 
 const NUMBER_INPUTS = {
-  deg: { step: 'any', inputMode: 'decimal', min: '1' },
-  count: { step: '1', inputMode: 'numeric', min: '1' },
-  whole: { step: '1', inputMode: 'numeric', min: '0' },
+  deg: { step: 'any', inputMode: 'decimal', min: '1', max: '270' },
+  count: { step: '1', inputMode: 'numeric' },
+  whole: { step: '1', inputMode: 'numeric' },
 };
+
+function countLimits(joint, field, kind) {
+  if (kind !== 'count' && kind !== 'whole') return {};
+  const { least, most } = jointCountRange(joint.kind, field);
+  return { min: String(least), max: String(most) };
+}
 
 const gauged = (kind) => kind === 'gauge' && inInches();
 const fieldKind = (kind) => ((kind === 'gauge' && !inInches()) || kind === 'penny' ? 'length' : kind);
@@ -1181,7 +1187,7 @@ function jointInput(joint, field, kind) {
     delete input.dataset.length;
     input.dataset.gauge = '';
   } else if (['length', 'gauge', 'fixed', 'penny'].includes(kind)) lengthField(input);
-  else Object.assign(input, { type: 'number', ...NUMBER_INPUTS[kind] });
+  else Object.assign(input, { type: 'number', ...NUMBER_INPUTS[kind], ...countLimits(joint, field, kind) });
   if (kind === 'penny') input.dataset.penny = String(jointLimit(joint.kind, field));
   input.dataset.jf = field;
   input.dataset.joint = joint.id;
@@ -1333,8 +1339,10 @@ function fillCardFields(card, joint) {
   const stuck = joint.kind === 'hinge' && dragMode(project, joint.part) !== 'swing';
   for (const control of card.querySelectorAll('[data-jf]')) {
     const field = control.dataset.jf;
-    if (control.type === 'range') control.max = String(joint.opensTo);
-    if (field === 'open') control.disabled = stuck;
+    if (field === 'open') {
+      control.max = String(joint.opensTo);
+      control.disabled = stuck;
+    }
     if (joint.kind === 'tenon' && field === 'length') control.disabled = joint.through;
     if (control === document.activeElement && control.getAttribute('aria-invalid') === 'true') continue;
     if (control === document.activeElement && 'check' in control.dataset) continue;
