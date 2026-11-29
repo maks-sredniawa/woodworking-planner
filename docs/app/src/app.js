@@ -1368,6 +1368,13 @@ function fillJointCard(card, joint, part) {
 }
 
 let jointsShape = '';
+let suggestedIn = null;
+
+function forgetSuggested() {
+  if (!suggestedIn || suggestedIn === project) return;
+  suggestedIn = null;
+  for (const note of $('joints').querySelectorAll('.joint-said')) announce(note, '');
+}
 
 function renderJoints(part) {
   const joints = jointsOn(part.id);
@@ -1381,6 +1388,7 @@ function renderJoints(part) {
   } else {
     for (const joint of joints) fillJointCard(list.querySelector(`[data-joint-card="${joint.id}"]`), joint, part);
   }
+  forgetSuggested();
   $('joints-empty').hidden = joints.length > 0;
   const touching = touchingParts(project.parts, part.id);
   $('swing-help').hidden = dragMode(project, part.id) !== 'swing';
@@ -1540,7 +1548,10 @@ function sayInCard(jointId, message) {
   if (note) announce(note, message);
 }
 
-const saySuggested = (jointId) => sayInCard(jointId, 'Set to the suggested sizes.');
+function saySuggested(jointId) {
+  suggestedIn = project;
+  sayInCard(jointId, 'Set to the suggested sizes.');
+}
 const clearSaid = (jointId) => sayInCard(jointId, '');
 
 function sayStop(jointId) {
