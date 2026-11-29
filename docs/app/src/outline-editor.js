@@ -474,6 +474,7 @@ export function createOutlineEditor({ maxSize, announce, offWithReason, snap, on
 
   svg.addEventListener('pointerdown', (event) => {
     if (!state || drag || !event.isPrimary || event.button > 0) return;
+    if (event.pointerType === 'touch') event.target.addEventListener('touchmove', stopFling, { passive: false });
     const start = { base: state.points, pointerId: event.pointerId, pointerType: event.pointerType };
     if (state.drawing) {
       drag = { ...start, kind: 'stroke' };
@@ -487,7 +488,6 @@ export function createOutlineEditor({ maxSize, announce, offWithReason, snap, on
       state.picked = onPoint ?? state.picked;
     }
     event.preventDefault();
-    if (event.pointerType === 'touch') event.target.addEventListener('touchmove', stopFling, { passive: false });
     svg.focus();
     try {
       svg.setPointerCapture(event.pointerId);
