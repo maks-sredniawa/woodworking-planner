@@ -3379,6 +3379,13 @@ try:
             page.set_viewport_size({'width': width, 'height': 900 if width > 720 else 800})
             if width < 720:
                 page.click('.tabs [data-tab=parts]')
+        CARD_BUTTONS = '''(card) => [...card.querySelectorAll('.joint-body .duo button')].filter((button) => button.offsetParent).map((button) => {
+            const box = button.getBoundingClientRect(), range = document.createRange();
+            range.selectNodeContents(button);
+            const text = range.getBoundingClientRect();
+            return { text: button.textContent, height: box.height, lines: Math.round(text.height / parseFloat(getComputedStyle(button).lineHeight)),
+                above: text.top - box.top, below: box.bottom - text.bottom };
+        })'''
         def open_card_on(page, name, width):
             at_width(page, width)
             pick_on(page, name)
@@ -3403,6 +3410,10 @@ try:
             assert warned_card.evaluate('document.documentElement.scrollWidth') <= width, f'a card with a warning scrolls the page sideways at {width}'
             if width == 1280:
                 assert no_sideways(warned_card, '.inspector'), 'a card with a warning scrolls the edit panel sideways'
+            wrapped = [action for action in card.evaluate(CARD_BUTTONS) if action['lines'] > 1]
+            assert wrapped or width != 1280, 'no card action wraps at 1280'
+            for action in wrapped:
+                assert action['above'] >= 4 and action['below'] >= 4, f'a wrapped card action touches its border at {width}: {action}'
         warned_card.evaluate('localStorage.clear()')
         warned_card.close()
 
@@ -3532,8 +3543,37 @@ try:
         thin.wait_for_timeout(300)
         picked_seen = thin.evaluate('noteSeen')
         assert picked_seen and set(picked_seen) == {concealed_text}, f'picking the door again read its card warning out: {picked_seen}'
+        thin_card.locator('[data-jf=hingeType]').select_option('butt')
+        expect(thin_card.locator('.joint-body > .warn')).to_be_empty()
+        thin.keyboard.press('Escape')
+        expect(thin.locator('#editor')).to_be_hidden()
+        thin.keyboard.press('Control+z')
+        thin.wait_for_function('woodworkingPlanner.project.joints[0].hingeType === "concealed"')
+        thin.evaluate('window.noteSeen = []')
+        pick_on(thin, 'Door')
+        expect(thin_card.locator('.joint-body > .warn')).to_have_text(concealed_text)
+        thin.wait_for_timeout(300)
+        undone_seen = thin.evaluate('noteSeen')
+        assert undone_seen and set(undone_seen) == {concealed_text}, f'picking the door after Escape and an undo read its card warning out: {undone_seen}'
         thin.evaluate('localStorage.clear()')
         thin.close()
+
+        nailed = opened_with('Thin boards', [board_at('Bottom', 400, 200, '+x-z+y', thickness=6), board_at('Top', 400, 200, '+x-z+y', thickness=6, y=6)], [])
+        pick_on(nailed, 'Top')
+        nailed.locator('#joints').evaluate('''(list) => {
+            window.noteSeen = [];
+            new MutationObserver(() => noteSeen.push(list.querySelector('.joint-body > .warn')?.textContent))
+                .observe(list, { childList: true, characterData: true, subtree: true });
+        }''')
+        nailed.click('#joint-add-open')
+        nailed.select_option('#joint-kind', 'nails')
+        nailed.click('#joint-add-ok')
+        nailed_card = nailed.locator('details.joint')
+        expect(nailed_card).to_have_attribute('open', '')
+        expect(nailed_card.locator('.joint-body > .warn')).to_have_text('Longer than both pieces together (12 mm): it will come out the other side.')
+        nailed.wait_for_function(REREAD)
+        nailed.evaluate('localStorage.clear()')
+        nailed.close()
 
         swung = opened_with('Suggested swing', [board_at('Side', 1000, 244, '+y+z+x'), board_at('Door', 800, 400, '+y-x+z', z=244)], [])
         pick_on(swung, 'Door')
@@ -3545,7 +3585,9 @@ try:
         swung_card.locator('[data-jf=count]').fill('5')
         swung_card.locator('[data-jf-act=suggest]').click()
         expect(swung_card.locator('.joint-said')).to_have_text('Set to the suggested sizes.')
-        swung_open = lambda: swung.evaluate('woodworkingPlanner.project.joints[0].open')
+        one_line = swung_card.evaluate(CARD_BUTTONS)
+        assert len(one_line) == 3 and all(action['lines'] == 1 and action['height'] == 32 for action in one_line), f'one-line card buttons are not 32 px tall: {one_line}'
+        swung_open =lambda: swung.evaluate('woodworkingPlanner.project.joints[0].open')
         start_open = swung_open()
         x, y = picked_spot(swung)
         swung.mouse.down()

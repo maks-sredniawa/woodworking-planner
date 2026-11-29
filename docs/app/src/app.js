@@ -691,7 +691,10 @@ function renderEditor() {
   const form = $('editor');
   form.hidden = !part;
   $('editor-empty').hidden = Boolean(part);
-  if (!part) return;
+  if (!part) {
+    jointsPart = null;
+    return;
+  }
   showPose(part.pose);
   for (const input of form.querySelectorAll('[name]')) {
     if (input.type === 'radio' || input.type === 'checkbox') {
@@ -1381,7 +1384,7 @@ function cardWarnings(list) {
 function rereadChangedWarnings(list, before) {
   for (const card of list.querySelectorAll('[data-joint-card]')) {
     const text = cardWarning(card).textContent;
-    if (before.has(card.dataset.jointCard) && before.get(card.dataset.jointCard) !== text) announce(cardWarning(card), text);
+    if ((before.get(card.dataset.jointCard) ?? '') !== text) announce(cardWarning(card), text);
   }
 }
 
@@ -1466,9 +1469,9 @@ function renderJoints(part) {
   if (shape !== jointsShape) {
     jointsShape = shape;
     const focusKey = list.contains(document.activeElement) ? focusKeyOf(document.activeElement) : null;
-    const before = jointsPart === part.id ? cardWarnings(list) : new Map();
+    const before = jointsPart === part.id && cardWarnings(list);
     list.replaceChildren(...joints.map((joint) => jointCard(joint, part)));
-    rereadChangedWarnings(list, before);
+    if (before) rereadChangedWarnings(list, before);
     if (focusKey) list.querySelector(focusKey)?.focus();
   } else {
     for (const joint of joints) fillJointCard(list.querySelector(`[data-joint-card="${joint.id}"]`), joint, part);
