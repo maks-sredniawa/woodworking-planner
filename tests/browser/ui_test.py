@@ -3373,6 +3373,67 @@ try:
         expect(reset_card.locator('.joint-said')).to_be_empty()
         reset.close()
 
+        screwed = lambda part, to, length=30: {'kind': 'screws', 'part': part, 'to': to, 'count': 2, 'diameter': 4, 'length': length, 'glued': False}
+        no_sideways = lambda page, selector: page.evaluate(f'(() => {{ const n = document.querySelector({json.dumps(selector)}); return n.scrollWidth <= n.clientWidth; }})()')
+        def at_width(page, width):
+            page.set_viewport_size({'width': width, 'height': 900 if width > 720 else 800})
+            if width < 720:
+                page.click('.tabs [data-tab=parts]')
+        def open_card_on(page, name, width):
+            at_width(page, width)
+            pick_on(page, name)
+            if width < 720:
+                page.click('.tabs [data-tab=edit]')
+            card = page.locator('details.joint').first
+            if card.get_attribute('open') is None:
+                card.locator('summary').click()
+            return card
+
+        warned_card = opened_with('Warned card', [board_at('Short rail', 30, 60, '+x+y+z'), board_at('Next rail', 400, 60, '+x+y+z', x=30)], [
+            plate_on('mendingPlate', 1, 0, count=1, length=63, width=12)])
+        for width in [1280, 360, 320]:
+            card = open_card_on(warned_card, 'Next rail', width)
+            expect(card.locator('.joint-body > .warn')).to_have_text('The plate (63 × 12) is longer than the pieces leave room for (60).')
+            laid = card.evaluate('''(card) => {
+                const body = card.querySelector('.joint-body'), warn = body.querySelector(':scope > .warn');
+                const row = [...body.children].find((child) => child.querySelector('input[type=number]'));
+                return { columns: getComputedStyle(body).gridTemplateColumns, warn: warn.getBoundingClientRect().width, row: row.getBoundingClientRect().width };
+            }''')
+            assert len(laid['columns'].split()) == 1 and abs(laid['warn'] - laid['row']) < 0.5, f'a card with a warning is not one column at {width}: {laid}'
+            assert warned_card.evaluate('document.documentElement.scrollWidth') <= width, f'a card with a warning scrolls the page sideways at {width}'
+            if width == 1280:
+                assert no_sideways(warned_card, '.inspector'), 'a card with a warning scrolls the edit panel sideways'
+        warned_card.evaluate('localStorage.clear()')
+        warned_card.close()
+
+        overlapped = opened_with('Overlapped', [board_at('Shelf', 3000, 60, '+x+y+z'), board_at('Side', 400, 60, '+x+y+z', x=390)], [screwed(1, 0)])
+        for width in [1280, 360, 320]:
+            at_width(overlapped, width)
+            row_warning = overlapped.locator('#parts li').filter(has=overlapped.locator('.nm', has_text=re.compile('^Side$'))).locator('.warn')
+            expect(row_warning).to_have_text('Overlaps another piece · Joint no longer touches')
+            assert row_warning.evaluate('(n) => n.scrollWidth <= n.clientWidth'), f'a row’s warning is cut off at {width}'
+            assert no_sideways(overlapped, '#parts'), f'a row’s warning scrolls the parts list sideways at {width}'
+            assert overlapped.evaluate('document.documentElement.scrollWidth') <= width, f'a row’s warning scrolls the page sideways at {width}'
+        overlapped.evaluate('localStorage.clear()')
+        overlapped.close()
+
+        long_name = 'Shelfboard' * 7
+        unspaced = opened_with('Unspaced', [board_at(long_name, 400, 60, '+x+y+z'), board_at('Rail', 400, 60, '+x+y+z', x=900)], [screwed(1, 0)])
+        for width in [1280, 360, 320]:
+            at_width(unspaced, width)
+            expect(unspaced.locator('#parts .tag', has_text=long_name)).to_have_count(1)
+            assert unspaced.evaluate('document.documentElement.scrollWidth') <= width, f'a name with no space scrolls the Parts tab sideways at {width}'
+            assert no_sideways(unspaced, '#parts'), f'a name with no space scrolls the parts list sideways at {width}'
+            card = open_card_on(unspaced, 'Rail', width)
+            expect(card.locator('summary .jn')).to_contain_text(long_name)
+            expect(card.locator('.joint-body > .warn')).to_contain_text(long_name)
+            assert unspaced.evaluate('document.documentElement.scrollWidth') <= width, f'a name with no space scrolls the Edit tab sideways at {width}'
+            if width == 1280:
+                assert no_sideways(unspaced, '.inspector'), 'a name with no space scrolls the edit panel sideways'
+        unspaced.evaluate('localStorage.clear()')
+        unspaced.close()
+
+
         lined_file = json.dumps({'format': 'woodworking-planner', 'version': 4, 'name': 'Lined', 'parts': [
             {'name': 'Leg', 'length': 700, 'width': 45, 'thickness': 45, 'pose': '+y+z+x'},
             {'name': 'Rail', 'length': 600, 'width': 80, 'thickness': 24, 'pose': '+x+y+z', 'x': 45, 'y': 600, 'z': 10},
