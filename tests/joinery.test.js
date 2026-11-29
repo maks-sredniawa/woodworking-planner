@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cutList, legacyPose, makePart, makeShape, totals, updatePart } from '../docs/app/src/model.js';
 import { setUnits } from '../docs/app/src/format.js';
-import { assemblyOverlaps, changeJoint, changePart, cutAllowances, cutJoint, hardwareList, hardwarePieces, jointCountRange, jointLimit, jointProblem, joineryXray, joinParts, suggestedSizes, updateJoint } from '../docs/app/src/joints.js';
+import { assemblyOverlaps, changeJoint, changePart, cutAllowances, cutJoint, hardwareList, hardwarePieces, jointCountRange, jointLimit, jointProblem, joineryXray, joinParts, suggestedSizes, tenonShoulders, updateJoint } from '../docs/app/src/joints.js';
 
 const leg = (fields = {}) => makePart({ name: 'Leg', length: 700, width: 45, thickness: 45, pose: legacyPose('yzx'), ...fields });
 const rail = (fields = {}) => makePart({ name: 'Rail', length: 600, width: 80, thickness: 24, pose: legacyPose('xyz'), x: 45, y: 600, z: 10, ...fields });
@@ -537,4 +537,15 @@ test('screw heads sit on the wood where each screw goes in, not on the top of th
   const { project } = joinParts({ name: 'Corner', parts: [housing, short], joints: [] }, 'screws', short.id, housing.id);
   const heads = hardwarePieces(project).filter((piece) => piece.type === 'head');
   assert.deepEqual(heads.map((head) => [head.owner, head.centre, head.normal]), [[housing.id, [340, 660, 22], [0, 1, 0]], [housing.id, [380, 620, 22], [0, 1, 0]]]);
+});
+
+test('the shoulders are measured where the tenon sits on the rail, the smaller first', () => {
+  const housing = leg();
+  const offset = rail({ z: 30 });
+  const { project, joint } = joinParts({ name: 'Offset', parts: [housing, offset], joints: [] }, 'tenon', housing.id, offset.id);
+  assert.equal(joint.thickness, 6);
+  assert.deepEqual(tenonShoulders(project, joint), { faces: [4.5, 13.5], edges: [10, 10] }, 'the 6 tenon is centred on the 15 where the rail meets the leg');
+  const centred = tenoned();
+  assert.deepEqual(tenonShoulders(centred, centred.joints[0]), { faces: [8, 8], edges: [10, 10] });
+  assert.equal(tenonShoulders(case_(), { kind: 'dowels', part: 'a', to: 'b' }), null);
 });

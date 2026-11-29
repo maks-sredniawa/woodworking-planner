@@ -57,6 +57,7 @@ import {
   suggestSizes,
   swingStop,
   swingingHinge,
+  tenonShoulders,
   touchingParts,
   updateJoint,
 } from './joints.js';
@@ -1012,12 +1013,15 @@ function dadoHelp(joint) {
   return `A groove ${len(blank(cut.part).thickness)} wide and ${len(cut.reach)} deep across ${partName(cut.to.id)}. ${partName(cut.part.id)} is cut ${len(cut.reach)} ${grows}.`;
 }
 
+function shoulderPair([smaller, larger], side) {
+  return len(smaller) === len(larger) ? `${len(smaller)} on each ${side}` : `${len(smaller)} and ${len(larger)} on the ${side}s`;
+}
+
 function tenonHelp(joint) {
   const cut = cutJoint(project, joint);
-  if (!cut) return '';
-  const size = blank(cut.part);
-  const shoulder = (whole, part) => len(Math.max(0, (whole - part) / 2));
-  return `Shoulders: ${shoulder(size.thickness, joint.thickness)} on each face, ${shoulder(size.width, joint.width)} on each edge. ${partName(cut.part.id)} is cut ${len(cut.reach)} longer at this end.`;
+  const shoulders = tenonShoulders(project, joint);
+  if (!cut || !shoulders) return '';
+  return `Shoulders: ${shoulderPair(shoulders.faces, 'face')}, ${shoulderPair(shoulders.edges, 'edge')}. ${partName(cut.part.id)} is cut ${len(cut.reach)} longer at this end.`;
 }
 
 const JOINT_FORMS = {
