@@ -190,6 +190,7 @@ function swingDrag(swing, invertSnap) {
   const next = updateJoint(dragStart.project, start.id, 'open', angle);
   if (!next) return;
   project = next;
+  forgetSuggested();
   placeView();
   const card = $('joints').querySelector(`[data-joint-card="${start.id}"]`);
   if (card) fillJointCard(card, jointById(project, start.id), selectedPart());
