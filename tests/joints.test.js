@@ -25,7 +25,7 @@ import {
   rotateAssembly,
   snapAssembly,
   swingLocked,
-  swingingHinge,
+  movingJoint,
   touchingParts,
   updateJoint,
   worldBounds,
@@ -140,8 +140,8 @@ test('moving the frame carries the open door with it, dragging the door swings i
   const open = updateJoint(closed, joint.id, 'open', 90);
   const moved = moveAssembly(open, joint.to, { x: 100 });
   assert.deepEqual(worldBounds(moved, joint.part).min, { x: 82, y: 0, z: 244 });
-  assert.equal(swingingHinge(open, joint.part)?.id, joint.id);
-  assert.equal(swingingHinge(open, joint.to), null);
+  assert.equal(movingJoint(open, joint.part)?.id, joint.id);
+  assert.equal(movingJoint(open, joint.to), null);
 });
 
 test('dragging an assembly snaps to where its open door stands, not where the door would be closed', () => {

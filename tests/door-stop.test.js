@@ -26,10 +26,10 @@ test('a hinge stops at the first piece in its way by default, and nothing is in 
 test('a wall beside the hinge stops the door at 90°, a whole degree, without overlapping it', () => {
   const wall = block('Wall', [-100, -18], [244, 700]);
   const { project, joint } = hungWith(wall);
-  assert.deepEqual(swingStop(project, joint.id), { angle: 90, by: wall.id });
+  assert.deepEqual(swingStop(project, joint.id), { at: 90, by: wall.id });
   const opened = changeJoint(project, joint.id, 'open', 150);
   assert.equal(opened.project.joints[0].open, 90);
-  assert.deepEqual(opened.stopped, { angle: 90, by: wall.id });
+  assert.deepEqual(opened.stopped, { at: 90, by: wall.id });
   assert.deepEqual(assemblyOverlaps(opened.project), []);
   assert.equal(changeJoint(project, joint.id, 'open', 60).stopped, undefined);
 });
@@ -38,14 +38,14 @@ test('a post in the swing stops the door where its front face reaches the post�
   const post = block('Post', [50, 100], [544, 600]);
   const { project, joint } = hungWith(post);
   const corner = Math.atan2(300, 100) - Math.asin(18 / Math.hypot(100, 300));
-  assert.deepEqual(swingStop(project, joint.id), { angle: Math.floor((corner * 180) / Math.PI), by: post.id });
-  assert.deepEqual(swingStop(project, joint.id).angle, 68);
+  assert.deepEqual(swingStop(project, joint.id), { at: Math.floor((corner * 180) / Math.PI), by: post.id });
+  assert.deepEqual(swingStop(project, joint.id).at, 68);
 });
 
 test('a piece against the front of the closed door keeps it from opening at all', () => {
   const blocker = block('Blocker', [100, 200], [262, 300]);
   const { project, joint } = hungWith(blocker);
-  assert.deepEqual(swingStop(project, joint.id), { angle: 0, by: blocker.id });
+  assert.deepEqual(swingStop(project, joint.id), { at: 0, by: blocker.id });
   assert.equal(changeJoint(project, joint.id, 'open', 45).project.joints[0].open, 0);
 });
 
@@ -64,7 +64,7 @@ test('pieces fixed to the door swing with it and are not in its way; a piece fix
   const { project: hinged, joint } = hungWith(knob);
   const fixed = joinParts(hinged, 'glue', knob.id, joint.part).project;
   assert.equal(swingStop(fixed, joint.id), null);
-  assert.deepEqual(swingStop(hinged, joint.id), { angle: 0, by: knob.id });
+  assert.deepEqual(swingStop(hinged, joint.id), { at: 0, by: knob.id });
 });
 
 test('a door already open past a piece is left where it is and warned about', () => {
@@ -88,7 +88,7 @@ test('a free-shape door stops at the wall where a board door of the same outline
   const leaf = updatePart(door(), 'shape', 'free');
   const wall = block('Wall', [-100, -18], [244, 700]);
   const { project, joint } = joinParts({ name: 'Cabinet', parts: [frame, leaf, wall], joints: [] }, 'hinge', leaf.id, frame.id);
-  assert.deepEqual(swingStop(project, joint.id), { angle: 90, by: wall.id });
+  assert.deepEqual(swingStop(project, joint.id), { at: 90, by: wall.id });
 });
 
 function roundDoorWith(...others) {
@@ -108,9 +108,9 @@ test('a round door swings past a block in the corner of its box and stops at one
   const stopped = roundDoorWith(rim);
   const stop = swingStop(stopped.project, stopped.joint.id);
   assert.equal(stop.by, rim.id);
-  assert.ok(stop.angle > 45 && stop.angle < 90, stop.angle);
+  assert.ok(stop.at > 45 && stop.at < 90, stop.at);
   const opened = changeJoint(stopped.project, stopped.joint.id, 'open', 90);
-  assert.equal(opened.project.joints[0].open, stop.angle);
+  assert.equal(opened.project.joints[0].open, stop.at);
   assert.deepEqual(assemblyOverlaps(opened.project), []);
 });
 
@@ -139,8 +139,8 @@ test('a narrow inset door whose corner would cut over 1 mm into the far side sto
   const over = (angle) => 100 * Math.cos(angle) + 18 * Math.sin(angle) - 100 - 1;
   let [low, high] = [0, Math.atan2(18, 100)];
   for (let i = 0; i < 40; i++) [low, high] = over((low + high) / 2) > 0 ? [low, (low + high) / 2] : [(low + high) / 2, high];
-  assert.deepEqual(swingStop(project, joint.id), { angle: Math.floor((low * 180) / Math.PI), by: right.id });
-  assert.equal(swingStop(project, joint.id).angle, 3);
+  assert.deepEqual(swingStop(project, joint.id), { at: Math.floor((low * 180) / Math.PI), by: right.id });
+  assert.equal(swingStop(project, joint.id).at, 3);
 });
 
 test('a flush inset door opened a few degrees grazes the far side without overlapping it', () => {
@@ -185,7 +185,7 @@ test('a piece in the swing still stops a flush inset door', () => {
   const { project, joint } = insetDoor(400, post);
   const stop = swingStop(project, joint.id);
   assert.equal(stop.by, post.id);
-  assert.ok(stop.angle > 0 && stop.angle < 90, stop.angle);
+  assert.ok(stop.at > 0 && stop.at < 90, stop.at);
 });
 
 test('a version 3 project with a flush inset door open 90° loads without being open past the far side', () => {
@@ -203,13 +203,13 @@ test('a door with cutting settings in the project stops the same, is laid out fl
   const { project, joint } = hungWith(wall);
   const cutting = { kerf: 4, trim: 2, stock: { 'pine:18': [{ length: 3000, width: 500, own: true }] } };
   const opened = changeJoint({ ...project, cutting }, joint.id, 'open', 150);
-  assert.deepEqual(opened.stopped, { angle: 90, by: wall.id });
+  assert.deepEqual(opened.stopped, { at: 90, by: wall.id });
   const laid = projectPieces(opened.project).find((piece) => piece.name === 'Door');
   assert.deepEqual([laid.length, laid.width, laid.thickness], [800, 400, 18]);
   const loaded = parseProject(serialize(opened.project));
   assert.deepEqual(loaded.cutting, cutting);
   assert.deepEqual([loaded.joints[0].stops, loaded.joints[0].open], [true, 90]);
-  assert.deepEqual(swingStop(loaded, loaded.joints[0].id).angle, 90);
+  assert.deepEqual(swingStop(loaded, loaded.joints[0].id).at, 90);
 });
 
 test('a swing drag finds the stop once at its start and reuses it on every move, even handed a fresh copy of the start each time', () => {

@@ -27,6 +27,8 @@ import {
   HINGE_TYPES,
   JOINT_GROUPS,
   JOINT_KINDS,
+  RUNNER_EXTENSIONS,
+  SLIDE_DIRECTIONS,
   changeJoint,
   changePart,
   changePosition,
@@ -48,17 +50,21 @@ import {
   jointProblem,
   jointRemoval,
   moveAssembly,
+  movesOn,
+  openLimit,
   partRemoval,
   placements,
   pocketThicknesses,
   problemTexts,
   removePart,
   shoulderSizes,
+  slideAxis,
+  slideDirections,
   snapAssembly,
   suggestedSizes,
   suggestSizes,
   swingStop,
-  swingingHinge,
+  movingJoint,
   touchingParts,
   turnAssembly,
   updateJoint,
@@ -72,6 +78,7 @@ import {
   ceilLen,
   dims,
   fieldText,
+  exactMm,
   floorLen,
   gaugeError,
   area,
@@ -166,7 +173,9 @@ const view = createScene($('viewport'), {
   onDrag: (event) => handleDrag(event),
   dragKind: (id) => {
     const mode = dragMode(project, id);
-    return mode === 'swing' ? { mode, axis: hingeAxis(project, swingingHinge(project, id).id) } : { mode };
+    if (mode === 'swing') return { mode, axis: hingeAxis(project, movingJoint(project, id).id) };
+    if (mode === 'slide') return { mode, axis: slideAxis(project, movingJoint(project, id).id) };
+    return { mode };
   },
 });
 
@@ -181,13 +190,24 @@ function swingTo(angle, limit, snapping, stop = null) {
   return clamp(caught ?? Math.round(angle / SWING_STEP_DEG) * SWING_STEP_DEG);
 }
 
+function slideTo(distance, limit, snapping, stop = null) {
+  const most = stop === null ? limit : Math.min(limit, stop);
+  const clamp = (value) => Math.min(most, Math.max(0, value));
+  const onGrid = (value, step) => exactMm(Math.round(value / step) * step);
+  if (!snapping) return clamp(onGrid(distance, units().fine));
+  const step = units().snap;
+  const caught = [0, limit, stop].find((each) => each !== null && each <= most && Math.abs(distance - each) <= step / 2);
+  return clamp(caught ?? onGrid(distance, step));
+}
+
 const jointById = (state, id) => (state.joints ?? []).find((joint) => joint.id === id);
 
-function swingDrag(swing, invertSnap) {
-  const start = jointById(dragStart.project, dragStart.hinge.id);
-  const angle = swingTo(start.open + swing, start.opensTo, snapOn !== invertSnap, dragStart.stop?.angle ?? null);
-  if (angle === jointById(project, start.id).open) return;
-  const next = updateJoint(dragStart.project, start.id, 'open', angle);
+function swingDrag(motion, invertSnap) {
+  const start = jointById(dragStart.project, dragStart.mover.id);
+  const moveTo = start.kind === 'runner' ? slideTo : swingTo;
+  const amount = moveTo(start.open + motion, openLimit(start), snapOn !== invertSnap, dragStart.stop?.at ?? null);
+  if (amount === jointById(project, start.id).open) return;
+  const next = updateJoint(dragStart.project, start.id, 'open', amount);
   if (!next) return;
   project = next;
   forgetSuggested();
@@ -198,10 +218,10 @@ function swingDrag(swing, invertSnap) {
   dropStaleStop();
 }
 
-const handleDrag = timed(({ phase, id, delta, vertical, invertSnap, swing }) => {
+const handleDrag = timed(({ phase, id, delta, vertical, invertSnap, swing, slide }) => {
   if (phase === 'start') {
-    const hinge = swingingHinge(project, id);
-    dragStart = { project, base: project, part: project.parts.find((part) => part.id === id), hinge, stop: hinge && swingStop(project, hinge.id) };
+    const mover = movingJoint(project, id);
+    dragStart = { project, base: project, part: project.parts.find((part) => part.id === id), mover, stop: mover && swingStop(project, mover.id) };
     showDragModes(vertical, snapOn !== invertSnap);
     return;
   }
@@ -211,8 +231,8 @@ const handleDrag = timed(({ phase, id, delta, vertical, invertSnap, swing }) => 
     dragStart.part = selectedPart();
     return;
   }
-  if (phase === 'move' && swing !== undefined) {
-    if (dragStart.hinge) swingDrag(swing, invertSnap);
+  if (phase === 'move' && (swing ?? slide) !== undefined) {
+    if (dragStart.mover) swingDrag(swing ?? slide, invertSnap);
     return;
   }
   if (phase === 'move') {
@@ -228,7 +248,7 @@ const handleDrag = timed(({ phase, id, delta, vertical, invertSnap, swing }) => 
     renderEditor();
     return;
   }
-  const { project: before, hinge } = dragStart;
+  const { project: before, mover } = dragStart;
   dragStart = null;
   showDragModes(liftOn, snapOn);
   if (project === before) return;
@@ -238,7 +258,7 @@ const handleDrag = timed(({ phase, id, delta, vertical, invertSnap, swing }) => 
   lastEdit = null;
   persist();
   render();
-  if (hinge) sayArrival(hinge.id);
+  if (mover) sayArrival(mover.id);
   else sayArrivedStops(shownStops(before));
 });
 
@@ -592,16 +612,19 @@ const partName = (id) => project.parts.find((part) => part.id === id)?.name || '
 const jointsOn = (id) => (project.joints ?? []).filter((joint) => joint.part === id || joint.to === id);
 const assemblyPinned = (id) => project.parts.some((part) => joinedTo(project, id).has(part.id) && part.locked);
 
-function openAngleOf(id) {
-  const hinge = swingingHinge(project, id);
-  return hinge?.part === id ? hinge.open : null;
+function openTextOf(id) {
+  const mover = movingJoint(project, id);
+  if (mover?.part !== id) return null;
+  if (mover.kind === 'runner') return mover.open ? `pulled out ${lenUnit(mover.open)}` : 'pushed in';
+  return mover.open ? `open ${num(mover.open)}°` : 'closed';
 }
 
 function jointTag(part) {
   const joints = jointsOn(part.id);
   if (!joints.length) return null;
-  const hinge = swingingHinge(project, part.id);
-  if (hinge?.part === part.id) return `Swings on ${partName(hinge.to)}${hinge.open ? ` · open ${num(hinge.open)}°` : ''}`;
+  const mover = movingJoint(project, part.id);
+  if (mover?.part === part.id && mover.kind === 'runner') return `Slides in ${partName(mover.to)}${mover.open ? ` · out ${lenUnit(mover.open)}` : ''}`;
+  if (mover?.part === part.id) return `Swings on ${partName(mover.to)}${mover.open ? ` · open ${num(mover.open)}°` : ''}`;
   const partners = new Set(joints.map((joint) => (joint.part === part.id ? joint.to : joint.part)));
   return partners.size === 1 ? `Joined to ${partName([...partners][0])}` : `Joined to ${partners.size} pieces`;
 }
@@ -613,7 +636,9 @@ function jointWarnings(part) {
   for (const joint of jointsOn(part.id)) {
     const problem = problemTexts(project, joint.id)?.nameless;
     if (!problem) continue;
-    if (joint.kind === 'hinge' && /, past .* at \d+°/.test(problem)) words.add('Open past a piece in its way');
+    if (joint.kind === 'runner' && /, past .* at /.test(problem)) words.add('Pulled out past a piece in its way');
+    else if (joint.kind === 'runner') words.add(/Can’t slide/.test(problem) ? 'Runners can’t slide' : /longer than/.test(problem) ? 'Runners too long' : 'Runners don’t fit the gap');
+    else if (joint.kind === 'hinge' && /, past .* at \d+°/.test(problem)) words.add('Open past a piece in its way');
     else if (joint.kind === 'hinge') words.add(/thick/.test(problem) ? 'Too thin for concealed hinges' : 'Hinge can’t swing');
     else if (/no longer touches/.test(problem)) words.add('Joint no longer touches');
     else if (/^Only a board/.test(problem)) words.add('Not a board');
@@ -688,12 +713,12 @@ function renderSelectionChip() {
   const chip = $('view-sel');
   chip.hidden = !part;
   if (!part) return;
-  const open = openAngleOf(part.id);
-  const stop = open === null ? null : restingStop(swingingHinge(project, part.id));
+  const open = openTextOf(part.id);
+  const stop = open === null ? null : restingStop(movingJoint(project, part.id));
   chip.replaceChildren(
     ...(part.locked ? ['🔒 '] : []),
     element('b', '', part.name || 'Unnamed'),
-    ` · ${open === null ? sizeText(part) : open ? `open ${num(open)}°` : 'closed'}${stop ? ` · stopped by ${partName(stop.by)}` : ''}`,
+    ` · ${open ?? sizeText(part)}${stop ? ` · stopped by ${partName(stop.by)}` : ''}`,
   );
 }
 
@@ -1146,6 +1171,18 @@ const JOINT_FORMS = {
     { group: 'duo', select: ['edge', 'Hinge edge', (joint) => Object.fromEntries(hingeEdges(project, joint).map((edge) => [edge, EDGES[edge]]))], fields: [['opensTo', 'Opens up to (°)', 'deg']] },
     { check: ['stops', 'Stops at the first piece in its way'] },
   ],
+  runner: [
+    { swing: true },
+    {
+      group: 'duo',
+      select: ['direction', 'Slides out to the', (joint) => Object.fromEntries(slideDirections(project, joint).map((direction) => [direction, SLIDE_DIRECTIONS[direction]]))],
+      fields: [['length', 'Runner length (mm)', 'length']],
+    },
+    { select: ['extension', 'Extension', () => RUNNER_EXTENSIONS] },
+    { group: 'duo', fields: [['thickness', 'Thickness (mm)', 'length'], ['height', 'Height (mm)', 'length']] },
+    { legend: 'Screws for each runner', group: 'trio', fields: [['screwsEach', 'Screws', 'whole'], ['screwDiameter', 'Diameter (mm)', 'gauge'], ['screwLength', 'Length (mm)', 'length']] },
+    { check: ['stops', 'Stops at the first piece in its way'] },
+  ],
 };
 
 function pocketHelp(joint) {
@@ -1163,37 +1200,43 @@ function faceOptions(joint) {
 
 const faceWord = (joint) => FACES[jointFace(project, joint)]?.replace(' face', '').toLowerCase();
 
-function restingStop(hinge) {
-  const stop = hinge && swingStop(project, hinge.id);
-  return stop && hinge.open === stop.angle ? stop : null;
+function restingStop(mover) {
+  const stop = mover && swingStop(project, mover.id);
+  return stop && mover.open === stop.at ? stop : null;
 }
 
+const stopWhere = (joint, stop) => (joint.kind === 'runner' ? lenUnit(stop.at) : `${num(stop.at)}°`);
+
 function stopNote(joint) {
-  const stop = joint.kind === 'hinge' && restingStop(joint);
+  const stop = movesOn(joint) && restingStop(joint);
   if (!stop) return '';
-  if (stop.angle === 0) return `Can’t open: ${partName(stop.by)} is in the way.`;
-  return `Stopped by ${partName(stop.by)} at ${num(stop.angle)}°. The hinge itself opens to ${num(joint.opensTo)}°.`;
+  if (stop.at === 0) return `Can’t ${joint.kind === 'runner' ? 'pull out' : 'open'}: ${partName(stop.by)} is in the way.`;
+  const limit = joint.kind === 'runner' ? `The runners themselves pull out ${lenUnit(openLimit(joint))}.` : `The hinge itself opens to ${num(joint.opensTo)}°.`;
+  return `Stopped by ${partName(stop.by)} at ${stopWhere(joint, stop)}. ${limit}`;
 }
 
 function stopAnnouncement(joint) {
-  const stop = joint?.kind === 'hinge' && restingStop(joint);
+  const stop = movesOn(joint) && restingStop(joint);
   if (!stop) return '';
-  const door = partName(joint.part);
-  if (stop.angle === 0) return `${door} can’t open: ${partName(stop.by)} is in the way.`;
-  return `${door} stopped by ${partName(stop.by)} at ${num(stop.angle)}°.`;
+  const moved = partName(joint.part);
+  if (stop.at === 0) return `${moved} can’t ${joint.kind === 'runner' ? 'pull out' : 'open'}: ${partName(stop.by)} is in the way.`;
+  return `${moved} stopped by ${partName(stop.by)} at ${stopWhere(joint, stop)}.`;
 }
 
 const JOINT_ERRORS = {
   deg: 'Enter an angle from 1° to 270°.',
   open: 'Enter an angle from 0° up to how far it opens.',
+  pulled: 'Enter a distance from 0 up to how far the runners pull out.',
   apart: 'These pieces no longer touch, so there are no sizes to suggest.',
 };
 
-const lockedMoveMessage = (piece) => `That would swing ${piece.name || 'Unnamed'}, which is locked. Unlock ${piece.name || 'Unnamed'} first.`;
+const lockedMoveMessage = (piece, kind = 'hinge') =>
+  `That would ${kind === 'runner' ? 'slide' : 'swing'} ${piece.name || 'Unnamed'}, which is locked. Unlock ${piece.name || 'Unnamed'} first.`;
 
 function jointTitle(joint, part) {
   const other = partName(joint.part === part.id ? joint.to : joint.part);
   if (joint.kind === 'hinge') return joint.part === part.id ? `Hinge · swings on ${other}` : `Hinge · carries ${other}`;
+  if (joint.kind === 'runner') return joint.part === part.id ? `Drawer runners · slides in ${other}` : `Drawer runners · carries ${other}`;
   const goesIn = joint.part === part.id;
   if (joint.kind === 'dado') return goesIn ? `Dado · into ${other}` : `Dado · houses ${other}`;
   if (joint.kind === 'tenon') return goesIn ? `Mortise and tenon · into ${other}` : `Mortise and tenon · takes ${other}`;
@@ -1219,6 +1262,10 @@ function jointSummary(joint) {
   if (joint.kind === 'hinge') {
     const type = joint.hingeType === 'concealed' ? 'concealed, 35 mm cup' : `${joint.hingeType} ${lenUnit(joint.size)}`;
     return `${joint.count} × ${type} · open ${num(joint.open)}°${restingStop(joint) ? ' · stopped' : ''}`;
+  }
+  if (joint.kind === 'runner') {
+    const extension = joint.extension === 'full' ? 'full extension' : '3/4 extension';
+    return `${lenUnit(joint.length)} ${extension} · ${joint.open ? `out ${lenUnit(joint.open)}` : 'pushed in'}${restingStop(joint) ? ' · stopped' : ''}`;
   }
   return '';
 }
@@ -1282,16 +1329,18 @@ function jointButton(joint, act, text, className = '') {
 }
 
 function swingControls(joint) {
+  const slides = joint.kind === 'runner';
   const box = element('div', 'swing');
-  const range = Object.assign(document.createElement('input'), { type: 'range', min: '0', step: '1' });
-  range.setAttribute('aria-label', 'Open angle');
+  const range = Object.assign(document.createElement('input'), { type: 'range', min: '0', step: slides ? String(units().fine) : '1' });
+  range.setAttribute('aria-label', slides ? 'Pulled out' : 'Open angle');
   Object.assign(range.dataset, { jf: 'open', joint: joint.id });
-  const number = jointInput(joint, 'open', 'deg');
-  number.min = '0';
-  number.setAttribute('aria-label', 'Open (°)');
+  const number = jointInput(joint, 'open', slides ? 'length' : 'deg');
+  if (!slides) number.min = '0';
+  const label = slides ? `Pulled out (${unitName()})` : 'Open (°)';
+  number.setAttribute('aria-label', label);
   const buttons = element('div', 'duo');
-  buttons.append(jointButton(joint, 'close', 'Close'), jointButton(joint, 'open-full', 'Open fully'));
-  box.append(element('label', '', 'Open (°)'), range, number, buttons, element('p', 'help stop-note'));
+  buttons.append(jointButton(joint, 'close', slides ? 'Push in' : 'Close'), jointButton(joint, 'open-full', slides ? 'Pull out fully' : 'Open fully'));
+  box.append(element('label', '', label), range, number, buttons, element('p', 'help stop-note'));
   return box;
 }
 
@@ -1410,11 +1459,11 @@ function rereadChangedWarnings(list, before) {
 }
 
 function fillCardFields(card, joint) {
-  const stuck = joint.kind === 'hinge' && dragMode(project, joint.part) !== 'swing';
+  const stuck = movesOn(joint) && dragMode(project, joint.part) !== (joint.kind === 'runner' ? 'slide' : 'swing');
   for (const control of card.querySelectorAll('[data-jf]')) {
     const field = control.dataset.jf;
     if (field === 'open') {
-      control.max = String(joint.opensTo);
+      control.max = String(openLimit(joint));
       control.disabled = stuck;
     }
     if (joint.kind === 'tenon' && field === 'length') control.disabled = joint.through;
@@ -1459,7 +1508,7 @@ function showSuggest(card, joint) {
 function fillCardActions(card, joint) {
   showSuggest(card, joint);
   const removal = jointRemoval(project, joint.id);
-  offWithReason(card.querySelector('[data-jf-act="remove"]'), removal.refused && lockedMoveMessage(removal.piece));
+  offWithReason(card.querySelector('[data-jf-act="remove"]'), removal.refused && lockedMoveMessage(removal.piece, joint.kind));
 }
 
 function fillJointCard(card, joint, part) {
@@ -1485,7 +1534,7 @@ function forgetSuggested() {
 
 function renderJoints(part) {
   const joints = jointsOn(part.id);
-  const shape = [part.id, ...joints.map((joint) => `${joint.id}:${joint.hingeType ?? ''}:${hingeEdges(project, joint).join()}:${jointFaces(project, joint).join()}`)].join('|');
+  const shape = [part.id, ...joints.map((joint) => `${joint.id}:${joint.hingeType ?? ''}:${hingeEdges(project, joint).join()}:${slideDirections(project, joint).join()}:${jointFaces(project, joint).join()}`)].join('|');
   const list = $('joints');
   if (shape !== jointsShape) {
     jointsShape = shape;
@@ -1501,8 +1550,11 @@ function renderJoints(part) {
   forgetSuggested();
   $('joints-empty').hidden = joints.length > 0;
   const touching = touchingParts(project.parts, part.id);
-  $('swing-help').hidden = dragMode(project, part.id) !== 'swing';
-  $('swing-help').textContent = swingingHinge(project, part.id)?.stops === false ? PASS_THROUGH_HELP : STOP_HELP;
+  const mode = dragMode(project, part.id);
+  const passes = movingJoint(project, part.id)?.stops === false;
+  $('swing-help').hidden = mode !== 'swing' && mode !== 'slide';
+  if (mode === 'slide') $('swing-help').textContent = passes ? SLIDE_THROUGH_HELP : SLIDE_STOP_HELP;
+  else $('swing-help').textContent = passes ? PASS_THROUGH_HELP : STOP_HELP;
   $('joints-none').hidden = touching.length > 0 || joints.length > 0;
   $('joint-add-open').hidden = touching.length === 0;
   $('joint-add-open').setAttribute('aria-expanded', String(addingJoint));
@@ -1513,6 +1565,8 @@ function renderJoints(part) {
 
 const PASS_THROUGH_HELP = $('swing-help').textContent;
 const STOP_HELP = 'Drag this piece in the 3D view to swing it; drag the piece it hangs on to move both. It stops at the first piece in its way.';
+const SLIDE_STOP_HELP = 'Drag this piece in the 3D view to pull it out on its runners; drag the piece it runs in to move both. It stops at the first piece in its way.';
+const SLIDE_THROUGH_HELP = 'Drag this piece in the 3D view to pull it out on its runners; drag the piece it runs in to move both. The slide is not checked against other pieces: any it passes through are flagged as overlapping.';
 
 function focusKeyOf(node) {
   if (node.dataset.jf) return `[data-jf="${node.dataset.jf}"][data-joint="${node.dataset.joint}"]${node.type === 'range' ? '[type="range"]' : ''}`;
@@ -1543,6 +1597,7 @@ function renderJointAdd(part, touching) {
 
 function joinNote(joint, part, other) {
   if (joint.kind === 'hinge') return `${part.name || 'This piece'} will swing on ${other.name || 'it'}.`;
+  if (joint.kind === 'runner') return `${part.name || 'This piece'} will slide out of ${other.name || 'it'} on a pair of runners.`;
   if (joint.kind === 'pocketScrews') return `Pockets are drilled in ${partName(joint.part)}; the screws go into ${partName(joint.to)}.`;
   if (joint.kind === 'dowels') return 'Holes are drilled in both pieces.';
   if (joint.kind === 'tenon') return `${partName(joint.part)} gets the tenon. The mortise is cut in ${partName(joint.to)}.`;
@@ -1619,10 +1674,10 @@ function jointSizeError(control) {
 }
 
 function refusalMessage({ refused, piece, reason }, control) {
-  if (refused === 'locked') return lockedMoveMessage(piece);
+  if (refused === 'locked') return lockedMoveMessage(piece, jointKind(control));
   if (refused === 'apart') return JOINT_ERRORS.apart;
   if (reason) return reason;
-  if (control.dataset.jf === 'open') return JOINT_ERRORS.open;
+  if (control.dataset.jf === 'open') return jointKind(control) === 'runner' ? JOINT_ERRORS.pulled : JOINT_ERRORS.open;
   if (['count', 'whole'].includes(control.dataset.check)) return jointCountError(control);
   if (control.dataset.check === 'gauge') return gaugeError(jointLimit(jointKind(control), control.dataset.jf));
   return JOINT_ERRORS[control.dataset.check] ?? jointSizeError(control);
@@ -1687,10 +1742,10 @@ function sayArrival(jointId, heldBack = false) {
 }
 
 function shownStops(state) {
-  const hinges = (state.joints ?? []).filter((joint) => joint.kind === 'hinge' && (joint.part === selectedId || joint.to === selectedId));
-  return new Map(hinges.map((hinge) => {
-    const stop = swingStop(state, hinge.id);
-    return [hinge.id, stop && hinge.open === stop.angle ? `${stop.by}@${stop.angle}` : null];
+  const movers = (state.joints ?? []).filter((joint) => movesOn(joint) && (joint.part === selectedId || joint.to === selectedId));
+  return new Map(movers.map((mover) => {
+    const stop = swingStop(state, mover.id);
+    return [mover.id, stop && mover.open === stop.at ? `${stop.by}@${stop.at}` : null];
   }));
 }
 
@@ -1762,7 +1817,7 @@ $('joints').addEventListener('click', keepingFocus((event) => {
     saySuggested(joint.id);
     return;
   }
-  const result = changeJoint(project, joint.id, 'open', act === 'close' ? 0 : joint.opensTo);
+  const result = changeJoint(project, joint.id, 'open', act === 'close' ? 0 : openLimit(joint));
   if (result.project && jointById(result.project, joint.id).open !== joint.open) commit(result.project);
   sayArrival(joint.id, result.stopped);
 }));
@@ -1892,16 +1947,17 @@ function renderButtons() {
     offWithReason(button, lock);
     button.title ||= hint;
   }
-  const swings = Boolean(selectedId) && dragMode(project, selectedId) === 'swing';
-  $('view-hint').textContent = swings ? SWING_HINT : MOVE_HINT;
+  const mode = selectedId ? dragMode(project, selectedId) : 'none';
+  $('view-hint').textContent = mode === 'swing' ? SWING_HINT : mode === 'slide' ? SLIDE_HINT : MOVE_HINT;
 }
 
 const MOVE_HINT = document.querySelector('.view-hint').textContent;
 const TURN_HINTS = new Map([...document.querySelectorAll('.move-tools [data-rotate]')].map((button) => [button, button.title]));
 const SWING_HINT = 'Drag the picked piece to swing it on its hinge · drag the piece it hangs on to move both · drag elsewhere to turn the view';
+const SLIDE_HINT = 'Drag the picked piece to pull it out on its runners · drag the piece it runs in to move both · drag elsewhere to turn the view';
 
 function sceneExtras() {
-  const hinge = selectedId && swingingHinge(project, selectedId);
+  const hinge = selectedId && movingJoint(project, selectedId);
   return {
     placements: placements(project),
     hardware: hardwarePieces(project),

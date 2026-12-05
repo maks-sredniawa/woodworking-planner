@@ -150,6 +150,7 @@ export const JOINT_KINDS = {
   glue: 'Glue',
   bracket: 'Angle bracket',
   hinge: 'Hinge',
+  runner: 'Drawer runners',
   dado: 'Dado',
   tenon: 'Mortise and tenon',
   dowels: 'Dowels',
@@ -162,7 +163,7 @@ export const JOINT_GROUPS = {
   Fixings: ['screws', 'nails', 'pocketScrews', 'glue'],
   'Plates and brackets': ['bracket', 'mendingPlate', 'cornerPlate'],
   'Cut joints': ['dado', 'tenon', 'dowels'],
-  Moving: ['hinge'],
+  Moving: ['hinge', 'runner'],
 };
 
 const CUT_KINDS = ['dado', 'tenon', 'dowels'];
@@ -171,6 +172,10 @@ const GOES_IN = { dado: ['length', 'width'], tenon: ['length'] };
 export const HINGE_TYPES = { butt: 'Butt', concealed: 'Concealed (35 mm cup)', piano: 'Piano' };
 export const FACES = { '-z': 'Back face', '-y': 'Bottom face', '-x': 'Left face', '+x': 'Right face', '+y': 'Top face', '+z': 'Front face' };
 export const EDGES = { '-x': 'Left edge', '+x': 'Right edge', '-y': 'Bottom edge', '+y': 'Top edge', '-z': 'Back edge', '+z': 'Front edge' };
+export const SLIDE_DIRECTIONS = { '+z': 'Front', '-z': 'Back', '+x': 'Right', '-x': 'Left' };
+export const RUNNER_EXTENSIONS = { full: 'Full extension', threeQuarter: '3/4 extension' };
+const RUNNER_ITEMS = { full: 'Full-extension drawer runner', threeQuarter: '3/4-extension drawer runner' };
+const RUNNER_PLAY_MM = 0.5;
 
 const CONCEALED_CUP_MM = 35;
 const CONCEALED_DOOR_MM = 16;
@@ -221,6 +226,10 @@ const KITS = {
     dowel: (thinner) => (thinner < 15 ? [6, 30] : thinner <= 25 ? [8, 40] : [10, 50]),
     dowelLengths: [20, 25, 30, 35, 40, 50, 60],
     dowelEvery: 50,
+    runnerLengths: [250, 300, 350, 400, 450, 500, 550, 600],
+    runnerThickness: 12.7,
+    runnerHeight: 45,
+    runnerScrew: [3.5, 16],
   },
   in: {
     screwLengths: inchList([3 / 8, 1 / 2, 5 / 8, 3 / 4, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4]),
@@ -262,6 +271,10 @@ const KITS = {
     dowel: (thinner) => (thinner < inch(5 / 8) ? [inch(1 / 4), inch(1.25)] : thinner <= inch(1) ? [inch(3 / 8), inch(1.5)] : [inch(1 / 2), inch(2)]),
     dowelLengths: inchList([1, 1.25, 1.5, 2, 2.5]),
     dowelEvery: inch(2),
+    runnerLengths: inchList([10, 12, 14, 16, 18, 20, 22, 24]),
+    runnerThickness: inch(1 / 2),
+    runnerHeight: inch(1.75),
+    runnerScrew: [3.5, inch(5 / 8)],
   },
 };
 
@@ -323,6 +336,26 @@ function defaultEdge(part, to, touch) {
   const distance = (edge) => Math.abs(edgeCoordinate(part, edge) - centre(edgeAxis(edge)));
   return candidates.reduce((best, edge) => (distance(edge) < distance(best) - TOUCH_MM ? edge : best));
 }
+
+export const movesOn = (joint) => joint?.kind === 'hinge' || joint?.kind === 'runner';
+export const runnerTravel = (joint) => (joint.extension === 'threeQuarter' ? exactMm(joint.length * 0.75) : joint.length);
+export const openLimit = (joint) => (joint.kind === 'runner' ? runnerTravel(joint) : joint.opensTo);
+
+const slideOptions = (touch) => Object.keys(SLIDE_DIRECTIONS).filter((direction) => edgeAxis(direction) !== touch.axis);
+
+export function slideDirections(project, joint) {
+  const part = findPart(project, joint.part);
+  const to = findPart(project, joint.to);
+  const touch = part && to && contact(to, part);
+  return touch ? slideOptions(touch) : [];
+}
+
+function defaultDirection(part, to, touch) {
+  const gap = (direction) => Math.abs(edgeCoordinate(part, direction) - edgeCoordinate(to, direction));
+  return slideOptions(touch).reduce((best, direction) => (gap(direction) < gap(best) - TOUCH_MM ? direction : best));
+}
+
+const slideDirectionOf = (joint, part, to, touch) => (slideOptions(touch).includes(joint.direction) ? joint.direction : defaultDirection(part, to, touch));
 
 const hingeAxisOf = (touch, edge) => AXES.find((axis) => axis !== touch.axis && axis !== edgeAxis(edge));
 
@@ -560,6 +593,24 @@ function hingeDefaults(meet, part, to) {
   return { hingeType: 'butt', edge, open: 0, stops: true, ...hingeTypeDefaults('butt', edgeLength, part, to) };
 }
 
+function runnerSizes(part, to, direction) {
+  const kit = kitOf(part, to);
+  const [screwDiameter, screwLength] = kit.runnerScrew;
+  return {
+    length: largestUpTo(kit.runnerLengths, extents(part)[edgeAxis(direction)]),
+    thickness: kit.runnerThickness,
+    height: kit.runnerHeight,
+    screwsEach: 6,
+    screwDiameter,
+    screwLength,
+  };
+}
+
+function runnerDefaults(meet, part, to) {
+  const direction = defaultDirection(part, to, meet);
+  return { direction, extension: 'full', ...runnerSizes(part, to, direction), open: 0, stops: true };
+}
+
 const every = (length, spacing) => Math.max(2, Math.ceil(exactMm(length / spacing)));
 
 const DEFAULTS = {
@@ -594,6 +645,7 @@ const DEFAULTS = {
     };
   },
   hinge: hingeDefaults,
+  runner: runnerDefaults,
   dado: (meet, part, to) => {
     const { dadoStep } = kitOf(part, to);
     return { depth: Math.max(dadoStep, roundTo(woodDepth(to, part) / 3, dadoStep)), glued: true };
@@ -847,26 +899,29 @@ function fixedPath(project, from, to, skip) {
   return steps;
 }
 
-function jamReason(project, hinge, why) {
-  const part = findPart(project, hinge.part);
-  const to = findPart(project, hinge.to);
-  if (why === 'apart') return `Can’t swing: ${nameOf(part)} no longer touches ${nameOf(to)}.`;
-  const path = fixedPath(project, hinge.part, hinge.to, hinge) ?? [];
+function jamReason(project, mover, why) {
+  const part = findPart(project, mover.part);
+  const to = findPart(project, mover.to);
+  const cant = mover.kind === 'runner' ? 'Can’t slide' : 'Can’t swing';
+  if (why === 'apart') return `${cant}: ${nameOf(part)} no longer touches ${nameOf(to)}.`;
+  const path = fixedPath(project, mover.part, mover.to, mover) ?? [];
   const between = path.slice(1).map((step) => nameOf(findPart(project, step.from)));
-  const fixed = path.every((step) => step.joint.kind !== 'hinge');
+  const fixed = path.every((step) => !movesOn(step.joint));
   const verb = fixed ? 'fixed' : 'held';
   const through = between.length ? ` through ${between.join(' and ')}` : '';
-  return `Can’t swing: ${nameOf(part)} is also ${verb} to ${nameOf(to)}${through}.`;
+  return `${cant}: ${nameOf(part)} is also ${verb} to ${nameOf(to)}${through}.`;
 }
+
+const translation = (direction, distance) => ({ m: IDENTITY.m, o: direction.map((value) => value * distance) });
 
 export function mechanism(project) {
   const groups = unionFind();
-  for (const joint of jointsOf(project)) if (joint.kind !== 'hinge') groups.union(joint.part, joint.to);
+  for (const joint of jointsOf(project)) if (!movesOn(joint)) groups.union(joint.part, joint.to);
   const tree = unionFind();
   const hangsOn = new Map();
-  const hinges = new Map();
+  const movers = new Map();
   for (const joint of jointsOf(project)) {
-    if (joint.kind !== 'hinge') continue;
+    if (!movesOn(joint)) continue;
     const part = findPart(project, joint.part);
     const to = findPart(project, joint.to);
     if (!part || !to) continue;
@@ -876,10 +931,16 @@ export function mechanism(project) {
     let jam = null;
     if (!touch) jam = 'apart';
     else if (frame === leaf || hangsOn.has(leaf) || tree.find(frame) === tree.find(leaf)) jam = 'held';
-    const edge = touch && edgeAxis(joint.edge) !== touch.axis ? joint.edge : touch && defaultEdge(part, to, touch);
-    const line = touch && hingeLine(part, touch, edge);
-    const info = { joint, line, edge, jammed: jam && jamReason(project, joint, jam), frame };
-    hinges.set(joint.id, info);
+    const jammed = jam && jamReason(project, joint, jam);
+    let info;
+    if (joint.kind === 'runner') {
+      const direction = touch && slideDirectionOf(joint, part, to, touch);
+      info = { joint, direction, slide: direction && unit(edgeAxis(direction), edgeSign(direction)), jammed, frame };
+    } else {
+      const edge = touch && edgeAxis(joint.edge) !== touch.axis ? joint.edge : touch && defaultEdge(part, to, touch);
+      info = { joint, line: touch && hingeLine(part, touch, edge), edge, jammed, frame };
+    }
+    movers.set(joint.id, info);
     if (jam) continue;
     hangsOn.set(leaf, info);
     tree.union(frame, leaf);
@@ -888,14 +949,13 @@ export function mechanism(project) {
   const placementOf = (group) => {
     if (placed.has(group)) return placed.get(group);
     const info = hangsOn.get(group);
-    const result = info
-      ? compose(placementOf(info.frame), rotationAbout(info.line.origin, info.line.direction, info.joint.open))
-      : IDENTITY;
+    const motion = info && (info.slide ? translation(info.slide, info.joint.open) : rotationAbout(info.line.origin, info.line.direction, info.joint.open));
+    const result = info ? compose(placementOf(info.frame), motion) : IDENTITY;
     placed.set(group, result);
     return result;
   };
   return {
-    hinges,
+    movers,
     placement: (id) => placementOf(groups.find(id)),
     hangsOn: (id) => hangsOn.get(groups.find(id))?.joint ?? null,
     frameOf: (info) => placementOf(info.frame),
@@ -916,21 +976,24 @@ export function worldBounds(project, id, placement = mechanism(project).placemen
   return { min: pick(Math.min), max: pick(Math.max) };
 }
 
-export function swingingHinge(project, id) {
+export function movingJoint(project, id) {
   return mechanism(project).hangsOn(id);
 }
 
 export function jointProblem(project, jointId) {
   const joint = jointsOf(project).find((each) => each.id === jointId);
   if (!joint) return null;
-  if (joint.kind === 'hinge') {
-    const jammed = mechanism(project).hinges.get(jointId)?.jammed;
-    if (jammed) return jammed;
+  if (movesOn(joint)) {
+    const info = mechanism(project).movers.get(jointId);
+    if (info?.jammed) return info.jammed;
     const stop = swingStop(project, jointId);
-    if (stop && joint.open > stop.angle) {
+    if (stop && joint.open > stop.at) {
       const by = nameOf(findPart(project, stop.by));
-      return `${nameOf(findPart(project, joint.part))} is open ${num(joint.open)}°, past ${by} at ${num(stop.angle)}°. Close it to ${num(stop.angle)}° or move ${by}.`;
+      const moved = nameOf(findPart(project, joint.part));
+      if (joint.kind === 'runner') return `${moved} is pulled out ${lenUnit(joint.open)}, past ${by} at ${lenUnit(stop.at)}. Push it in to ${lenUnit(stop.at)} or move ${by}.`;
+      return `${moved} is open ${num(joint.open)}°, past ${by} at ${num(stop.at)}°. Close it to ${num(stop.at)}° or move ${by}.`;
     }
+    if (joint.kind === 'runner') return info?.slide ? runnerProblem(project, joint, info) : null;
     const door = findPart(project, joint.part);
     const touch = door && findPart(project, joint.to) && contact(findPart(project, joint.to), door);
     if (joint.hingeType === 'concealed' && touch && thickness(door) < CONCEALED_DOOR_MM) {
@@ -950,6 +1013,48 @@ export function jointProblem(project, jointId) {
   if (joint.kind === 'bracket') {
     const corner = insideCorner(to, part);
     return corner && screwsTooLong(joint.screwLength, bracketHolds(corner, part, to));
+  }
+  return null;
+}
+
+const SIDE_NAMES = { x: ['left', 'right'], z: ['back', 'front'] };
+
+function runnerFootprint(project, joint, info) {
+  const part = findPart(project, joint.part);
+  const box = worldBounds(project, part.id, mechanism(withJoint(project, { ...joint, open: 0 })).placement(part.id));
+  const along = edgeAxis(info.direction);
+  const front = edgeSign(info.direction) > 0 ? box.max[along] : box.min[along];
+  const back = front - edgeSign(info.direction) * joint.length;
+  return { box, along, across: thirdAxis(along, 'y'), run: [Math.min(front, back), Math.max(front, back)], rise: [box.min.y, box.min.y + joint.height] };
+}
+
+function runnerSides(project, joint, info) {
+  const { box, along, across, run, rise } = runnerFootprint(project, joint, info);
+  const moving = new Set(movingParts(project, joint.id).map((part) => part.id));
+  const mech = mechanism(project);
+  const beside = project.parts
+    .filter((part) => !moving.has(part.id))
+    .map((part) => ({ part, box: worldBounds(project, part.id, mech.placement(part.id)) }))
+    .filter(({ box: other }) => overlapIn([other.min[along], other.max[along]], run) > TOUCH_MM && overlapIn([other.min.y, other.max.y], rise) > TOUCH_MM);
+  return [-1, 1].map((side, i) => {
+    const face = side < 0 ? box.min[across] : box.max[across];
+    const gaps = beside
+      .map(({ part, box: other }) => ({ part, gap: exactMm(side < 0 ? face - other.max[across] : other.min[across] - face), reach: side < 0 ? other.min[across] < face - TOUCH_MM : other.max[across] > face + TOUCH_MM }))
+      .filter(({ gap, reach }) => reach && gap > -TOUCH_MM);
+    const nearest = gaps.sort((a, b) => a.gap - b.gap)[0];
+    return { name: SIDE_NAMES[across][i], by: nearest?.part ?? null, gap: nearest ? Math.max(0, nearest.gap) : null };
+  });
+}
+
+function runnerProblem(project, joint, info) {
+  const part = findPart(project, joint.part);
+  const depth = extents(part)[edgeAxis(info.direction)];
+  if (joint.length > depth + TOUCH_MM) return `The runners (${lenUnit(joint.length)}) are longer than ${nameOf(part)} is deep (${lenUnit(depth)}). Use shorter runners.`;
+  for (const side of runnerSides(project, joint, info)) {
+    const needs = `the runners are ${lenUnit(joint.thickness)} thick`;
+    if (!side.by) return `Nothing beside the ${side.name} of ${nameOf(part)} to fix a runner to: ${needs}.`;
+    if (side.gap < joint.thickness - RUNNER_PLAY_MM) return `No room for the ${side.name} runner: ${nameOf(side.by)} is ${lenUnit(side.gap)} from ${nameOf(part)}, and ${needs}.`;
+    if (side.gap > joint.thickness + RUNNER_PLAY_MM) return `The ${side.name} runner can’t reach ${nameOf(side.by)}: it is ${lenUnit(side.gap)} from ${nameOf(part)}, and ${needs}.`;
   }
   return null;
 }
@@ -1058,14 +1163,14 @@ export function joinParts(project, kind, pickedId, otherId) {
   }
   const mech = mechanism(project);
   for (const piece of [part, to]) {
-    const hinge = mech.hangsOn(piece.id);
-    if (hinge && !isIdentity(mech.placement(piece.id))) {
-      return { error: `${nameOf(piece)} is open ${num(openAngle(project, piece.id))}°. Close it first to join anything to it.` };
-    }
+    if (mech.hangsOn(piece.id) && !isIdentity(mech.placement(piece.id))) return { error: openRefusal(project, piece) };
   }
-  if (kind === 'hinge' && mech.hangsOn(partId)) {
-    const hinge = mech.hangsOn(partId);
-    return { error: `${nameOf(part)} already swings on a hinge on ${nameOf(findPart(project, hinge.to))}. A piece can swing on only one.` };
+  if (movesOn({ kind }) && mech.hangsOn(partId)) {
+    const mover = mech.hangsOn(partId);
+    const on = nameOf(findPart(project, mover.to));
+    if (kind === 'hinge' && mover.kind === 'hinge') return { error: `${nameOf(part)} already swings on a hinge on ${on}. A piece can swing on only one.` };
+    const already = mover.kind === 'hinge' ? `swings on a hinge on ${on}` : `slides on runners in ${on}`;
+    return { error: `${nameOf(part)} already ${already}. A piece can move on only one hinge or set of runners.` };
   }
   const meet = meeting(part, to);
   if (!meet) return { error: 'These pieces don’t touch. Move them together first.' };
@@ -1083,11 +1188,14 @@ export function joinParts(project, kind, pickedId, otherId) {
   return { project: { ...project, joints: [...joints, joint] }, joint };
 }
 
-function openAngle(project, id) {
-  let total = 0;
+function openRefusal(project, piece) {
   const mech = mechanism(project);
-  for (let hinge = mech.hangsOn(id); hinge; hinge = mech.hangsOn(hinge.to)) total = Math.max(total, hinge.open);
-  return total;
+  const chain = [];
+  for (let mover = mech.hangsOn(piece.id); mover; mover = mech.hangsOn(mover.to)) chain.push(mover);
+  const angle = Math.max(0, ...chain.filter((mover) => mover.kind === 'hinge').map((mover) => mover.open));
+  if (angle) return `${nameOf(piece)} is open ${num(angle)}°. Close it first to join anything to it.`;
+  const out = Math.max(...chain.map((mover) => mover.open));
+  return `${nameOf(piece)} is pulled out ${lenUnit(out)}. Push it in first to join anything to it.`;
 }
 
 export function jointRemoval(project, jointId) {
@@ -1138,6 +1246,10 @@ const degrees = (least, most) => (raw) => {
 };
 
 const tick = (raw) => (typeof raw === 'boolean' ? raw : undefined);
+const distance = (most) => (raw) => {
+  const value = exactMm(Number(raw));
+  return raw !== '' && Number.isFinite(value) && value >= 0 && value <= most ? value : undefined;
+};
 
 export const JOINT_FIELDS = {
   screws: { count: counted(500), diameter: millimetres(20), length: millimetres(500), glued: (raw) => (typeof raw === 'boolean' ? raw : undefined) },
@@ -1162,6 +1274,18 @@ export const JOINT_FIELDS = {
     opensTo: degrees(1, 270),
     open: degrees(0, 270),
     edge: (raw) => (Object.hasOwn(EDGES, raw) ? raw : undefined),
+    stops: tick,
+  },
+  runner: {
+    direction: (raw) => (Object.hasOwn(EDGES, raw) ? raw : undefined),
+    length: millimetres(MAX_SIZE_MM),
+    extension: (raw) => (Object.hasOwn(RUNNER_EXTENSIONS, raw) ? raw : undefined),
+    thickness: millimetres(100),
+    height: millimetres(1000),
+    screwsEach: whole(100),
+    screwDiameter: millimetres(20),
+    screwLength: millimetres(500),
+    open: distance(MAX_SIZE_MM),
     stops: tick,
   },
   dado: { depth: millimetres(MAX_SIZE_MM), glued: tick },
@@ -1189,7 +1313,7 @@ export const JOINT_FIELDS = {
   },
 };
 
-export const JOINT_FIELD_DEFAULTS = { hinge: { stops: true } };
+export const JOINT_FIELD_DEFAULTS = { hinge: { stops: true }, runner: { stops: true } };
 
 export function jointFieldValue(kind, field, raw) {
   return JOINT_FIELDS[kind]?.[field]?.(raw);
@@ -1203,6 +1327,10 @@ export function suggestedSizes(project, joint) {
   const to = findPart(project, joint.to);
   const meet = part && to && meeting(part, to);
   if (!meet || (plateKind(joint.kind) && plateRefusal(joint.kind, part, to, meet))) return null;
+  if (joint.kind === 'runner') {
+    const sizes = runnerSizes(part, to, slideDirectionOf(joint, part, to, meet));
+    return { ...sizes, open: Math.min(joint.open, runnerTravel({ ...joint, ...sizes })) };
+  }
   if (joint.kind !== 'hinge') {
     const kept = Object.fromEntries(['glued', 'through'].filter((field) => field in joint).map((field) => [field, joint[field]]));
     return { ...DEFAULTS[joint.kind](meet, part, to, joint), ...kept };
@@ -1256,14 +1384,16 @@ export function changeJoint(project, jointId, field, raw) {
   const reason = cutLimit(project, joint, field, value);
   if (reason) return { refused: 'invalid', reason };
   let next = { ...joint, [field]: value };
-  if (field === 'open' && value > joint.opensTo) return { refused: 'limit' };
+  if (field === 'open' && value > openLimit(joint)) return { refused: 'limit' };
   if (field === 'open') {
     const stop = swingStop(project, jointId);
-    const result = unlessLockedMoves(project, stop && value > stop.angle ? { ...next, open: stop.angle } : next);
+    const result = unlessLockedMoves(project, stop && value > stop.at ? { ...next, open: stop.at } : next);
     if (result.project) knownStops.set(result.project, new Map([[jointId, stop]]));
-    return result.project && stop && value > stop.angle ? { ...result, stopped: stop } : result;
+    return result.project && stop && value > stop.at ? { ...result, stopped: stop } : result;
   }
   if (field === 'edge' && !hingeEdges(project, joint).includes(value)) return { refused: 'invalid' };
+  if (field === 'direction' && !slideDirections(project, joint).includes(value)) return { refused: 'invalid' };
+  if (joint.kind === 'runner') next.open = Math.min(next.open, runnerTravel(next));
   if (field === 'face' && !jointFaces(project, joint).includes(value)) return { refused: 'invalid' };
   if (field === 'opensTo') next.open = Math.min(next.open, value);
   if (field === 'hingeType') next = { ...next, ...(suggestedSizes(withJoint(project, next), next) ?? {}) };
@@ -1378,6 +1508,7 @@ export function turnAssembly(project, id, axis) {
   const joints = jointsOf(project).map((joint) => {
     if (!members.has(joint.part)) return joint;
     if (joint.kind === 'hinge') return { ...joint, edge: turnAxis(joint.edge, axis) };
+    if (joint.kind === 'runner') return { ...joint, direction: turnAxis(joint.direction, axis) };
     return joint.face ? { ...joint, face: turnAxis(joint.face, axis) } : joint;
   });
   const next = { ...project, parts: project.parts.map((part) => byId.get(part.id) ?? part), joints };
@@ -1445,8 +1576,8 @@ const grazes = (shutGap) => shutGap >= -TOUCH_MM && shutGap < GRAZE_MM;
 
 function shutSwing(project, joint) {
   const mech = mechanism(project);
-  const info = mech.hinges.get(joint.id);
-  if (!info?.line || info.jammed) return null;
+  const info = mech.movers.get(joint.id);
+  if (!(info?.line || info?.slide) || info.jammed) return null;
   const shut = mechanism(withJoint(project, { ...joint, open: 0 }));
   const moving = new Set(movingParts(project, joint.id).map((part) => part.id));
   const doors = project.parts.filter((part) => moving.has(part.id)).map((part) => ({ part, placement: shut.placement(part.id) }));
@@ -1456,31 +1587,54 @@ function shutSwing(project, joint) {
   return { mech, info, moving, doors, closed, passed, shutGap };
 }
 
+function swingMotion(info, frame, closed) {
+  const origin = transformPoint(frame, info.line.origin);
+  const direction = apply(frame.m, info.line.direction);
+  const reach = closed.flatMap((solid) => solid.pieces.flatMap((piece) => piece.corners)).map((corner) => aroundLine(corner, origin, direction));
+  const radius = Math.max(...reach.map((each) => each.distance));
+  const [low, high] = [Math.min(...reach.map((each) => each.along)), Math.max(...reach.map((each) => each.along))];
+  return {
+    move: (angle) => rotationAbout(origin, direction, angle),
+    within: ({ box }) => {
+      const size = Math.hypot(...box.max.map((value, i) => (value - box.min[i]) / 2));
+      const centre = aroundLine(box.max.map((value, i) => (value + box.min[i]) / 2), origin, direction);
+      return centre.distance <= radius + size && centre.along >= low - size && centre.along <= high + size;
+    },
+    fromMm: (mm) => (mm / Math.max(radius, 1)) * (180 / Math.PI),
+  };
+}
+
+function slideMotion(info, frame, closed, limit) {
+  const direction = apply(frame.m, info.slide);
+  const corners = closed.flatMap((solid) => solid.pieces.flatMap((piece) => piece.corners));
+  const swept = [0, 1, 2].map((i) => {
+    const values = corners.flatMap((corner) => [corner[i], corner[i] + direction[i] * limit]);
+    return [Math.min(...values), Math.max(...values)];
+  });
+  return {
+    move: (distance) => translation(direction, distance),
+    within: ({ box }) => swept.every(([low, high], i) => box.max[i] >= low - TOUCH_MM && box.min[i] <= high + TOUCH_MM),
+    fromMm: (mm) => mm,
+  };
+}
+
 function findStop(project, jointId) {
   const joint = jointsOf(project).find((each) => each.id === jointId);
-  if (joint?.kind !== 'hinge' || joint.stops === false) return null;
+  if (!movesOn(joint) || joint.stops === false) return null;
   const swing = shutSwing(project, joint);
   if (!swing) return null;
   const { mech, info, doors, closed, passed, shutGap } = swing;
   const frame = mech.frameOf(info);
-  const origin = transformPoint(frame, info.line.origin);
-  const direction = apply(frame.m, info.line.direction);
-  const swung = (angle) => {
-    const turn = rotationAbout(origin, direction, angle);
-    return doors.map(({ part, placement }) => solidOf(part, compose(turn, placement)));
-  };
-  const reach = closed.flatMap((solid) => solid.pieces.flatMap((piece) => piece.corners)).map((corner) => aroundLine(corner, origin, direction));
-  const radius = Math.max(...reach.map((each) => each.distance));
-  const [low, high] = [Math.min(...reach.map((each) => each.along)), Math.max(...reach.map((each) => each.along))];
-  const inSwing = ({ box }) => {
-    const size = Math.hypot(...box.max.map((value, i) => (value - box.min[i]) / 2));
-    const centre = aroundLine(box.max.map((value, i) => (value + box.min[i]) / 2), origin, direction);
-    return centre.distance <= radius + size && centre.along >= low - size && centre.along <= high + size;
+  const limit = openLimit(joint);
+  const motion = info.slide ? slideMotion(info, frame, closed, limit) : swingMotion(info, frame, closed);
+  const swung = (amount) => {
+    const move = motion.move(amount);
+    return doors.map(({ part, placement }) => solidOf(part, compose(move, placement)));
   };
   const obstacles = project.parts
     .filter(passed)
     .map((part) => ({ part, solid: solidOf(part, mech.placement(part.id)) }))
-    .filter(({ solid }) => inSwing(solid))
+    .filter(({ solid }) => motion.within(solid))
     .map((obstacle) => ({ ...obstacle, gap: shutGap(obstacle.solid) }))
     .filter(({ gap }) => gap >= -TOUCH_MM)
     .map(({ part, solid, gap }) => ({ part, solid, give: grazes(gap) ? GRAZE_MM : TOUCH_MM }));
@@ -1489,30 +1643,30 @@ function findStop(project, jointId) {
     const solids = swung(angle);
     return obstacles.find(({ solid, give }) => gapTo(solids, solid) < -give) ?? null;
   };
-  const toDegrees = (mm) => (mm / Math.max(radius, 1)) * (180 / Math.PI);
   const due = obstacles.map(() => 0);
   let clear = 0;
-  for (let angle = 0; ; angle = Math.min(joint.opensTo, ...due)) {
-    const solids = swung(angle);
+  for (let amount = 0; ; amount = Math.min(limit, ...due)) {
+    const solids = swung(amount);
     let hit = false;
     obstacles.forEach(({ solid, give }, i) => {
-      if (due[i] > angle) return;
+      if (due[i] > amount) return;
       const gap = gapTo(solids, solid);
       if (gap < -give) hit = true;
-      else due[i] = angle + toDegrees(Math.max(STOP_TRAVEL_MM, gap + give));
+      else due[i] = amount + motion.fromMm(Math.max(STOP_TRAVEL_MM, gap + give));
     });
     if (!hit) {
-      clear = angle;
-      if (angle >= joint.opensTo) return null;
+      clear = amount;
+      if (amount >= limit) return null;
       continue;
     }
-    let reached = angle;
+    let reached = amount;
     for (let i = 0; i < STOP_REFINE_STEPS; i++) {
       const middle = (clear + reached) / 2;
       if (blocker(middle)) reached = middle;
       else clear = middle;
     }
-    return { angle: Math.floor(clear + 1e-6), by: blocker(reached).part.id };
+    const at = info.slide ? floorTo(clear + 1e-6, 0.1) : Math.floor(clear + 1e-6);
+    return { at, by: blocker(reached).part.id };
   }
 }
 
@@ -1528,7 +1682,7 @@ export function assemblyOverlaps(project) {
   const solid = (id) => solidOf(findPart(project, id), mech.placement(id));
   const grazing = (door, other) =>
     jointsOf(project).some((joint) => {
-      if (joint.kind !== 'hinge' || !joint.open) return false;
+      if (!movesOn(joint) || !joint.open) return false;
       const swing = swingOf(joint);
       if (!swing?.moving.has(door) || !swing.passed(findPart(project, other))) return false;
       const now = solid(other);
@@ -1620,7 +1774,7 @@ export function cutAllowances(project) {
   return new Map([...pieces].map(([id, info]) => [id, allowanceOf(info)]));
 }
 
-const HARDWARE_ORDER = ['Butt hinge', 'Concealed hinge', 'Piano hinge', 'Angle bracket', 'Mending plate', 'Corner plate', 'Screw', 'Pocket screw', 'Nail', 'Dowel pin', 'Wood glue'];
+const HARDWARE_ORDER = ['Butt hinge', 'Concealed hinge', 'Piano hinge', ...Object.values(RUNNER_ITEMS), 'Angle bracket', 'Mending plate', 'Corner plate', 'Screw', 'Pocket screw', 'Nail', 'Dowel pin', 'Wood glue'];
 const SCREWED_HARDWARE = ['hinge', 'bracket', 'mendingPlate', 'cornerPlate'];
 
 export function hardwareList(project) {
@@ -1644,6 +1798,10 @@ export function hardwareList(project) {
     if (joint.kind === 'bracket') add('Angle bracket', [joint.leg, joint.leg, joint.width], joint.count, usedOn);
     if (joint.kind === 'mendingPlate') add('Mending plate', [joint.length, joint.width], joint.count, usedOn);
     if (joint.kind === 'cornerPlate') add('Corner plate', [joint.leg, joint.leg, joint.width], 1, usedOn);
+    if (joint.kind === 'runner') {
+      add(RUNNER_ITEMS[joint.extension], [joint.length], 2, usedOn);
+      if (joint.screwsEach > 0) add('Screw', [joint.screwDiameter, joint.screwLength], 2 * joint.screwsEach, usedOn);
+    }
     if (SCREWED_HARDWARE.includes(joint.kind) && joint.screwsEach > 0) {
       add('Screw', [joint.screwDiameter, joint.screwLength], (joint.count ?? 1) * joint.screwsEach, usedOn);
     }
@@ -1894,6 +2052,17 @@ function pocketPieces(joint, part, to, touch) {
   }));
 }
 
+function runnerPieces(project, joint, info) {
+  if (!info?.slide) return [];
+  const { box, along, across, run, rise } = runnerFootprint(project, joint, info);
+  const half = joint.thickness / 2;
+  return [-1, 1].flatMap((side) => {
+    const face = side < 0 ? box.min[across] : box.max[across];
+    const member = (owner, from, to) => boxBetween(owner, joint, { [along]: run, y: rise, [across]: [face + side * from, face + side * to] });
+    return [member(joint.part, 0, half), member(joint.to, half, joint.thickness)];
+  });
+}
+
 export function hardwarePieces(project) {
   const mech = mechanism(project);
   return jointsOf(project).flatMap((joint) => {
@@ -1902,7 +2071,8 @@ export function hardwarePieces(project) {
     const touch = part && to && contact(to, part);
     if (!touch) return [];
     if (joint.kind === 'screws' || joint.kind === 'nails') return headsFor(joint, part, to, touch);
-    if (joint.kind === 'hinge') return hingePieces(project, joint, part, mech.hinges.get(joint.id));
+    if (joint.kind === 'hinge') return hingePieces(project, joint, part, mech.movers.get(joint.id));
+    if (joint.kind === 'runner') return runnerPieces(project, joint, mech.movers.get(joint.id));
     if (CUT_KINDS.includes(joint.kind)) return cutPieces(project, joint).wood;
     if (joint.kind === 'bracket') {
       const corner = insideCorner(to, part);
@@ -1916,7 +2086,7 @@ export function hardwarePieces(project) {
 
 export function hingeAxis(project, jointId) {
   const mech = mechanism(project);
-  const info = mech.hinges.get(jointId);
+  const info = mech.movers.get(jointId);
   if (!info?.line) return null;
   const frame = mech.frameOf(info);
   const clean = (value) => Math.round(value * 1000) / 1000 + 0;
@@ -1927,9 +2097,16 @@ export function hingeAxis(project, jointId) {
   };
 }
 
+export function slideAxis(project, jointId) {
+  const mech = mechanism(project);
+  const info = mech.movers.get(jointId);
+  if (!info?.slide) return null;
+  return { direction: apply(mech.frameOf(info).m, info.slide).map((value) => Math.round(value * 1000) / 1000 + 0) };
+}
+
 export function dragMode(project, id) {
-  const hinge = swingingHinge(project, id);
-  if (hinge) return movingParts(project, hinge.id).some((part) => part.locked) ? 'none' : 'swing';
+  const mover = movingJoint(project, id);
+  if (mover) return movingParts(project, mover.id).some((part) => part.locked) ? 'none' : mover.kind === 'runner' ? 'slide' : 'swing';
   const members = joinedTo(project, id);
   return project.parts.some((part) => members.has(part.id) && part.locked) ? 'none' : 'move';
 }

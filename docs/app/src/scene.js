@@ -519,9 +519,26 @@ export function createScene(container, { onSelect, onDrag, dragKind }) {
     return THREE.MathUtils.radToDeg(signed);
   }
 
+  function slideDistance() {
+    boardUnder(drag.pointer);
+    const point = raycaster.ray.intersectPlane(drag.plane, new THREE.Vector3());
+    if (point) drag.last = point.clone();
+    return drag.last.clone().sub(drag.start).dot(drag.axis);
+  }
+
+  function slidePlane(axis, point) {
+    const facing = camera.position.clone().sub(point);
+    const normal = facing.sub(axis.clone().multiplyScalar(facing.dot(axis)));
+    return new THREE.Plane().setFromNormalAndCoplanarPoint(normal.lengthSq() < 1e-6 ? AXIS.y.clone() : normal.normalize(), point);
+  }
+
   function updateDrag() {
     if (drag.swing) {
       onDrag({ phase: 'move', id: drag.id, swing: swingAngle(), invertSnap: drag.alt });
+      return;
+    }
+    if (drag.slide) {
+      onDrag({ phase: 'move', id: drag.id, slide: slideDistance(), invertSnap: drag.alt });
       return;
     }
     const vertical = drag.shift !== liftMode;
@@ -568,6 +585,10 @@ export function createScene(container, { onSelect, onDrag, dragKind }) {
         const axis = new THREE.Vector3(...kind.axis.direction).normalize();
         const origin = new THREE.Vector3(...kind.axis.origin);
         Object.assign(drag, { swing: true, axis, origin, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(axis, hit.point) });
+      }
+      if (kind.mode === 'slide') {
+        const axis = new THREE.Vector3(...kind.axis.direction).normalize();
+        Object.assign(drag, { slide: true, axis, plane: slidePlane(axis, hit.point) });
       }
       controls.enabled = false;
       canvas.setPointerCapture(event.pointerId);
