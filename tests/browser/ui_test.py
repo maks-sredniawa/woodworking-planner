@@ -20,6 +20,13 @@ server = subprocess.Popen([sys.executable, '-m', 'http.server', str(PORT), '--bi
 errors = []
 WATCH_NOTE = '''(note) => { window.noteSeen = []; new MutationObserver(() => noteSeen.push(note.textContent)).observe(note, { childList: true, characterData: true, subtree: true }); }'''
 REREAD = 'noteSeen.includes("") && noteSeen.at(-1) !== ""'
+
+
+def laid_out_box(locator):
+    locator.wait_for()
+    return locator.bounding_box()
+
+
 CORNERS_OUTSIDE = '''(() => {
     const path = document.querySelector("#corner-shape path"), toShape = path.getScreenCTM().inverse();
     return [...document.querySelectorAll("#corner-pick input")].filter((box) => {
@@ -67,7 +74,7 @@ try:
                     if name == 'front':
                         page.screenshot(path=str(HERE / 'front-1280.png'))
                 expect(page.locator('.view-tools [data-view=iso]')).to_have_attribute('aria-pressed', 'true')
-                box = page.locator('#viewport canvas').bounding_box()
+                box = laid_out_box(page.locator('#viewport canvas'))
                 page.mouse.click(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
                 expect(page.locator('#editor')).to_be_visible()
                 expect(page.locator('#view-sel')).to_be_visible()
@@ -119,7 +126,7 @@ try:
         page.goto(URL)
         expect(page.locator('#parts li')).to_have_count(7)
         part = lambda: page.evaluate('(() => { const p = woodworkingPlanner.project.parts[0]; return { x: p.x, y: p.y, z: p.z } })()')
-        box = page.locator('#viewport canvas').bounding_box()
+        box = laid_out_box(page.locator('#viewport canvas'))
         cx, cy = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
         page.mouse.click(cx, cy)
         expect(page.locator('.row.sel .nm')).to_have_text('Back panel')
@@ -385,7 +392,7 @@ try:
         page.evaluate('document.activeElement.blur()')
         page.keyboard.press('l')
         assert shelf_turn() == '+x-z+y', f'R, T or L acted outside the 3D view and parts list: {shelf_turn()}'
-        box = page.locator('#viewport canvas').bounding_box()
+        box = laid_out_box(page.locator('#viewport canvas'))
         page.mouse.click(box['x'] + 30, box['y'] + box['height'] - 30)
         page.locator('#parts li').nth(3).locator('.row-main').click()
         page.keyboard.press('r')
@@ -522,7 +529,7 @@ try:
 
         phone_shapes = phone.locator('.add-bar .add-shapes button')
         expect(phone_shapes).to_have_text(['▭Board', '○Disc', '━Dowel', '◜Arc', '◺Triangle', 'Free'])
-        sizes = [phone_shapes.nth(i).bounding_box() for i in range(6)]
+        sizes = [laid_out_box(phone_shapes.nth(i)) for i in range(6)]
         assert all(box['width'] >= 44 and box['height'] >= 44 for box in sizes), f'phone shape buttons are under 44 px: {sizes}'
         assert len({round(box['y']) for box in sizes}) == 1, f'the phone shape buttons do not sit in one row: {sizes}'
         phone.click('.add-bar [data-add-shape=dowel]')
@@ -612,7 +619,7 @@ try:
                         const cover = document.querySelector("#save-state.failed") ?? document.querySelector(".add-bar");
                         scrollBy(0, field.getBoundingClientRect().top - cover.getBoundingClientRect().top + 12);
                     })()''')
-                    field = narrow.locator('#editor [name=x]').bounding_box()
+                    field = laid_out_box(narrow.locator('#editor [name=x]'))
                     narrow.mouse.click(field['x'] + field['width'] / 2, field['y'] + 6)
                     expect(narrow.locator('#editor [name=x]')).to_be_focused()
                     covered = clear_of_bars()
@@ -621,8 +628,8 @@ try:
                     covered = clear_of_bars('document.getElementById("delete")')
                     assert covered is None, f'at {width} px the last field cannot scroll clear of the Add bar: {covered}'
 
-                status = narrow.locator('#save-state').bounding_box()
-                bar = narrow.locator('.add-bar').bounding_box()
+                status = laid_out_box(narrow.locator('#save-state'))
+                bar = laid_out_box(narrow.locator('.add-bar'))
                 assert status['y'] >= 0 and status['y'] + status['height'] <= bar['y'] + 0.5 and status['width'] > 200, \
                     f'at {width} px the failed save is not shown just above the Add bar: {status} {bar}'
                 expect(narrow.locator('#save-state')).to_have_attribute('role', 'status')
@@ -709,7 +716,7 @@ try:
         expect(shapes.get_by_role('button')).to_have_count(6)
         for name in ['Add board', 'Add disc', 'Add dowel', 'Add arc', 'Add triangle', 'Add free shape']:
             expect(shapes.get_by_role('button', name=name, exact=True)).to_be_visible()
-        widths = [shapes.get_by_role('button').nth(i).bounding_box()['width'] for i in range(6)]
+        widths = [laid_out_box(shapes.get_by_role('button').nth(i))['width'] for i in range(6)]
         assert max(widths) - min(widths) < 1, f'the shape buttons are not the same size: {widths}'
         clipped = shaped.evaluate('[...document.querySelectorAll(".parts .add-shapes button")].filter((b) => b.scrollWidth > b.clientWidth).map((b) => b.textContent)')
         assert not clipped, f'these shape buttons cut their names off: {clipped}'
@@ -921,7 +928,7 @@ try:
         expect(joined.locator('details.joint[open] .joint-error')).to_contain_text('up to how far it opens')
         assert hinge_open() == 90
 
-        canvas = joined.locator('#viewport canvas').bounding_box()
+        canvas = laid_out_box(joined.locator('#viewport canvas'))
         def grab_spot():
             for fy in [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8]:
                 for fx in [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8, 0.1, 0.9]:
@@ -1645,7 +1652,7 @@ try:
         expect(rows).to_have_count(5)
 
         circle = free.locator('#outline-svg circle.pt').nth(1)
-        box = circle.bounding_box()
+        box = laid_out_box(circle)
         x0, y0 = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
         before = field(2, 'from left').input_value()
         free.mouse.move(x0, y0)
@@ -1658,7 +1665,7 @@ try:
         free.click('#outline-undo')
         expect(field(2, 'from left')).to_have_value(before)
 
-        handle = free.locator('#outline-svg .bend-handle').nth(0).bounding_box()
+        handle = laid_out_box(free.locator('#outline-svg .bend-handle').nth(0))
         hx, hy = handle['x'] + handle['width'] / 2, handle['y'] + handle['height'] / 2
         free.mouse.move(hx, hy)
         free.mouse.down()
@@ -1681,7 +1688,7 @@ try:
         expect(free.locator('#outline-draw')).to_have_attribute('aria-pressed', 'true')
         expect(free.locator('#outline-draw-help')).to_be_visible()
         expect(free.locator('#outline-svg circle.pt')).to_have_count(0)
-        svg = free.locator('#outline-svg').bounding_box()
+        svg = laid_out_box(free.locator('#outline-svg'))
         cx, cy, r = svg['x'] + svg['width'] / 2, svg['y'] + svg['height'] / 2, min(svg['width'], svg['height']) / 3
         free.mouse.move(cx + r, cy)
         free.mouse.down()
@@ -1806,7 +1813,7 @@ try:
         expect(note).to_have_text('Point 2 of 5, 400 from left, 10 from bottom.')
         keys.click('#outline-draw')
         expect(note).to_have_text('Draw is on. Draw the outline in one stroke and lift to finish.')
-        svg = keys.locator('#outline-svg').bounding_box()
+        svg = laid_out_box(keys.locator('#outline-svg'))
         cx, cy, r = svg['x'] + svg['width'] / 2, svg['y'] + svg['height'] / 2, min(svg['width'], svg['height']) / 3
         keys.mouse.move(cx + r, cy)
         keys.mouse.down()
@@ -1845,7 +1852,7 @@ try:
                 cell = short.get_by_label(label, exact=True)
                 cell.click(timeout=5000)
                 expect(cell).to_be_focused()
-            assert short.locator('#outline-points').bounding_box()['height'] > 80, f'at {width} × {height} the points table has collapsed'
+            assert laid_out_box(short.locator('#outline-points'))['height'] > 80, f'at {width} × {height} the points table has collapsed'
             short.screenshot(path=str(HERE / f'outline-{width}x{height}.png'))
             short.click('#outline-done', timeout=5000)
             expect(short.locator('#outline-dialog')).to_be_hidden()
@@ -1864,14 +1871,14 @@ try:
             adder = small.locator('.add-bar [data-add-shape=free]') if width < 1280 else small.locator('.parts [data-add-shape=free]')
             adder.click()
             expect(small.locator('#outline-dialog')).to_be_visible()
-            size = small.locator('#outline-dialog').bounding_box()
+            size = laid_out_box(small.locator('#outline-dialog'))
             if width < 1280:
                 assert abs(size['width'] - width) < 1 and size['x'] == 0, f'at {width} px the outline editor is not full screen: {size}'
-                done = small.locator('#outline-done').bounding_box()
+                done = laid_out_box(small.locator('#outline-done'))
                 assert done['y'] + done['height'] <= 740 and done['height'] >= 40, f'at {width} px Done is off screen or small: {done}'
                 fits = small.evaluate('[...document.querySelectorAll("#outline-dialog *")].every((el) => el.getBoundingClientRect().right <= innerWidth + 0.5)')
                 assert fits, f'at {width} px something in the outline editor runs off the side'
-                point = small.locator('#outline-svg circle.pt').nth(2).bounding_box()
+                point = laid_out_box(small.locator('#outline-svg circle.pt').nth(2))
                 px, py = point['x'] + point['width'] / 2, point['y'] + point['height'] / 2
                 small.evaluate(f"""(() => {{
                     const svg = document.getElementById("outline-svg");
@@ -2420,7 +2427,7 @@ try:
                         expect(handheld.locator('#save-state')).to_have_text('Could not save in this browser')
                         expect(handheld.locator('#save-state')).to_be_visible()
                     handheld.evaluate('window.scrollTo(0, document.documentElement.scrollHeight)')
-                    last = handheld.locator('.stock-key button').last.bounding_box()
+                    last = laid_out_box(handheld.locator('.stock-key button').last)
                     floor = handheld.evaluate(bottom_clear)
                     assert last['y'] + last['height'] <= floor - 16, f'at {width} px the last key button ends {floor - last["y"] - last["height"]:.0f} px above the bottom{" and the strip" if failing else ""}'
                     assert handheld.evaluate('document.documentElement.scrollWidth') <= width, f'at {width} px the plan scrolls sideways'
@@ -2489,7 +2496,7 @@ try:
                 touch.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': x, 'y': y}]})
             touch.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
         def centre(locator):
-            spot = locator.bounding_box()
+            spot = laid_out_box(locator)
             return spot['x'] + spot['width'] / 2, spot['y'] + spot['height'] / 2
         def tap(locator):
             stroke([centre(locator)])
@@ -2500,7 +2507,7 @@ try:
         expect(outline).to_be_visible()
         flicked.click('#outline-draw')
         middle_x, middle_y = centre(flicked.locator('#outline-svg'))
-        reach = flicked.locator('#outline-svg').bounding_box()['width'] / 3
+        reach = laid_out_box(flicked.locator('#outline-svg'))['width'] / 3
         stroke([(middle_x + reach * math.cos(k * math.pi / 12), middle_y + reach * math.sin(k * math.pi / 12)) for k in range(25)])
         expect(flicked.locator('#outline-draw')).to_have_attribute('aria-pressed', 'false')
         drawn = flicked.evaluate('woodworkingPlanner.project.parts.at(-1).points.length')
@@ -2635,7 +2642,7 @@ try:
         walled.click('.view-tools [data-view=front]')
         walled.locator('#parts li').nth(4).locator('.row-main').click()
         walled.wait_for_timeout(300)
-        walled_view = walled.locator('#viewport canvas').bounding_box()
+        walled_view = laid_out_box(walled.locator('#viewport canvas'))
         def walled_spot():
             for fy in [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8]:
                 for fx in [0.5, 0.4, 0.6, 0.3, 0.7]:
@@ -2987,7 +2994,7 @@ try:
             expect(page.locator('#parts li')).to_have_count(len(parts))
             return page
         def picked_spot(page):
-            canvas_box = page.locator('#viewport canvas').bounding_box()
+            canvas_box = laid_out_box(page.locator('#viewport canvas'))
             for fy in [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8]:
                 for fx in [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8, 0.1, 0.9]:
                     x, y = canvas_box['x'] + canvas_box['width'] * fx, canvas_box['y'] + canvas_box['height'] * fy
@@ -3154,7 +3161,7 @@ try:
         resting.wait_for_function('woodworkingPlanner.project.joints[0].open === 0')
         expect(view_note).to_be_empty()
         resting.evaluate('window.noteSeen = []')
-        track = open_slider.bounding_box()
+        track = laid_out_box(open_slider)
         resting.mouse.move(track['x'] + 4, track['y'] + track['height'] / 2)
         resting.mouse.down()
         for step in range(1, 41):
@@ -4169,7 +4176,7 @@ try:
         stepped.keyboard.press('Shift+ArrowUp')
         expect(point(1, 'from bottom')).to_have_value('1/16')
         circles = lambda: stepped.evaluate('[...document.querySelectorAll("#outline-svg circle.pt")].map((c) => [+c.getAttribute("cx"), +c.getAttribute("cy")])')
-        box = stepped.locator('#outline-svg').bounding_box()
+        box = laid_out_box(stepped.locator('#outline-svg'))
         def drag(index, dx, dy, alt=False):
             x, y = circles()[index]
             stepped.mouse.move(box['x'] + x, box['y'] + y)
@@ -4704,16 +4711,16 @@ try:
                 barred.goto(URL)
                 expect(barred.locator('#parts li')).to_have_count(7)
                 if width == 1280:
-                    assert barred.locator('#bar').bounding_box()['height'] == 49, f'the bar is not one row at 1280: {barred.locator("#bar").bounding_box()}'
+                    assert laid_out_box(barred.locator('#bar'))['height'] == 49, f'the bar is not one row at 1280: {barred.locator("#bar").bounding_box()}'
                     barred.evaluate('document.getElementById("save-state").textContent = "Could not save in this browser"')
-                    assert barred.locator('#bar').bounding_box()['height'] == 49, 'the bar wraps at 1280 with the long status'
+                    assert laid_out_box(barred.locator('#bar'))['height'] == 49, 'the bar wraps at 1280 with the long status'
                     barred.locator('#bar').screenshot(path=str(HERE / f'units-bar-{width}-{scheme}.png'))
                 else:
                     barred.click('#menu-toggle')
                     select = barred.get_by_role('combobox', name='Units', exact=True)
                     expect(select).to_be_visible()
                     expect(barred.locator('.units-label')).to_be_visible()
-                    assert select.bounding_box()['height'] >= 44, 'the units select is under 44 px tall in the phone menu'
+                    assert laid_out_box(select)['height'] >= 44, 'the units select is under 44 px tall in the phone menu'
                     select.select_option('in16')
                     expect(barred.locator('#bar')).to_have_class(re.compile('menu-open'))
                     barred.screenshot(path=str(HERE / f'units-bar-{width}-{scheme}.png'))
