@@ -52,6 +52,9 @@ anything.
 - **Cutting plan.** Lay every part onto boards and plywood sheets, of one or several stock sizes
   per wood, with saw kerf and edge trim, keeping the grain along the length (MDF has none, so its
   pieces may be turned unless you tick it), and see how many to buy and what is left over.
+- **Show what you already own.** Tick Reference only on a part, such as a tool box on a shelf: it
+  is drawn see-through, left out of the cut list, the cutting plan and the totals, and still checked
+  for overlaps, so you see whether it fits. Rest it on a drawer and it slides out with it.
 - **Lock what's finished.** A locked part can't be moved, turned, resized or deleted by mistake.
 - **Undo and redo** with Ctrl+Z and Ctrl+Shift+Z.
 - **Your project stays yours.** It saves itself in the browser, and you can save and open it as a
