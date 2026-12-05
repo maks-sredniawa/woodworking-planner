@@ -168,6 +168,7 @@ main {
 .sil { width: 16px; height: 16px; overflow: visible; }
 .sil path { stroke: var(--wood-line); stroke-width: 1; fill-rule: evenodd; vector-effect: non-scaling-stroke; }
 .sil.dark-wood path { stroke: var(--wood-line-pale); }
+.sil.reference path { fill: var(--muted); fill-opacity: 0.35; stroke: var(--muted); stroke-dasharray: 2 1.5; }
 .nm { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dim { font: 12px var(--mono); color: var(--muted); white-space: normal; overflow-wrap: anywhere; }
 .tag { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
@@ -342,6 +343,7 @@ main {
 .free-preview { display: block; width: 100%; height: 100%; overflow: visible; }
 .free-preview path { stroke: var(--wood-line); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .free-preview.dark-wood path { stroke: var(--wood-line-pale); }
+.free-preview.reference path { fill: var(--muted); fill-opacity: 0.35; stroke: var(--muted); stroke-dasharray: 6 4; }
 .edit-outline { width: 100%; }
 
 .outline-dialog {
