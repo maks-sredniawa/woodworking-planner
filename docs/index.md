@@ -43,7 +43,9 @@ anything.
   where they are and the cut list makes them longer or wider by what goes into the joint.
 - **Doors that open and stop.** Hang a door or lid on butt, concealed or piano hinges and drag it
   open. It stops at the first part in its way and tells you which.
-- **Hardware list.** Hinges, brackets, plates, screws, pocket screws, nails and dowel pins are
+- **Drawers that pull out.** Put a drawer or tray on a pair of drawer runners and drag it out. The
+  runners are sized from the drawer, and you are told when the gap beside it doesn't suit them.
+- **Hardware list.** Hinges, drawer runners, brackets, plates, screws, pocket screws, nails and dowel pins are
   counted and sized from the parts they join, ready to take to the shop.
 - **Cut list.** Identical parts of the same wood are grouped, each with the board size to cut it
   from, and totals for count, volume, face area, approximate weight and the overall size.
