@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { legacyPose, makePart } from '../docs/app/src/model.js';
 import {
+  assemblyOverlaps,
   changeJoint,
   dragMode,
   hardwareList,
@@ -137,4 +138,60 @@ test('an inch-sized drawer gets inch runners', () => {
   const drawer = makePart({ name: 'Tray', length: 17 * INCH, width: 13 * INCH, thickness: 0.5 * INCH, pose: legacyPose('xzy'), x: 1.5 * INCH, y: 0.75 * INCH, z: INCH });
   const { joint } = joinParts({ name: 'Slot', parts: [base, drawer], joints: [] }, 'runner', drawer.id, base.id);
   assert.deepEqual([joint.length, joint.thickness, joint.height, joint.screwLength], [304.8, 12.7, 44.45, 15.875]);
+});
+
+function joinedSlot() {
+  const { project, joint, drawer, base, sides } = slot();
+  const fixed = sides.reduce((next, side) => joinParts(next, 'screws', side.id, base.id).project, project);
+  return { project: updateJoint(fixed, joint.id, 'open', 100), joint, drawer, base, sides };
+}
+
+const offset = (project, from, to) => {
+  const [a, b] = [worldBounds(project, from), worldBounds(project, to)];
+  const centre = (box, axis) => (box.min[axis] + box.max[axis]) / 2;
+  return ['x', 'y', 'z'].map((axis) => centre(b, axis) - centre(a, axis));
+};
+const turnedOffset = (vector, axis) => {
+  const turns = { x: ([x, y, z]) => [x, -z, y], y: ([x, y, z]) => [z, y, -x], z: ([x, y, z]) => [-y, x, z] };
+  return turns[axis](vector).map((value) => value + 0);
+};
+
+for (const [name, axis, direction] of [['Tip', 'x', '-y'], ['Roll', 'z', '+z']]) {
+  test(`${name} of the whole slot keeps a pulled-out tray where it was on its shelf, with its runners still beside it`, () => {
+    const { project, joint, drawer, base } = joinedSlot();
+    const turned = turnAssembly(project, drawer.id, axis).project;
+    const runner = turned.joints.find((each) => each.id === joint.id);
+    assert.equal(runner.direction, direction);
+    assert.ok(slideDirections(turned, runner).includes(direction));
+    assert.equal(runner.open, 100);
+    assert.deepEqual(offset(turned, base.id, drawer.id), turnedOffset(offset(project, base.id, drawer.id), axis));
+    assert.deepEqual(turned.joints.map((each) => jointProblem(turned, each.id)), [null, null, null]);
+    assert.deepEqual(assemblyOverlaps(turned), []);
+    const owners = hardwarePieces(turned).filter((piece) => piece.joint === joint.id).map((piece) => piece.owner);
+    assert.deepEqual(owners, [drawer.id, base.id, drawer.id, base.id]);
+  });
+}
+
+test('a tray tipped on its side slides up or down, and the runner beside it is named by where it sits', () => {
+  const { project, joint, drawer, sides } = joinedSlot();
+  const tipped = turnAssembly(project, drawer.id, 'x').project;
+  const moved = { ...tipped, parts: tipped.parts.map((part) => (part.id === sides[1].id ? { ...part, x: part.x - 4 } : part)) };
+  assert.match(jointProblem(moved, joint.id), /^No room for the right runner: Batten right is 9 mm from Tray, and the runners are 12\.7 mm thick\.$/);
+  const rolled = turnAssembly(project, drawer.id, 'z').project;
+  const lifted = { ...rolled, parts: rolled.parts.map((part) => (part.id === sides[1].id ? { ...part, y: part.y - 4 } : part)) };
+  assert.match(jointProblem(lifted, joint.id), /^No room for the top runner: Batten right is 9 mm from Tray, and the runners are 12\.7 mm thick\.$/);
+});
+
+test('runners can be set to slide up or down, but a new pair still defaults to a level direction', () => {
+  const panel = makePart({ name: 'Back', length: 508, width: 400, thickness: 18, pose: legacyPose('xyz') });
+  const board = makePart({ name: 'Board', length: 300, width: 400, thickness: 12, pose: legacyPose('xyz'), x: 50, z: 18 });
+  const { project, joint } = joinParts({ name: 'Rack', parts: [panel, board], joints: [] }, 'runner', board.id, panel.id);
+  assert.deepEqual(slideDirections(project, joint), ['+x', '-x', '+y', '-y']);
+  assert.ok(['+x', '-x'].includes(joint.direction));
+  const up = updateJoint(project, joint.id, 'direction', '+y');
+  assert.deepEqual(slideAxis(up, joint.id), { direction: [0, 1, 0] });
+  const data = JSON.parse(serialize(up));
+  assert.equal(parseProject(JSON.stringify(data)).joints[0].direction, '+y');
+  data.joints[0].direction = 'up';
+  assert.throws(() => parseProject(JSON.stringify(data)), /Joint 1 has an invalid direction\./);
 });

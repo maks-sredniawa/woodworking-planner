@@ -1481,6 +1481,9 @@ try:
         expect(runner_card.locator('[data-jf=direction] option')).to_have_text(['Front', 'Back', 'Right', 'Left'])
         runner_card.locator('[data-jf-act=open-full]').click()
         expect(runner_card.locator('.stop-note')).to_have_text('Stopped by Post at 160 mm. The runners themselves pull out 300 mm.')
+        runner_slider = runner_card.locator('input[data-jf=open][type=range]')
+        expect(runner_slider).to_have_attribute('aria-label', 'Pulled out (mm)')
+        expect(runner_slider).to_have_attribute('aria-valuetext', '160 mm')
         expect(slid.locator('#view-sel')).to_contain_text('pulled out 160 mm · stopped by Post')
         expect(slid_row('Tray').locator('.tag')).to_have_text('Slides in Shelf · out 160 mm')
         runner_card.locator('input[data-jf=open]:not([type=range])').fill('400')
@@ -1510,6 +1513,18 @@ try:
         assert tray_at() == before_drag, 'pulling a tray out must not move where it is kept'
         slid.keyboard.press('Control+z')
         assert pulled() == 0, f'one undo should push the whole pull back in: {pulled()}'
+        runner_card.locator('input[data-jf=open]:not([type=range])').fill('100')
+        expect(runner_slider).to_have_attribute('aria-valuetext', '100 mm')
+        slid.click('#lock')
+        locked_tray = 'That would slide Tray, which is locked. Unlock Tray first.'
+        remove_runners = runner_card.locator('[data-jf-act=remove]')
+        expect(remove_runners).to_have_attribute('title', locked_tray)
+        remove_runners.focus()
+        slid.keyboard.press('Enter')
+        expect(runner_card.locator('.joint-error')).to_have_text(locked_tray)
+        assert pulled() == 100 and slid.evaluate('woodworkingPlanner.project.joints.length') == 1, 'Remove joint took the runners off a locked pulled-out tray'
+        pick(slid, 'Shelf')
+        expect(slid.locator('#delete')).to_have_attribute('title', locked_tray)
         slid.evaluate('localStorage.clear()')
         slid.close()
 
