@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { POSES, SHAPES, bounds, legacyPose, makePart, makeShape, overlaps, rotatePart, snapPosition, updatePart } from '../docs/app/src/model.js';
-import { assemblyOverlaps, contact, joinParts, snapAssembly, touchingParts, turnAssembly, updateJoint, worldBounds } from '../docs/app/src/joints.js';
+import { JOINT_KINDS, assemblyOverlaps, contact, joinParts, snapAssembly, touchingParts, turnAssembly, updateJoint, worldBounds } from '../docs/app/src/joints.js';
 
 const block = (size, fields = {}) => makePart({ name: 'Block', length: size, width: size, thickness: size, ...fields });
 
@@ -115,6 +115,66 @@ test('a shelf with rounded front corners meets the side only along its straight 
   assert.equal(region.z[0], 0);
   assert.ok(region.z[1] >= 194 && region.z[1] < 195, `straight end ends at z 194, got ${region.z[1]}`);
 });
+
+const meetingSeenFrom = (one, two) => {
+  const touch = contact(one, two);
+  return touch && { axis: touch.axis, sign: touch.sign, region: touch.region };
+};
+const meetingSeenBack = (one, two) => {
+  const touch = contact(two, one);
+  return touch && { axis: touch.axis, sign: -touch.sign, region: touch.region };
+};
+
+test('a shelf resting a hair above a triangle’s tip meets it whichever piece is asked first, and joins either way without crashing', () => {
+  const triangle = { ...makeShape('triangle'), name: 'Triangle', length: 800, width: 200, thickness: 18, pose: legacyPose('xyz') };
+  const shelf = makePart({ name: 'Shelf', length: 300, width: 200, thickness: 19.05, pose: legacyPose('xzy'), x: -100, y: 200.04, z: -50 });
+  assert.ok(contact(triangle, shelf));
+  assert.deepEqual(meetingSeenBack(triangle, shelf), meetingSeenFrom(triangle, shelf));
+  const project = { name: 'P', parts: [triangle, shelf], joints: [] };
+  for (const kind of Object.keys(JOINT_KINDS)) {
+    for (const [picked, other] of [[shelf, triangle], [triangle, shelf]]) {
+      assert.doesNotThrow(() => joinParts(project, kind, picked.id, other.id), `${kind} picking ${picked.name}`);
+    }
+  }
+});
+
+test('a back flush against a triangle’s face measures where the slope leaves it the same whichever piece is asked first', () => {
+  const back = makePart({ name: 'Back', length: 635, width: 305, thickness: 19.05, pose: '-y-x-z' });
+  const gusset = { ...makeShape('triangle'), name: 'Gusset', length: 344, width: 129, thickness: 25, pose: '+x+y+z', x: -22, y: 124, z: -25 };
+  assert.deepEqual(meetingSeenBack(back, gusset), meetingSeenFrom(back, gusset));
+});
+
+const edgeShapes = {
+  'a triangle': { ...makeShape('triangle'), length: 400, width: 150 },
+  'an arc': { ...makeShape('arc'), outerRadius: 300, bandWidth: 60, sweep: 120 },
+  'a full ring': { ...makeShape('arc'), outerRadius: 200, bandWidth: 50, sweep: 360 },
+  'a disc': { ...makeShape('disc'), diameter: 300 },
+  'a dowel': { ...makeShape('dowel'), length: 300, dowelDiameter: 30 },
+  'a free shape': makeShape('free'),
+  'a rounded board': makePart({ length: 400, width: 200, corners: 'rounded', cornerRadius: 60, cornerBottomRight: false }),
+  'a cut-corner board': makePart({ length: 400, width: 200, corners: 'cut', cutLength: 80, cutWidth: 30, cornerTopLeft: false }),
+};
+
+for (const [shape, piece] of Object.entries(edgeShapes)) {
+  test(`a pad resting within a hair of ${shape}, in every pose, meets it the same whichever piece is asked first`, () => {
+    const pad = (fields) => makePart({ name: 'Pad', length: 60, width: 60, thickness: 18, pose: legacyPose('xzy'), ...fields });
+    for (const pose of POSES) {
+      const held = { ...piece, id: `${shape} ${pose}`, pose };
+      const box = bounds(held);
+      for (const gap of [-0.04, -0.02, 0.02, 0.04]) {
+        for (const across of [0, 0.25, 0.5, 0.75, 1]) {
+          for (const deep of [0, 0.5, 1]) {
+            const x = box.min.x + across * (box.max.x - box.min.x) - 30;
+            const z = box.min.z + deep * (box.max.z - box.min.z) - 30;
+            const resting = pad({ x, y: box.max.y + gap, z });
+            const where = `${pose} gap ${gap} at ${across}/${deep}`;
+            assert.deepEqual(meetingSeenBack(held, resting), meetingSeenFrom(held, resting), where);
+          }
+        }
+      }
+    }
+  });
+}
 
 test('a disc dragged toward another disc snaps where the rims meet, not where the boxes would', () => {
   const still = { ...makeShape('disc'), name: 'Still', x: 1000 };
