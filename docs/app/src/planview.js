@@ -29,6 +29,8 @@ function svgNode(tag, attributes = {}, className) {
 
 const ADD_LIMIT = `A wood can have ${MAX_STOCK_SIZES} stock sizes at most. Remove one first.`;
 const DUPLICATE_SIZE = 'That size is already in the list.';
+const NO_PIECES = 'No pieces yet. Add a piece and its cutting plan shows here.';
+const ALL_REFERENCE = 'Every piece is a reference, so there is nothing to cut. Untick Reference only on a piece to lay it out here.';
 
 export function createPlanView({ root, element, visible, getProject, onPick, onChange, announce, refuse, offWithReason }) {
   const $ = (id) => root.querySelector(`#${id}`);
@@ -578,8 +580,9 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
       input.value = fieldText(cutting[field]);
       showError(input, null);
     }
-    const empty = project.parts.length === 0;
+    const empty = cutList(project.parts).length === 0;
     nodes.empty.hidden = !empty;
+    if (empty) nodes.empty.textContent = project.parts.length ? ALL_REFERENCE : NO_PIECES;
     const plan = planOf(project);
     roundedSizes = plan.groups.some((group) => [group.thickness, ...stockSizes(group), ...group.sheets.flatMap(drawnSizes)].some(isRounded))
       || cutList(project.parts).some((row) => row.shape === 'dowel' && [row.width, row.length].some(isRounded));

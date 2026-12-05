@@ -557,6 +557,14 @@ function pieceWord(parts) {
 }
 
 function countText(parts) {
+  const wood = parts.filter((part) => !part.reference);
+  const references = parts.length - wood.length;
+  if (!references) return woodCountText(wood);
+  const referenceText = `${references} reference ${references === 1 ? 'piece' : 'pieces'}`;
+  return wood.length ? `${woodCountText(wood)} and ${referenceText}` : referenceText;
+}
+
+function woodCountText(parts) {
   const total = `${parts.length} ${pieceWord(parts)}`;
   if (onlyBoards(parts)) return total;
   const kinds = Object.keys(SHAPES)
@@ -863,8 +871,10 @@ function showFreePreview(part) {
   preview.setAttribute('viewBox', `${left} ${top} ${Math.max(...xs) - left} ${Math.max(...ys) - top}`);
   const path = preview.querySelector('path');
   path.setAttribute('d', `M${points.map(([x, y]) => `${x.toFixed(1)} ${(-y).toFixed(1)}`).join('L')}Z`);
-  path.setAttribute('fill', SPECIES[part.species].color);
-  preview.classList.toggle('dark-wood', darkWood(part.species));
+  if (part.reference) path.removeAttribute('fill');
+  else path.setAttribute('fill', SPECIES[part.species].color);
+  preview.classList.toggle('reference', part.reference);
+  preview.classList.toggle('dark-wood', !part.reference && darkWood(part.species));
   offWithReason($('edit-outline'), part.locked ? outlineLockedMessage(part) : null);
 }
 
@@ -1613,7 +1623,7 @@ function renderJointAdd(part, touching) {
 function joinNote(joint, part, other) {
   if (joint.kind === 'hinge') return `${part.name || 'This piece'} will swing on ${other.name || 'it'}.`;
   if (joint.kind === 'runner') return `${part.name || 'This piece'} will slide out of ${other.name || 'it'} on a pair of runners.`;
-  if (joint.kind === 'rests') return `${part.name || 'This piece'} will rest on ${other.name || 'it'}, unfixed, and move with it.`;
+  if (joint.kind === 'rests') return `${partName(joint.part)} will rest on ${partName(joint.to)}, unfixed, and move with it.`;
   if (joint.kind === 'pocketScrews') return `Pockets are drilled in ${partName(joint.part)}; the screws go into ${partName(joint.to)}.`;
   if (joint.kind === 'dowels') return 'Holes are drilled in both pieces.';
   if (joint.kind === 'tenon') return `${partName(joint.part)} gets the tenon. The mortise is cut in ${partName(joint.to)}.`;

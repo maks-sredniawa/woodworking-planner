@@ -1149,11 +1149,13 @@ function plateProblem(joint, part, to, touch) {
   return screwsTooLong(joint.screwLength, [part, to].map((piece) => ({ piece, depth: extents(piece)[edgeAxis(face)] })));
 }
 
-function drilledFirst(project, kind, partId, toId) {
+function orderedPair(project, kind, partId, toId) {
   const part = findPart(project, partId);
   const to = findPart(project, toId);
-  const touch = kind === 'pocketScrews' && part && to && contact(to, part);
-  return touch && thicknessAxis(part) === touch.axis && thicknessAxis(to) !== touch.axis ? [toId, partId] : [partId, toId];
+  const touch = (kind === 'pocketScrews' || kind === 'rests') && part && to && contact(to, part);
+  if (!touch) return [partId, toId];
+  if (kind === 'rests') return touch.axis === 'y' && touch.sign < 0 ? [toId, partId] : [partId, toId];
+  return thicknessAxis(part) === touch.axis && thicknessAxis(to) !== touch.axis ? [toId, partId] : [partId, toId];
 }
 
 export function pocketThicknesses(project, joint) {
@@ -1166,7 +1168,7 @@ export function pocketThicknesses(project, joint) {
 }
 
 export function joinParts(project, kind, pickedId, otherId) {
-  const [partId, toId] = drilledFirst(project, kind, pickedId, otherId);
+  const [partId, toId] = orderedPair(project, kind, pickedId, otherId);
   const part = findPart(project, partId);
   const to = findPart(project, toId);
   if (!part || !to || part === to || !Object.hasOwn(JOINT_KINDS, kind)) return { error: 'Pick two different pieces to join.' };

@@ -1538,6 +1538,7 @@ try:
         drawn_box = lambda: next(each for each in boxed.evaluate('woodworkingPlanner.drawn().pieces') if each['id'] == box_id)
         expect(boxed.locator('#cut-rows')).to_contain_text('TSTAK box')
         expect(boxed.locator('#totals')).to_contain_text('6 boards')
+        expect(boxed.locator('#viewport canvas')).to_have_attribute('aria-label', re.compile(r'^Boxed slot: 6 boards, '))
         assert drawn_box() == {'id': box_id, 'seeThrough': False, 'grain': True}, drawn_box()
         pick(boxed, 'TSTAK box')
         reference = boxed.locator('#reference')
@@ -1552,6 +1553,7 @@ try:
         expect(boxed_row('TSTAK box').locator('.tag')).to_have_text('Reference')
         expect(boxed.locator('#cut-rows')).not_to_contain_text('TSTAK box')
         expect(boxed.locator('#totals')).to_contain_text('5 boards')
+        expect(boxed.locator('#viewport canvas')).to_have_attribute('aria-label', re.compile(r'^Boxed slot: 5 boards and 1 reference piece, '))
         expect(boxed.locator('#cut-from')).to_have_text('Not cut: left out of the cut list and the cutting plan.')
         expect(boxed.locator('#grain-box')).to_be_hidden()
         assert drawn_box() == {'id': box_id, 'seeThrough': True, 'grain': False}, drawn_box()
@@ -1580,8 +1582,21 @@ try:
         boxed.select_option('#joint-kind', 'rests')
         boxed.select_option('#joint-other', label='Tray')
         expect(boxed.locator('#joint-add-note')).to_have_text('TSTAK box will rest on Tray, unfixed, and move with it.')
+        boxed.click('#joint-add-cancel')
+        pick(boxed, 'Tray')
+        boxed.click('#joint-add-open')
+        boxed.select_option('#joint-kind', 'rests')
+        boxed.select_option('#joint-other', label='TSTAK box')
+        expect(boxed.locator('#joint-add-note')).to_have_text('TSTAK box will rest on Tray, unfixed, and move with it.')
         boxed.click('#joint-add-ok')
-        rests_card = boxed.locator('details.joint[open]')
+        expect(boxed.locator('details.joint[open] summary .jn')).to_have_text('Carries TSTAK box')
+        rests_pair = boxed.evaluate('(({ part, to }) => [part, to])(woodworkingPlanner.project.joints.find((joint) => joint.kind === "rests"))')
+        assert rests_pair == [box_id, boxed.evaluate('woodworkingPlanner.project.parts.find((p) => p.name === "Tray").id')], rests_pair
+        pick(boxed, 'TSTAK box')
+        rests_card = boxed.locator('#joints details.joint')
+        expect(rests_card).to_have_count(1)
+        if rests_card.get_attribute('open') is None:
+            rests_card.locator('summary').click()
         expect(rests_card.locator('summary')).to_have_text('Rests on Tray')
         expect(rests_card.locator('.joint-body > .help')).to_have_text('Nothing to set and nothing to buy. The two pieces move as one, so whatever rests on a drawer slides out with it.')
         expect(boxed_row('TSTAK box').locator('.tag')).to_have_text('Reference · Joined to Tray')
@@ -1608,6 +1623,27 @@ try:
         expect(boxed_row('TSTAK box').locator('.tag')).to_have_text('Joined to Tray')
         boxed.evaluate('localStorage.clear()')
         boxed.close()
+
+        for parts, message in [([], 'No pieces yet. Add a piece and its cutting plan shows here.'),
+                               ([{**piece('TSTAK box', 440, 300, '+x-z+y', thickness=180), 'reference': True}], 'Every piece is a reference, so there is nothing to cut. Untick Reference only on a piece to lay it out here.')]:
+            uncut = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
+            uncut.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+            uncut.on('pageerror', lambda e: errors.append(str(e)))
+            uncut.goto(URL)
+            uncut.evaluate(f'localStorage.setItem("woodworking-planner:project", {json.dumps(json.dumps({"format": "woodworking-planner", "version": 10, "name": "Uncut", "joints": [], "parts": parts}))}); localStorage.setItem("woodworking-planner:cut-view", "plan")')
+            uncut.reload()
+            expect(uncut.locator('#plan-empty')).to_be_visible()
+            expect(uncut.locator('#plan-empty')).to_have_text(message)
+            expect(uncut.locator('#plan-totals')).to_be_hidden()
+            if parts:
+                expect(uncut.locator('#viewport canvas')).to_have_attribute('aria-label', re.compile(r'^Uncut: 1 reference piece, '))
+                pick(uncut, 'TSTAK box')
+                uncut.click('#reference')
+                expect(uncut.locator('#plan-empty')).to_be_hidden()
+                expect(uncut.locator('section.stock-group')).to_have_count(1)
+                expect(uncut.locator('#viewport canvas')).to_have_attribute('aria-label', re.compile(r'^Uncut: 1 board, '))
+            uncut.evaluate('localStorage.clear()')
+            uncut.close()
 
         handset = browser.new_page(locale='en-GB', viewport={'width': 360, 'height': 800})
         handset.on('console', lambda m: m.type == 'error' and errors.append(m.text))
@@ -4539,6 +4575,15 @@ try:
                 previewed.select_option('#field-species', wood)
                 stroke, fill = previewed.locator('#free-preview path').evaluate('(p) => [getComputedStyle(p).stroke, getComputedStyle(p).fill]')
                 assert contrast(stroke, fill) >= 3, f'{scheme}: the free-shape preview outline is lost on {wood}: {stroke} on {fill}'
+            previewed.click('#reference')
+            preview_path = previewed.locator('#free-preview path')
+            expect(previewed.locator('#free-preview')).to_have_class(re.compile(r'\breference\b'))
+            assert preview_path.get_attribute('fill') is None, 'a reference free shape is still filled with its wood colour'
+            look = lambda selector: previewed.locator(selector).evaluate('(p) => { const s = getComputedStyle(p); return [s.fill, s.fillOpacity, s.stroke]; }')
+            assert look('#free-preview path') == look('#parts li.sel svg.sil path'), f'{scheme}: the reference preview differs from its silhouette: {look("#free-preview path")}'
+            assert preview_path.evaluate('(p) => getComputedStyle(p).strokeDasharray') != 'none', 'a reference free shape is drawn with a solid outline'
+            previewed.click('#reference')
+            expect(preview_path).to_have_attribute('fill', re.compile('#'))
             previewed.close()
 
         grained_file = json.dumps({'format': 'woodworking-planner', 'version': 4, 'name': 'Grain by cut size', 'parts': [
