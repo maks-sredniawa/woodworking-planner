@@ -8,6 +8,7 @@ import {
   cornerCount,
   cornerLayout,
   cutList,
+  cutParts,
   cutSize,
   darkWood,
   describePose,
@@ -487,12 +488,13 @@ function offWithReason(button, reason) {
   }
 }
 
-function toggleLock() {
+const toggler = (field) => () => {
   const part = selectedPart();
   if (!part) return;
-  const toggled = updatePart(part, 'locked', !part.locked);
+  const toggled = updatePart(part, field, !part[field]);
   commit({ ...project, parts: project.parts.map((each) => (each.id === part.id ? toggled : each)) });
-}
+};
+const toggleLock = toggler('locked');
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -597,13 +599,13 @@ function writeStatus(node, text) {
 
 function silhouette(part) {
   const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('class', darkWood(part.species) ? 'sil dark-wood' : 'sil');
+  svg.setAttribute('class', part.reference ? 'sil reference' : darkWood(part.species) ? 'sil dark-wood' : 'sil');
   svg.setAttribute('viewBox', `-1 -1 ${SILHOUETTE_PX + 2} ${SILHOUETTE_PX + 2}`);
   svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('focusable', 'false');
   const path = document.createElementNS(SVG_NS, 'path');
   path.setAttribute('d', outlinePath(part, { width: SILHOUETTE_PX, height: SILHOUETTE_PX, smallest: 0.4 }));
-  path.setAttribute('fill', SPECIES[part.species].color);
+  if (!part.reference) path.setAttribute('fill', SPECIES[part.species].color);
   svg.append(path);
   return svg;
 }
@@ -668,7 +670,7 @@ function renderParts() {
       main.setAttribute('aria-pressed', String(selected));
       main.addEventListener('click', () => select(selected ? null : part.id));
       main.append(silhouette(part), element('span', 'nm', part.name || 'Unnamed'), element('span', 'dim', sizeText(part)));
-      const tags = [part.locked && '🔒 Locked', jointTag(part)].filter(Boolean);
+      const tags = [part.locked && '🔒 Locked', part.reference && 'Reference', jointTag(part)].filter(Boolean);
       if (tags.length) main.append(element('span', 'tag', tags.join(' · ')));
       const warnings = [clashing.has(part.id) && 'Overlaps another piece', ...jointWarnings(part), misfits.has(part.id) && 'Doesn’t fit its stock'].filter(Boolean);
       if (warnings.length) main.append(element('span', 'warn', warnings.join(' · ')));
@@ -757,9 +759,11 @@ function renderEditor() {
   $('lock').setAttribute('aria-pressed', String(part.locked));
   $('lock').textContent = part.locked ? '🔒 Locked · unlock' : 'Lock in place';
   $('locked-note').hidden = !part.locked;
+  $('reference').setAttribute('aria-pressed', String(part.reference));
+  $('reference-note').hidden = !part.reference;
   $('wood-swatch').style.background = SPECIES[part.species].color;
   $('wood-swatch').classList.toggle('dark-wood', darkWood(part.species));
-  $('grain-box').hidden = part.shape === 'dowel';
+  $('grain-box').hidden = part.shape === 'dowel' || part.reference;
   showText($('grain-note'), grainNote(part));
   renderShapeFields(part);
   renderJoints(part);
@@ -828,9 +832,7 @@ function renderShapeFields(part) {
   }
   $('arc-inner').hidden = part.shape !== 'arc';
   $('arc-inner').textContent = `Inner radius ${lenUnit(part.outerRadius - part.bandWidth)} (outer radius less the band width).`;
-  const allowance = cutAllowances(project).get(part.id);
-  const extras = allowance ? [includesText(allowance, true), allowance.cuts].filter(Boolean) : [];
-  const lines = [`Cut from ${blankText(part, cutSize(part, allowance))}${part.shape === 'dowel' ? ' dowel rod' : ''}`, ...extras.flatMap((extra) => extra.split(' · '))];
+  const lines = part.reference ? [NOT_CUT] : cutFromLines(part);
   $('cut-from').replaceChildren(...lines.flatMap((line, i) => [...(i ? [element('span', 'cut-sep', ' · ')] : []), element('span', 'cut-line', line)]));
   $('corners-box').hidden = part.shape !== 'board';
   $('free-box').hidden = part.shape !== 'free';
@@ -840,6 +842,14 @@ function renderShapeFields(part) {
   $('cut-fields').hidden = part.corners !== 'cut';
   $('corner-shape').setAttribute('viewBox', `0 0 ${PREVIEW.width} ${PREVIEW.height}`);
   $('corner-shape').querySelector('path').setAttribute('d', cornerPreview(part));
+}
+
+const NOT_CUT = 'Not cut: left out of the cut list and the cutting plan.';
+
+function cutFromLines(part) {
+  const allowance = cutAllowances(project).get(part.id);
+  const extras = allowance ? [includesText(allowance, true), allowance.cuts].filter(Boolean) : [];
+  return [`Cut from ${blankText(part, cutSize(part, allowance))}${part.shape === 'dowel' ? ' dowel rod' : ''}`, ...extras.flatMap((extra) => extra.split(' · '))];
 }
 
 const outlineLockedMessage = (part) => `${part.name || 'Unnamed'} is locked. Unlock it first to change its outline.`;
@@ -954,7 +964,7 @@ function renderCutList() {
     return span;
   };
   $('totals').replaceChildren(
-    stat(String(sum.count), pieceWord(project.parts)),
+    stat(String(sum.count), pieceWord(cutParts(project.parts))),
     stat(volume(sum.volume, true).value, `${volume(sum.volume, true).unit} volume`),
     stat(area(sum.area, true).value, `${area(sum.area, true).unit} face`),
     stat(weight(sum.weight).value, weight(sum.weight).unit),
@@ -1125,6 +1135,7 @@ const JOINT_FORMS = {
     { check: ['glued', 'Also glued'] },
   ],
   glue: [{ help: 'Nothing to set. Counts as one glued joint in the hardware list.' }],
+  rests: [{ help: 'Nothing to set and nothing to buy. The two pieces move as one, so whatever rests on a drawer slides out with it.' }],
   bracket: [
     { group: 'trio', fields: [['count', 'Brackets', 'count'], ['leg', 'Leg (mm)', 'length'], ['width', 'Width (mm)', 'length']] },
     { legend: 'Screws for each bracket', group: 'trio', fields: [['screwsEach', 'Screws', 'whole'], ['screwDiameter', 'Diameter (mm)', 'gauge'], ['screwLength', 'Length (mm)', 'length']] },
@@ -1239,6 +1250,7 @@ function jointTitle(joint, part) {
   const other = partName(joint.part === part.id ? joint.to : joint.part);
   if (joint.kind === 'hinge') return joint.part === part.id ? `Hinge · swings on ${other}` : `Hinge · carries ${other}`;
   if (joint.kind === 'runner') return joint.part === part.id ? `Drawer runners · slides in ${other}` : `Drawer runners · carries ${other}`;
+  if (joint.kind === 'rests') return joint.part === part.id ? `Rests on ${other}` : `Carries ${other}`;
   const goesIn = joint.part === part.id;
   if (joint.kind === 'dado') return goesIn ? `Dado · into ${other}` : `Dado · houses ${other}`;
   if (joint.kind === 'tenon') return goesIn ? `Mortise and tenon · into ${other}` : `Mortise and tenon · takes ${other}`;
@@ -1601,6 +1613,7 @@ function renderJointAdd(part, touching) {
 function joinNote(joint, part, other) {
   if (joint.kind === 'hinge') return `${part.name || 'This piece'} will swing on ${other.name || 'it'}.`;
   if (joint.kind === 'runner') return `${part.name || 'This piece'} will slide out of ${other.name || 'it'} on a pair of runners.`;
+  if (joint.kind === 'rests') return `${part.name || 'This piece'} will rest on ${other.name || 'it'}, unfixed, and move with it.`;
   if (joint.kind === 'pocketScrews') return `Pockets are drilled in ${partName(joint.part)}; the screws go into ${partName(joint.to)}.`;
   if (joint.kind === 'dowels') return 'Holes are drilled in both pieces.';
   if (joint.kind === 'tenon') return `${partName(joint.part)} gets the tenon. The mortise is cut in ${partName(joint.to)}.`;
@@ -2146,6 +2159,7 @@ document.addEventListener('pointerdown', (event) => {
 });
 $('duplicate').addEventListener('click', duplicateSelected);
 $('lock').addEventListener('click', toggleLock);
+$('reference').addEventListener('click', toggler('reference'));
 $('delete').addEventListener('click', () => deleteSelected($('delete')));
 $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);

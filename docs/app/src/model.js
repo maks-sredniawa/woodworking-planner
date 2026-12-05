@@ -500,9 +500,11 @@ function addedArea(part, allowance) {
 export const cutArea = (part, allowance = NO_ALLOWANCE) => faceArea(part) + addedArea(part, allowance);
 export const cutVolume = (part, allowance = NO_ALLOWANCE) => pieceVolume(part) + addedArea(part, allowance) * blank(part).thickness;
 
+export const cutParts = (parts) => parts.filter((part) => !part.reference);
+
 export function cutList(parts, allowances = new Map()) {
   const groups = new Map();
-  for (const part of parts) {
+  for (const part of cutParts(parts)) {
     const allowance = allowances.get(part.id) ?? NO_ALLOWANCE;
     const size = cutSize(part, allowance);
     const key = [part.species, size.length, size.width, size.thickness, shapeKey(part), allowance.key].join('|');
@@ -534,14 +536,15 @@ export function totals(parts, allowances = new Map()) {
   let volume = 0;
   let area = 0;
   let weight = 0;
-  for (const part of parts) {
+  const cut = cutParts(parts);
+  for (const part of cut) {
     const allowance = allowances.get(part.id) ?? NO_ALLOWANCE;
     const partVolume = cutVolume(part, allowance) / 1e9;
     volume += partVolume;
     area += cutArea(part, allowance) / 1e6;
     weight += partVolume * SPECIES[part.species].density;
   }
-  return { count: parts.length, volume, area, weight };
+  return { count: cut.length, volume, area, weight };
 }
 
 let lastId = 0;
@@ -574,6 +577,7 @@ export function makePart(fields = {}) {
     pose: '+x-z+y',
     species: 'pine',
     locked: false,
+    reference: false,
     grain: SPECIES[fields.species ?? 'pine'].grain,
     x: 0,
     y: 0,
@@ -638,7 +642,7 @@ function fieldValue(field, raw) {
     const value = roundMm(Number(raw));
     return raw !== '' && value >= MIN_SWEEP_DEG && value <= MAX_SWEEP_DEG ? value : NOT_ALLOWED;
   }
-  if (field === 'locked' || field === 'grain' || field in CORNERS) return typeof raw === 'boolean' ? raw : NOT_ALLOWED;
+  if (field === 'locked' || field === 'reference' || field === 'grain' || field in CORNERS) return typeof raw === 'boolean' ? raw : NOT_ALLOWED;
   if (field === 'pose') return POSES.includes(raw) ? raw : NOT_ALLOWED;
   const choices = { species: SPECIES, shape: SHAPES, corners: CORNER_STYLES }[field];
   if (choices) return Object.hasOwn(choices, raw) ? raw : NOT_ALLOWED;
@@ -724,7 +728,7 @@ export function partFromFile(raw, index) {
     if (!Object.hasOwn(ORIENTATIONS, raw.orientation)) throw new Error(`Part ${index + 1} has an invalid orientation.`);
     part.pose = legacyPose(raw.orientation);
   }
-  for (const field of ['name', ...GEOMETRY, 'species', 'locked', 'grain']) {
+  for (const field of ['name', ...GEOMETRY, 'species', 'locked', 'reference', 'grain']) {
     if (raw?.[field] === undefined) continue;
     const value = fieldValue(field, raw[field]);
     if (value === NOT_ALLOWED && field === 'points' && part.shape !== 'free') continue;

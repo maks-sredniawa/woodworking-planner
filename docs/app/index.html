@@ -232,7 +232,9 @@
         <p id="joints-none" class="help" hidden>Nothing touches this piece. Move it flush against another piece to join them.</p>
       </fieldset>
       <button type="button" id="lock" class="lock" aria-pressed="false" title="Stop this board from being moved, rotated, resized or deleted">Lock in place</button>
-      <p id="locked-note" class="help" hidden>Locked: it can't be moved, rotated, resized or deleted until you unlock it, and neither can anything joined to it. A door hinged on it can still swing, and a drawer on runners in it can still slide. Its name and wood can still change.</p>
+      <p id="locked-note" class="help" hidden>Locked: it can't be moved, rotated, resized or deleted until you unlock it, and neither can anything joined to it. A door hinged on it can still swing, and a drawer on runners in it can still slide. Its name, wood and Reference only can still change.</p>
+      <button type="button" id="reference" class="lock" aria-pressed="false" title="Leave this piece out of the cut list, cutting plan and totals, for something you have rather than cut">Reference only (not cut)</button>
+      <p id="reference-note" class="help" hidden>Reference only: something you have rather than cut, such as a tool box. It is drawn see-through and left out of the cut list, the cutting plan and the totals, but it still moves, joins and is checked for overlaps like any piece. Its wood changes nothing.</p>
       <div class="duo">
         <button type="button" id="duplicate">Duplicate</button>
         <button type="button" id="delete" class="danger">Delete</button>

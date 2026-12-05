@@ -381,7 +381,7 @@ test('a project saves its cutting settings and grain ticks, which files carry fr
   const project = { ...starterProject(), cutting: { kerf: 4, trim: 5, stock: { 'pine:18': own(3000, 244) } } };
   project.parts[1] = { ...project.parts[1], grain: false };
   const text = serialize(project);
-  assert.match(text, /"version": 9/);
+  assert.match(text, /"version": 10/);
   const loaded = parseProject(text);
   assert.deepEqual(loaded.cutting, project.cutting);
   assert.equal(loaded.parts[1].grain, false);
@@ -402,7 +402,7 @@ test('a version 4 file, saved before cutting settings, opens with the cutting de
   const loaded = parseProject(file);
   assert.deepEqual(loaded.cutting, DEFAULT_CUTTING);
   assert.deepEqual(loaded.parts.map((part) => part.grain), [true, false]);
-  assert.match(serialize(loaded), /"version": 9/);
+  assert.match(serialize(loaded), /"version": 10/);
 });
 
 test('a version 5 file with cut joints and no cutting settings opens with the cutting defaults and saves as the current version', () => {
@@ -417,7 +417,7 @@ test('a version 5 file with cut joints and no cutting settings opens with the cu
   assert.ok(loaded.parts.every((part) => part.grain === true));
   assert.ok(projectPieces(loaded).some((piece) => piece.name === 'Rail' && piece.length === 660));
   const saved = JSON.parse(serialize(loaded));
-  assert.equal(saved.version, 9);
+  assert.equal(saved.version, 10);
   assert.deepEqual(saved.cutting, DEFAULT_CUTTING);
 });
 
@@ -567,9 +567,9 @@ test('stock lists load from a file: an old single size, up to four sizes, no rep
   }
   const project = { ...starterProject(), cutting: { kerf: 3, trim: 0, stock: { 'pine:18': [one, two] } } };
   const text = serialize(project);
-  assert.match(text, /"version": 9/);
+  assert.match(text, /"version": 10/);
   assert.deepEqual(parseProject(text).cutting.stock, { 'pine:18': [one, two] });
-  const newer = JSON.stringify({ ...JSON.parse(text), version: 10 });
+  const newer = JSON.stringify({ ...JSON.parse(text), version: 11 });
   assert.throws(() => parseProject(newer), /saved by a newer version/);
 });
 

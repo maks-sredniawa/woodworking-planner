@@ -18,6 +18,8 @@ const THEMES = {
   dark: { background: 0x16191c, gridMajor: 0x363d44, gridMinor: 0x262b30, select: 0x2dd4bf },
 };
 const STEEL = 0xc4cbd2;
+const WOOD_EDGE = 0x3b2a1a;
+const REFERENCE = { color: 0x9aa5b1, opacity: 0.4, edge: 0x4b5563 };
 const COUNTERSINK = 0x2b2f33;
 const HEAD_MM = 1.5;
 const NO_PLACEMENT = { m: [1, 0, 0, 0, 1, 0, 0, 0, 1], o: [0, 0, 0] };
@@ -155,13 +157,23 @@ export function createScene(container, { onSelect, onDrag, dragKind }) {
     };
   }
 
+  function referenceMaterial() {
+    const look = { color: REFERENCE.color, transparent: true, opacity: REFERENCE.opacity, depthWrite: false };
+    return potato ? new THREE.MeshLambertMaterial(look) : new THREE.MeshStandardMaterial({ ...look, roughness: 0.6, metalness: 0 });
+  }
+
+  function pieceMaterial(part, repeat) {
+    if (part.reference) return referenceMaterial();
+    return potato ? new THREE.MeshLambertMaterial({ color: SPECIES[part.species].color }) : woodMaterial(part, repeat);
+  }
+
   function boardMesh(part) {
     const { geometry, repeat, edgeAngle } = pieceGeometry(part);
-    const material = potato ? new THREE.MeshLambertMaterial({ color: SPECIES[part.species].color }) : woodMaterial(part, repeat);
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.castShadow = !potato;
+    const mesh = new THREE.Mesh(geometry, pieceMaterial(part, repeat));
+    mesh.castShadow = !potato && !part.reference;
     mesh.receiveShadow = !potato;
     mesh.userData.partId = part.id;
+    mesh.userData.edge = part.reference ? REFERENCE.edge : WOOD_EDGE;
 
     const basis = sceneBasis(part.pose).map((column) => new THREE.Vector3(...column));
     mesh.userData.pose = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(...basis));
@@ -170,7 +182,7 @@ export function createScene(container, { onSelect, onDrag, dragKind }) {
 
     const edges = new THREE.LineSegments(
       new THREE.EdgesGeometry(geometry, edgeAngle),
-      new THREE.LineBasicMaterial({ color: 0x3b2a1a, transparent: true, opacity: 0.55 }),
+      new THREE.LineBasicMaterial({ color: mesh.userData.edge, transparent: true, opacity: 0.55 }),
     );
     edges.raycast = () => {};
     mesh.add(edges);
@@ -385,7 +397,7 @@ export function createScene(container, { onSelect, onDrag, dragKind }) {
       const edges = mesh.children[0];
       mesh.material.emissive.set(selected ? theme.select : 0x000000);
       mesh.material.emissiveIntensity = selected ? 0.3 : 0;
-      edges.material.color.set(selected ? theme.select : 0x3b2a1a);
+      edges.material.color.set(selected ? theme.select : mesh.userData.edge);
       edges.material.opacity = selected ? 1 : 0.55;
     }
   }
@@ -733,6 +745,7 @@ export function createScene(container, { onSelect, onDrag, dragKind }) {
     drawn: () => ({
       hardware: hardware.children.flatMap((owner) => owner.children.map((mesh) => ({ owner: owner.userData.ownerId, type: mesh.userData.type }))),
       hingeLine: hingeLine?.material.color.getHexString() ?? null,
+      pieces: boards.children.map((mesh) => ({ id: mesh.userData.partId, seeThrough: mesh.material.transparent, grain: Boolean(mesh.material.map) })),
     }),
     setMeasuring: (on) => {
       measuring = on;
