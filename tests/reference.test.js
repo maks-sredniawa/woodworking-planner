@@ -104,6 +104,29 @@ test('Rests on is offered for any touching pair, like glue, and makes the two pi
   assert.match(jointProblem(parted, project.joints[0].id), /no longer touches/);
 });
 
+test('Rests on puts the upper piece first whichever of the two was picked, and keeps the picked order side by side', () => {
+  const base = shelf();
+  const top = box({ x: 0, y: 18, z: 0 });
+  for (const [picked, other] of [[top, base], [base, top]]) {
+    const { joint } = joinParts(withParts(base, top), 'rests', picked.id, other.id);
+    assert.deepEqual([joint.part, joint.to], [top.id, base.id]);
+  }
+  const beside = box({ x: 508, y: 0, z: 0 });
+  for (const [picked, other] of [[beside, base], [base, beside]]) {
+    const { joint } = joinParts(withParts(base, beside), 'rests', picked.id, other.id);
+    assert.deepEqual([joint.part, joint.to], [picked.id, other.id]);
+  }
+});
+
+test('a box joined from the tray under it rests on the tray, and the tray stops at the lip as when joined from the box', () => {
+  const loose = rack([lip()]);
+  const fromBox = joinParts(loose.project, 'rests', loose.box.id, loose.tray.id);
+  const fromTray = joinParts(loose.project, 'rests', loose.tray.id, loose.box.id);
+  assert.deepEqual([fromTray.joint.part, fromTray.joint.to], [loose.box.id, loose.tray.id]);
+  assert.deepEqual(swingStop(fromTray.project, loose.runner.id), swingStop(fromBox.project, loose.runner.id));
+  assert.equal(dragMode(fromTray.project, loose.box.id), 'slide');
+});
+
 test('a reference box overlapping a shelf is flagged, so it shows whether the box fits its slot', () => {
   const base = shelf();
   const sunk = box({ x: 0, y: 10, z: 0 });

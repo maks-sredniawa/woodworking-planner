@@ -343,6 +343,7 @@ main {
 .free-preview { display: block; width: 100%; height: 100%; overflow: visible; }
 .free-preview path { stroke: var(--wood-line); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .free-preview.dark-wood path { stroke: var(--wood-line-pale); }
+.free-preview.reference path { fill: var(--muted); fill-opacity: 0.35; stroke: var(--muted); stroke-dasharray: 6 4; }
 .edit-outline { width: 100%; }
 
 .outline-dialog {
