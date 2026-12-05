@@ -1032,8 +1032,7 @@ function runnerFootprint(project, joint, info) {
   const box = worldBounds(project, part.id, pushedIn.placement(part.id));
   const frame = worldBounds(project, to.id, pushedIn.placement(to.id));
   const along = edgeAxis(info.direction);
-  const restsOn = contact(to, part).axis;
-  const up = thicknessAxis(part) === along ? restsOn : thicknessAxis(part);
+  const up = contact(to, part).axis;
   const front = edgeSign(info.direction) > 0 ? box.max[along] : box.min[along];
   const back = front - edgeSign(info.direction) * joint.length;
   return { box, along, up, across: thirdAxis(along, up), run: [Math.min(front, back), Math.max(front, back)], rise: runnerRise(box, frame, up, joint.height) };

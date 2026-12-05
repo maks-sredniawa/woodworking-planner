@@ -195,3 +195,20 @@ test('runners can be set to slide up or down, but a new pair still defaults to a
   data.joints[0].direction = 'up';
   assert.throws(() => parseProject(JSON.stringify(data)), /Joint 1 has an invalid direction\./);
 });
+
+test('a tall pull-out standing on a shelf between battens gets its runners on its sides, above the shelf', () => {
+  const panel = makePart({ name: 'Pull-out', length: 500, width: 330, thickness: 150, pose: legacyPose('yzx'), x: 30.7, y: 18, z: 10, species: 'birchPlywood' });
+  const base = shelf();
+  const sides = [batten('Batten left', 0), batten('Batten right', 193.4)];
+  const { project, joint, error } = joinParts({ name: 'Rack', parts: [base, panel, ...sides], joints: [] }, 'runner', panel.id, base.id);
+  assert.equal(error, undefined);
+  assert.equal(joint.direction, '+z');
+  assert.equal(jointProblem(project, joint.id), null);
+  const pieces = hardwarePieces(project).filter((piece) => piece.joint === joint.id);
+  assert.deepEqual(pieces.map((piece) => piece.owner), [panel.id, base.id, panel.id, base.id]);
+  const hundredths = (value) => Math.round(value * 100) / 100;
+  assert.deepEqual(pieces.map((piece) => [piece.min[0], piece.max[0]].map(hundredths)), [[24.35, 30.7], [18, 24.35], [180.7, 187.05], [187.05, 193.4]]);
+  assert.ok(pieces.every((piece) => piece.min[1] === 18 && piece.max[1] === 18 + joint.height));
+  const moved = { ...project, parts: project.parts.map((part) => (part.id === sides[1].id ? { ...part, x: part.x - 4 } : part)) };
+  assert.match(jointProblem(moved, joint.id), /^No room for the right runner: Batten right is 8\.7 mm from Pull-out, and the runners are 12\.7 mm thick\.$/);
+});
