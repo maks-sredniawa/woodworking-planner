@@ -22,6 +22,11 @@ WATCH_NOTE = '''(note) => { window.noteSeen = []; new MutationObserver(() => not
 REREAD = 'noteSeen.includes("") && noteSeen.at(-1) !== ""'
 
 
+MISALIGNED_JOINT_FIELDS = '''[...document.querySelectorAll("details.joint[open] .joint-body :is(.trio, .duo)")]
+    .map((row) => [...row.querySelectorAll("input, select")].map((control) => [control.dataset.jf, Math.round(control.getBoundingClientRect().top)]))
+    .filter((row) => new Set(row.map(([, top]) => top)).size > 1)'''
+
+
 def laid_out_box(locator):
     locator.wait_for()
     return locator.bounding_box()
@@ -1201,6 +1206,8 @@ try:
         framed.select_option('#joint-kind', 'mendingPlate')
         framed.click('#joint-add-ok')
         expect(card.locator('.jn')).to_have_text('Mending plate · to Rail')
+        misaligned = framed.evaluate(MISALIGNED_JOINT_FIELDS)
+        assert misaligned == [], f'at 1280 px the mending plate card has fields in one row at different heights: {misaligned}'
         expect(card.locator('summary .dim')).to_have_text('1 × 80 × 16 · back face')
         expect(card.locator('[data-jf=face] option')).to_have_text(['Back face', 'Bottom face', 'Top face', 'Front face'])
         card.locator('[data-jf=face]').select_option('-y')
@@ -1379,6 +1386,8 @@ try:
                 phone.select_option('#joint-other', label='Far rail')
                 phone.click('#joint-add-ok')
                 assert phone.evaluate('document.documentElement.scrollWidth') <= width, f'the mending plate card scrolls sideways at {width}'
+                misaligned = phone.evaluate(MISALIGNED_JOINT_FIELDS)
+                assert misaligned == [], f'at {width} px the mending plate card has fields in one row at different heights: {misaligned}'
                 phone.locator('details.joint[open]').screenshot(path=str(HERE / f'plate-{width}-{scheme}.png'))
                 phone.click('.tabs [data-tab=parts]')
                 pick(phone, 'Door')
