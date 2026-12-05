@@ -69,7 +69,9 @@ const keepOr = (box, met) => (Math.abs(box - met) < TOUCH_MM ? box : roundMm(met
 function trueContact(a, b) {
   const touch = boxContact(a, b);
   if (!touch) return null;
-  const met = meetingRegion(solidOf(a), solidOf(b), AXES.indexOf(touch.axis), touch.at);
+  const [below, above] = touch.sign > 0 ? [a, b] : [b, a];
+  const plane = (bounds(below).max[touch.axis] + bounds(above).min[touch.axis]) / 2;
+  const met = meetingRegion(solidOf(below), solidOf(above), AXES.indexOf(touch.axis), plane);
   if (!met) return null;
   const region = {};
   for (const [axis, [low, high]] of Object.entries(touch.region)) {
