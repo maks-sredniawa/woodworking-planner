@@ -1404,6 +1404,57 @@ try:
                 phone.evaluate('localStorage.clear()')
                 phone.close()
 
+        butt_kinds = ['screws', 'nails', 'pocketScrews', 'glue', 'bracket', 'dado', 'tenon', 'dowels']
+        every_kind = [(f'{kind} rail', kind, f'{kind} leg') for kind in butt_kinds] + [
+            ('Far rail', 'mendingPlate', 'Rail'), ('Top rail', 'cornerPlate', 'Stile'), ('Door', 'hinge', 'Side')]
+        every_part = json.dumps({**json.loads(frame), 'name': 'Every joint', 'parts': json.loads(frame)['parts'] + [
+            part for at, kind in enumerate(butt_kinds, 5) for part in (
+                piece(f'{kind} leg', 700, 45, '+y+z+x', thickness=45, z=at * 200),
+                piece(f'{kind} rail', 600, 80, '+x+y+z', thickness=24, x=45, y=600, z=at * 200 + 10))]})
+        JOIN_EVERY_KIND = f'''Promise.all([import("./src/joints.js"), import("./src/project.js")]).then(([{{ joinParts }}, {{ serialize }}]) => {{
+            const id = (name) => woodworkingPlanner.project.parts.find((part) => part.name === name).id;
+            let project = woodworkingPlanner.project;
+            for (const [picked, kind, other] of {json.dumps(every_kind)}) {{
+                const result = joinParts(project, kind, id(picked), id(other));
+                if (result.error) return `${{kind}}: ${{result.error}}`;
+                project = result.project;
+            }}
+            return serialize(project);
+        }})'''
+        def stored_page(width, text):
+            page = browser.new_page(locale='en-GB', viewport={'width': width, 'height': 900 if width > 720 else 800})
+            page.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+            page.on('pageerror', lambda e: errors.append(str(e)))
+            page.goto(URL)
+            page.evaluate(f'localStorage.setItem("woodworking-planner:project", {json.dumps(text)})')
+            page.reload()
+            expect(page.locator('#parts li')).to_have_count(len(json.loads(text)['parts']))
+            return page
+        joining = stored_page(1280, every_part)
+        every_joint = joining.evaluate(JOIN_EVERY_KIND)
+        joining.evaluate('localStorage.clear()')
+        joining.close()
+        assert every_joint.startswith('{'), f'a joint kind could not be added for the alignment check: {every_joint}'
+        for width in [1280, 360, 320]:
+            aligned = stored_page(width, every_joint)
+            uneven = []
+            for picked, kind, _ in every_kind:
+                if width < 1280:
+                    aligned.click('.tabs [data-tab=parts]')
+                pick(aligned, picked)
+                if width < 1280:
+                    aligned.click('.tabs [data-tab=edit]')
+                card = aligned.locator('#joints details.joint')
+                expect(card).to_have_count(1)
+                if card.get_attribute('open') is None:
+                    card.locator('summary').click()
+                expect(card).to_have_attribute('open', '')
+                assert kind == 'glue' or card.locator('.joint-body :is(.trio, .duo) :is(input, select)').count(), f'the {kind} card shows no row of fields'
+                uneven += [[kind, row] for row in aligned.evaluate(MISALIGNED_JOINT_FIELDS)]
+            assert uneven == [], f'at {width} px these joint cards have fields in one row at different heights: {uneven}'
+            aligned.evaluate('localStorage.clear()')
+            aligned.close()
+
         handset = browser.new_page(locale='en-GB', viewport={'width': 360, 'height': 800})
         handset.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         handset.on('pageerror', lambda e: errors.append(str(e)))
