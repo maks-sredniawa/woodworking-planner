@@ -1,10 +1,10 @@
 import { legacyPose, makePart, newId, partFromFile, roundMm } from './model.js';
-import { JOINT_FIELDS, JOINT_FIELD_DEFAULTS, JOINT_KINDS, jointFieldValue } from './joints.js';
+import { JOINT_FIELDS, JOINT_FIELD_DEFAULTS, JOINT_KINDS, jointFieldValue, movesOn, openLimit } from './joints.js';
 import { cuttingFromFile, cuttingToFile, newCutting } from './cutplan.js';
 import { exactMm } from './format.js';
 
 export const FORMAT = 'woodworking-planner';
-export const FORMAT_VERSION = 8;
+export const FORMAT_VERSION = 9;
 
 export function serialize(project) {
   const index = new Map(project.parts.map((part, i) => [part.id, i]));
@@ -40,7 +40,7 @@ function jointFromFile(raw, index, parts, earlier) {
     if (value === undefined) throw new Error(`${where} has an invalid ${field}.`);
     joint[field] = value;
   }
-  if (raw.kind === 'hinge' && joint.open > joint.opensTo) throw new Error(`${where} has an invalid open.`);
+  if (movesOn(joint) && joint.open > openLimit(joint)) throw new Error(`${where} has an invalid open.`);
   return joint;
 }
 
