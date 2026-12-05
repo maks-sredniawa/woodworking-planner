@@ -1175,7 +1175,7 @@ const JOINT_FORMS = {
     { swing: true },
     {
       group: 'duo',
-      select: ['direction', 'Slides out to the', (joint) => Object.fromEntries(slideDirections(project, joint).map((direction) => [direction, SLIDE_DIRECTIONS[direction]]))],
+      select: ['direction', 'Slides out', (joint) => Object.fromEntries(slideDirections(project, joint).map((direction) => [direction, SLIDE_DIRECTIONS[direction]]))],
       fields: [['length', 'Runner length (mm)', 'length']],
     },
     { select: ['extension', 'Extension', () => RUNNER_EXTENSIONS] },
@@ -1230,8 +1230,10 @@ const JOINT_ERRORS = {
   apart: 'These pieces no longer touch, so there are no sizes to suggest.',
 };
 
-const lockedMoveMessage = (piece, kind = 'hinge') =>
-  `That would ${kind === 'runner' ? 'slide' : 'swing'} ${piece.name || 'Unnamed'}, which is locked. Unlock ${piece.name || 'Unnamed'} first.`;
+function lockedMoveMessage(piece) {
+  const verb = movingJoint(project, piece.id)?.kind === 'runner' ? 'slide' : 'swing';
+  return `That would ${verb} ${piece.name || 'Unnamed'}, which is locked. Unlock ${piece.name || 'Unnamed'} first.`;
+}
 
 function jointTitle(joint, part) {
   const other = partName(joint.part === part.id ? joint.to : joint.part);
@@ -1332,11 +1334,11 @@ function swingControls(joint) {
   const slides = joint.kind === 'runner';
   const box = element('div', 'swing');
   const range = Object.assign(document.createElement('input'), { type: 'range', min: '0', step: slides ? String(units().fine) : '1' });
-  range.setAttribute('aria-label', slides ? 'Pulled out' : 'Open angle');
   Object.assign(range.dataset, { jf: 'open', joint: joint.id });
   const number = jointInput(joint, 'open', slides ? 'length' : 'deg');
   if (!slides) number.min = '0';
   const label = slides ? `Pulled out (${unitName()})` : 'Open (°)';
+  range.setAttribute('aria-label', slides ? label : 'Open angle');
   number.setAttribute('aria-label', label);
   const buttons = element('div', 'duo');
   buttons.append(jointButton(joint, 'close', slides ? 'Push in' : 'Close'), jointButton(joint, 'open-full', slides ? 'Pull out fully' : 'Open fully'));
@@ -1465,6 +1467,7 @@ function fillCardFields(card, joint) {
     if (field === 'open') {
       control.max = String(openLimit(joint));
       control.disabled = stuck;
+      if (control.type === 'range' && joint.kind === 'runner') control.setAttribute('aria-valuetext', lenUnit(joint.open));
     }
     if (joint.kind === 'tenon' && field === 'length') control.disabled = joint.through;
     if (control === document.activeElement && control.getAttribute('aria-invalid') === 'true') continue;
@@ -1508,7 +1511,7 @@ function showSuggest(card, joint) {
 function fillCardActions(card, joint) {
   showSuggest(card, joint);
   const removal = jointRemoval(project, joint.id);
-  offWithReason(card.querySelector('[data-jf-act="remove"]'), removal.refused && lockedMoveMessage(removal.piece, joint.kind));
+  offWithReason(card.querySelector('[data-jf-act="remove"]'), removal.refused && lockedMoveMessage(removal.piece));
 }
 
 function fillJointCard(card, joint, part) {
@@ -1674,7 +1677,7 @@ function jointSizeError(control) {
 }
 
 function refusalMessage({ refused, piece, reason }, control) {
-  if (refused === 'locked') return lockedMoveMessage(piece, jointKind(control));
+  if (refused === 'locked') return lockedMoveMessage(piece);
   if (refused === 'apart') return JOINT_ERRORS.apart;
   if (reason) return reason;
   if (control.dataset.jf === 'open') return jointKind(control) === 'runner' ? JOINT_ERRORS.pulled : JOINT_ERRORS.open;

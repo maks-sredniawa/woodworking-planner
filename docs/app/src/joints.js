@@ -172,7 +172,7 @@ const GOES_IN = { dado: ['length', 'width'], tenon: ['length'] };
 export const HINGE_TYPES = { butt: 'Butt', concealed: 'Concealed (35 mm cup)', piano: 'Piano' };
 export const FACES = { '-z': 'Back face', '-y': 'Bottom face', '-x': 'Left face', '+x': 'Right face', '+y': 'Top face', '+z': 'Front face' };
 export const EDGES = { '-x': 'Left edge', '+x': 'Right edge', '-y': 'Bottom edge', '+y': 'Top edge', '-z': 'Back edge', '+z': 'Front edge' };
-export const SLIDE_DIRECTIONS = { '+z': 'Front', '-z': 'Back', '+x': 'Right', '-x': 'Left' };
+export const SLIDE_DIRECTIONS = { '+z': 'Front', '-z': 'Back', '+x': 'Right', '-x': 'Left', '+y': 'Up', '-y': 'Down' };
 export const RUNNER_EXTENSIONS = { full: 'Full extension', threeQuarter: '3/4 extension' };
 const RUNNER_ITEMS = { full: 'Full-extension drawer runner', threeQuarter: '3/4-extension drawer runner' };
 const RUNNER_PLAY_MM = 0.5;
@@ -352,7 +352,8 @@ export function slideDirections(project, joint) {
 
 function defaultDirection(part, to, touch) {
   const gap = (direction) => Math.abs(edgeCoordinate(part, direction) - edgeCoordinate(to, direction));
-  return slideOptions(touch).reduce((best, direction) => (gap(direction) < gap(best) - TOUCH_MM ? direction : best));
+  const level = slideOptions(touch).filter((direction) => edgeAxis(direction) !== 'y');
+  return level.reduce((best, direction) => (gap(direction) < gap(best) - TOUCH_MM ? direction : best));
 }
 
 const slideDirectionOf = (joint, part, to, touch) => (slideOptions(touch).includes(joint.direction) ? joint.direction : defaultDirection(part, to, touch));
@@ -1017,25 +1018,35 @@ export function jointProblem(project, jointId) {
   return null;
 }
 
-const SIDE_NAMES = { x: ['left', 'right'], z: ['back', 'front'] };
+const SIDE_NAMES = { x: ['left', 'right'], y: ['bottom', 'top'], z: ['back', 'front'] };
+
+function runnerRise(box, frame, up, height) {
+  const hangsUnder = frame.min[up] >= box.max[up] - TOUCH_MM;
+  return hangsUnder ? [box.max[up] - height, box.max[up]] : [box.min[up], box.min[up] + height];
+}
 
 function runnerFootprint(project, joint, info) {
   const part = findPart(project, joint.part);
-  const box = worldBounds(project, part.id, mechanism(withJoint(project, { ...joint, open: 0 })).placement(part.id));
+  const to = findPart(project, joint.to);
+  const pushedIn = mechanism(withJoint(project, { ...joint, open: 0 }));
+  const box = worldBounds(project, part.id, pushedIn.placement(part.id));
+  const frame = worldBounds(project, to.id, pushedIn.placement(to.id));
   const along = edgeAxis(info.direction);
+  const restsOn = contact(to, part).axis;
+  const up = thicknessAxis(part) === along ? restsOn : thicknessAxis(part);
   const front = edgeSign(info.direction) > 0 ? box.max[along] : box.min[along];
   const back = front - edgeSign(info.direction) * joint.length;
-  return { box, along, across: thirdAxis(along, 'y'), run: [Math.min(front, back), Math.max(front, back)], rise: [box.min.y, box.min.y + joint.height] };
+  return { box, along, up, across: thirdAxis(along, up), run: [Math.min(front, back), Math.max(front, back)], rise: runnerRise(box, frame, up, joint.height) };
 }
 
 function runnerSides(project, joint, info) {
-  const { box, along, across, run, rise } = runnerFootprint(project, joint, info);
+  const { box, along, up, across, run, rise } = runnerFootprint(project, joint, info);
   const moving = new Set(movingParts(project, joint.id).map((part) => part.id));
   const mech = mechanism(project);
   const beside = project.parts
     .filter((part) => !moving.has(part.id))
     .map((part) => ({ part, box: worldBounds(project, part.id, mech.placement(part.id)) }))
-    .filter(({ box: other }) => overlapIn([other.min[along], other.max[along]], run) > TOUCH_MM && overlapIn([other.min.y, other.max.y], rise) > TOUCH_MM);
+    .filter(({ box: other }) => overlapIn([other.min[along], other.max[along]], run) > TOUCH_MM && overlapIn([other.min[up], other.max[up]], rise) > TOUCH_MM);
   return [-1, 1].map((side, i) => {
     const face = side < 0 ? box.min[across] : box.max[across];
     const gaps = beside
@@ -1277,7 +1288,7 @@ export const JOINT_FIELDS = {
     stops: tick,
   },
   runner: {
-    direction: (raw) => (Object.hasOwn(EDGES, raw) ? raw : undefined),
+    direction: (raw) => (Object.hasOwn(SLIDE_DIRECTIONS, raw) ? raw : undefined),
     length: millimetres(MAX_SIZE_MM),
     extension: (raw) => (Object.hasOwn(RUNNER_EXTENSIONS, raw) ? raw : undefined),
     thickness: millimetres(100),
@@ -2054,11 +2065,11 @@ function pocketPieces(joint, part, to, touch) {
 
 function runnerPieces(project, joint, info) {
   if (!info?.slide) return [];
-  const { box, along, across, run, rise } = runnerFootprint(project, joint, info);
+  const { box, along, up, across, run, rise } = runnerFootprint(project, joint, info);
   const half = joint.thickness / 2;
   return [-1, 1].flatMap((side) => {
     const face = side < 0 ? box.min[across] : box.max[across];
-    const member = (owner, from, to) => boxBetween(owner, joint, { [along]: run, y: rise, [across]: [face + side * from, face + side * to] });
+    const member = (owner, from, to) => boxBetween(owner, joint, { [along]: run, [up]: rise, [across]: [face + side * from, face + side * to] });
     return [member(joint.part, 0, half), member(joint.to, half, joint.thickness)];
   });
 }
