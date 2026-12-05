@@ -5,6 +5,7 @@ import {
   blank,
   bodyOf,
   bounds,
+  cutParts,
   extents,
   isIdentity,
   movePart,
@@ -148,6 +149,7 @@ export const JOINT_KINDS = {
   screws: 'Screws',
   nails: 'Nails',
   glue: 'Glue',
+  rests: 'Rests on (no fixing)',
   bracket: 'Angle bracket',
   hinge: 'Hinge',
   runner: 'Drawer runners',
@@ -160,7 +162,7 @@ export const JOINT_KINDS = {
 };
 
 export const JOINT_GROUPS = {
-  Fixings: ['screws', 'nails', 'pocketScrews', 'glue'],
+  Fixings: ['screws', 'nails', 'pocketScrews', 'glue', 'rests'],
   'Plates and brackets': ['bracket', 'mendingPlate', 'cornerPlate'],
   'Cut joints': ['dado', 'tenon', 'dowels'],
   Moving: ['hinge', 'runner'],
@@ -630,6 +632,7 @@ const DEFAULTS = {
     return { count, diameter: kit.nailDiameter(length), length, glued: false };
   },
   glue: () => ({}),
+  rests: () => ({}),
   bracket: ({ long, through }, part, to) => {
     const kit = kitOf(part, to);
     const leg = kit.bracketLeg;
@@ -1265,6 +1268,7 @@ export const JOINT_FIELDS = {
   screws: { count: counted(500), diameter: millimetres(20), length: millimetres(500), glued: (raw) => (typeof raw === 'boolean' ? raw : undefined) },
   nails: { count: counted(500), diameter: millimetres(20), length: millimetres(500), glued: (raw) => (typeof raw === 'boolean' ? raw : undefined) },
   glue: {},
+  rests: {},
   bracket: {
     count: counted(500),
     leg: millimetres(1000),
@@ -1781,7 +1785,8 @@ export function cutAllowances(project) {
     if (joint.kind === 'tenon') housing.mortises.push(joint.through ? 'through' : reach);
     else housing.grooves.push(`${exactMm(blank(cut.part).thickness)}|${reach}`);
   }
-  return new Map([...pieces].map(([id, info]) => [id, allowanceOf(info)]));
+  const cut = new Set(cutParts(project.parts).map((part) => part.id));
+  return new Map([...pieces].filter(([id]) => cut.has(id)).map(([id, info]) => [id, allowanceOf(info)]));
 }
 
 const HARDWARE_ORDER = ['Butt hinge', 'Concealed hinge', 'Piano hinge', ...Object.values(RUNNER_ITEMS), 'Angle bracket', 'Mending plate', 'Corner plate', 'Screw', 'Pocket screw', 'Nail', 'Dowel pin', 'Wood glue'];
