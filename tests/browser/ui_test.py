@@ -1173,7 +1173,7 @@ try:
         pick(framed, 'Rail')
         framed.click('#joint-add-open')
         groups = framed.evaluate('[...document.querySelectorAll("#joint-kind optgroup")].map((g) => [g.label, [...g.children].map((o) => o.textContent)])')
-        assert groups == [['Fixings', ['Screws', 'Nails', 'Pocket screws', 'Glue']], ['Plates and brackets', ['Angle bracket', 'Mending plate', 'Corner plate']], ['Cut joints', ['Dado', 'Mortise and tenon', 'Dowels']], ['Moving', ['Hinge']]], groups
+        assert groups == [['Fixings', ['Screws', 'Nails', 'Pocket screws', 'Glue']], ['Plates and brackets', ['Angle bracket', 'Mending plate', 'Corner plate']], ['Cut joints', ['Dado', 'Mortise and tenon', 'Dowels']], ['Moving', ['Hinge', 'Drawer runners']]], groups
         expect(framed.locator('#joint-kind')).to_have_value('screws')
         framed.select_option('#joint-kind', 'pocketScrews')
         framed.select_option('#joint-other', label='Stile')
@@ -1354,7 +1354,7 @@ try:
             framed.click('#save-file')
         saved = HERE / 'framed.json'
         download.value.save_as(saved)
-        assert json.loads(saved.read_text())['version'] == 8
+        assert json.loads(saved.read_text())['version'] == 9
         framed.click('#new-project')
         framed.set_input_files('#file-input', str(saved))
         saved.unlink()
@@ -1406,11 +1406,12 @@ try:
 
         butt_kinds = ['screws', 'nails', 'pocketScrews', 'glue', 'bracket', 'dado', 'tenon', 'dowels']
         every_kind = [(f'{kind} rail', kind, f'{kind} leg') for kind in butt_kinds] + [
-            ('Far rail', 'mendingPlate', 'Rail'), ('Top rail', 'cornerPlate', 'Stile'), ('Door', 'hinge', 'Side')]
+            ('Far rail', 'mendingPlate', 'Rail'), ('Top rail', 'cornerPlate', 'Stile'), ('Door', 'hinge', 'Side'), ('Drawer', 'runner', 'Drawer shelf')]
         every_part = json.dumps({**json.loads(frame), 'name': 'Every joint', 'parts': json.loads(frame)['parts'] + [
             part for at, kind in enumerate(butt_kinds, 5) for part in (
                 piece(f'{kind} leg', 700, 45, '+y+z+x', thickness=45, z=at * 200),
-                piece(f'{kind} rail', 600, 80, '+x+y+z', thickness=24, x=45, y=600, z=at * 200 + 10))]})
+                piece(f'{kind} rail', 600, 80, '+x+y+z', thickness=24, x=45, y=600, z=at * 200 + 10))] + [
+            piece('Drawer shelf', 508, 340, '+x-z+y', x=2000), piece('Drawer', 446, 330, '+x-z+y', thickness=12, x=2031, y=18)]})
         JOIN_EVERY_KIND = f'''Promise.all([import("./src/joints.js"), import("./src/project.js")]).then(([{{ joinParts }}, {{ serialize }}]) => {{
             const id = (name) => woodworkingPlanner.project.parts.find((part) => part.name === name).id;
             let project = woodworkingPlanner.project;
@@ -1454,6 +1455,63 @@ try:
             assert uneven == [], f'at {width} px these joint cards have fields in one row at different heights: {uneven}'
             aligned.evaluate('localStorage.clear()')
             aligned.close()
+
+        drawer_slot = json.dumps({'format': 'woodworking-planner', 'version': 9, 'name': 'Drawer slot', 'joints': [], 'parts': [
+            piece('Shelf', 508, 340, '+x-z+y'), piece('Tray', 446, 330, '+x-z+y', thickness=12, x=31, y=18, z=10),
+            piece('Batten left', 340, 45, '+z-y+x', y=18), piece('Batten right', 340, 45, '+z-y+x', x=490, y=18),
+            piece('Post', 100, 100, '+x-z+y', thickness=50, x=200, y=18, z=500)]})
+        slid = stored_page(1280, drawer_slot)
+        slid_row = lambda name: slid.locator('#parts li').filter(has=slid.locator('.nm', has_text=re.compile(f'^{name}$')))
+        pulled = lambda: slid.evaluate('woodworkingPlanner.project.joints.find((j) => j.kind === "runner").open')
+        tray_at = lambda: slid.evaluate('JSON.stringify(woodworkingPlanner.project.parts.find((p) => p.name === "Tray"))')
+        pick(slid, 'Tray')
+        slid.click('#joint-add-open')
+        slid.select_option('#joint-kind', 'runner')
+        slid.select_option('#joint-other', label='Shelf')
+        expect(slid.locator('#joint-add-note')).to_have_text('Tray will slide out of Shelf on a pair of runners.')
+        slid.click('#joint-add-ok')
+        runner_card = slid.locator('details.joint[open]')
+        expect(runner_card.locator('summary')).to_contain_text('Drawer runners · slides in Shelf')
+        expect(runner_card.locator('summary')).to_contain_text('300 mm full extension · pushed in')
+        expect(slid_row('Tray').locator('.tag')).to_have_text('Slides in Shelf')
+        expect(slid_row('Tray').locator('.warn')).to_have_count(0)
+        expect(slid.locator('#view-hint')).to_contain_text('pull it out on its runners')
+        expect(slid.locator('#swing-help')).to_contain_text('pull it out on its runners')
+        expect(slid.locator('#hardware-rows')).to_contain_text('Full-extension drawer runner')
+        expect(runner_card.locator('[data-jf=direction] option')).to_have_text(['Front', 'Back', 'Right', 'Left'])
+        runner_card.locator('[data-jf-act=open-full]').click()
+        expect(runner_card.locator('.stop-note')).to_have_text('Stopped by Post at 160 mm. The runners themselves pull out 300 mm.')
+        expect(slid.locator('#view-sel')).to_contain_text('pulled out 160 mm · stopped by Post')
+        expect(slid_row('Tray').locator('.tag')).to_have_text('Slides in Shelf · out 160 mm')
+        runner_card.locator('input[data-jf=open]:not([type=range])').fill('400')
+        expect(runner_card.locator('.joint-error')).to_contain_text('up to how far the runners pull out')
+        assert pulled() == 160
+        runner_card.locator('[data-jf-act=close]').click()
+        assert pulled() == 0
+        before_drag = tray_at()
+        slid_canvas = laid_out_box(slid.locator('#viewport canvas'))
+        def slid_spot():
+            for fy in [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8]:
+                for fx in [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8, 0.1, 0.9]:
+                    x, y = slid_canvas['x'] + slid_canvas['width'] * fx, slid_canvas['y'] + slid_canvas['height'] * fy
+                    slid.mouse.move(x, y)
+                    if slid.evaluate('document.querySelector("#viewport canvas").style.cursor') == 'grab':
+                        return x, y
+            raise AssertionError('the picked tray is nowhere in the 3D view')
+        for dy in [150, -150]:
+            spot = slid_spot()
+            slid.mouse.down()
+            slid.mouse.move(spot[0], spot[1] + dy, steps=10)
+            slid.mouse.up()
+            if pulled():
+                break
+        out = pulled()
+        assert 0 < out <= 160 and out % 10 == 0, f'dragging the tray did not pull it out in 10 mm steps, short of the post: {out}'
+        assert tray_at() == before_drag, 'pulling a tray out must not move where it is kept'
+        slid.keyboard.press('Control+z')
+        assert pulled() == 0, f'one undo should push the whole pull back in: {pulled()}'
+        slid.evaluate('localStorage.clear()')
+        slid.close()
 
         handset = browser.new_page(locale='en-GB', viewport={'width': 360, 'height': 800})
         handset.on('console', lambda m: m.type == 'error' and errors.append(m.text))
@@ -2201,7 +2259,7 @@ try:
         download.value.save_as(planned)
         saved_plan = json.loads(planned.read_text())
         planned.unlink()
-        assert saved_plan['version'] == 8 and saved_plan['cutting']['kerf'] == 0, saved_plan.get('cutting')
+        assert saved_plan['version'] == 9 and saved_plan['cutting']['kerf'] == 0, saved_plan.get('cutting')
         assert all('grain' in part for part in saved_plan['parts'])
         planner.click('#view-list')
         expect(planner.locator('#plan')).to_be_hidden()
@@ -2341,7 +2399,7 @@ try:
         download.value.save_as(listed_file)
         listed = json.loads(listed_file.read_text())
         listed_file.unlink()
-        assert listed['version'] == 8 and listed['cutting']['stock']['pine:18'] == [
+        assert listed['version'] == 9 and listed['cutting']['stock']['pine:18'] == [
             {'length': 3000, 'width': 194, 'own': False}, {'length': 2000, 'width': 400, 'own': False},
             {'length': 2400, 'width': 94, 'own': False}, {'length': 2500, 'width': 194, 'own': True}], listed['cutting']
         stocked.reload()
