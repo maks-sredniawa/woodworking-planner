@@ -221,6 +221,8 @@ main {
 .tool-group button:last-child { border-right: 0; }
 .tool-group [aria-pressed="true"] { background: var(--accent-soft); font-weight: 600; }
 .tool-group [aria-disabled="true"] { background: transparent; font-weight: 400; }
+.tool-group [aria-pressed="true"][aria-disabled="true"] { background: var(--accent-soft); font-weight: 600; }
+.tool-group [aria-pressed="true"][aria-disabled="true"]:not(:focus-visible) { outline: 1px dashed var(--muted); outline-offset: -4px; }
 #use[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 .view-tools button { height: 28px; padding: 0 10px; font-size: 12px; border: 0; border-right: 1px solid var(--line); border-radius: 0; }
 .view-tools button:last-child { border-right: 0; }
@@ -259,7 +261,8 @@ main {
 #debug-toggle[aria-pressed="true"] { background: var(--accent-soft); font-weight: 600; }
 .view-hint { position: absolute; left: 12px; bottom: 10px; font-size: 12px; color: var(--muted); pointer-events: none; }
 .view.using::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--accent); pointer-events: none; }
-.view.using .view-hint { display: block; left: 0; right: 0; bottom: 0; height: 24px; padding: 0 12px; line-height: 24px; background: var(--accent); color: var(--on-accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.view.using .view-hint { display: block; left: 0; right: 0; bottom: 0; padding: 4px 12px; line-height: 16px; background: var(--accent); color: var(--on-accent); overflow-wrap: anywhere; }
+.view.using .debug { bottom: calc(var(--hint-h, 24px) + 10px); }
 
 .cut { background: var(--panel); border-top: 1px solid var(--line); max-height: 42vh; overflow: auto; }
 .overall { font-size: 12px; color: var(--muted); text-align: right; }
@@ -526,7 +529,7 @@ main {
   .units-label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; color: var(--muted); }
   .units select { flex: 1; height: 44px; padding: 0 8px; font-size: 16px; }
   .file-error { position: absolute; top: 100%; left: 16px; right: 16px; padding: 8px 12px; background: var(--panel); border: 1px solid var(--danger); border-radius: 8px; }
-  .bar-note { left: 16px; max-width: none; margin: 0; }
+  .bar-note { position: static; flex-basis: 100%; max-width: none; margin: 0; box-shadow: none; }
   .bar:has(.bar-note:not(:empty)) .file-error { display: none; }
 
   main { display: flex; flex-direction: column; }
@@ -536,7 +539,7 @@ main {
   .move-tools .use-tool { position: absolute; top: -36px; right: 0; }
   .view-hint { display: none; }
   .view-hint .hint-more { display: none; }
-  .view.using :is(.view-sel, .debug) { bottom: 32px; }
+  .view.using :is(.view-sel, .debug) { bottom: calc(var(--hint-h, 24px) + 8px); }
   .debug { top: auto; bottom: 10px; right: 10px; max-width: calc(100% - 170px); padding: 4px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .debug .summary { display: block; }
   .debug .detail { display: none; }

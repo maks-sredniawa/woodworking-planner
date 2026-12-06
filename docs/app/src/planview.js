@@ -539,14 +539,35 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
     }
   }
 
+  function savedValue(input) {
+    if (input === nodes.kerf || input === nodes.trim) return cuttingOf(getProject())[input === nodes.kerf ? 'kerf' : 'trim'];
+    return input.dataset.group ? cachedGroup(input.dataset.group)?.stocks[Number(input.dataset.row)]?.[input.dataset.side] : undefined;
+  }
+
+  function showSaved(input) {
+    const saved = savedValue(input);
+    if (saved !== undefined) input.value = fieldText(saved);
+  }
+
+  const heldWhileOff = (input) => 'length' in input.dataset && input.getAttribute('aria-invalid') === 'true' && Boolean(whyOff());
+
+  function dropHeldEntry(input) {
+    showSaved(input);
+    showError(input, null);
+  }
+
   root.addEventListener('focusout', (event) => {
     const input = event.target;
+    if (heldWhileOff(input)) return dropHeldEntry(input);
     if (!('length' in input.dataset) || input.getAttribute('aria-invalid') === 'true') return;
-    const cutting = cuttingOf(getProject());
-    if (input === nodes.kerf || input === nodes.trim) input.value = fieldText(cutting[input === nodes.kerf ? 'kerf' : 'trim']);
-    const stock = input.dataset.group && cachedGroup(input.dataset.group)?.stocks[Number(input.dataset.row)];
-    const pairInvalid = input.closest('.own')?.querySelector('[aria-invalid=true]');
-    if (stock && !pairInvalid) input.value = fieldText(stock[input.dataset.side]);
+    if (input.closest('.own')?.querySelector('[aria-invalid=true]')) return;
+    showSaved(input);
+  });
+
+  root.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !heldWhileOff(event.target)) return;
+    event.preventDefault();
+    dropHeldEntry(event.target);
   });
 
   let lastWidth = 0;
