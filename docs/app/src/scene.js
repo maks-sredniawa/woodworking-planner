@@ -235,7 +235,7 @@ export function createScene(container, { onSelect, onDrag, dragKind }) {
       return group;
     }
     if (piece.type === 'pocket') return pocketMesh(piece);
-    if (piece.type === 'knuckle') {
+    if (piece.type === 'knuckle' || piece.type === 'pin') {
       const from = new THREE.Vector3(...piece.from);
       const to = new THREE.Vector3(...piece.to);
       const mesh = new THREE.Mesh(new THREE.CylinderGeometry(piece.radius, piece.radius, from.distanceTo(to), potato ? 6 : 8), steel());

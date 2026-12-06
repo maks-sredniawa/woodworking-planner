@@ -78,7 +78,7 @@ test('a reference piece gets no cut allowance, while the wood joined to it by a 
 
 test('Rests on is a fixing with no fields that adds nothing to the hardware list, while other joints on a reference piece still count', () => {
   assert.equal(JOINT_KINDS.rests, 'Rests on (no fixing)');
-  assert.deepEqual(JOINT_GROUPS.Fixings, ['screws', 'nails', 'pocketScrews', 'glue', 'rests']);
+  assert.deepEqual(JOINT_GROUPS.Fixings, ['screws', 'nails', 'pocketScrews', 'shelfPins', 'glue', 'rests']);
   const base = shelf();
   const top = box({ x: 0, y: 18, z: 0 });
   const { project, joint } = joinParts(withParts(base, top), 'rests', top.id, base.id);
@@ -162,14 +162,14 @@ test('reference pieces and Rests on joints are saved at format version 10, and o
   const { project, runner, box: boxed, tray: carrier } = rack();
   const rested = joinParts(project, 'rests', boxed.id, carrier.id).project;
   const text = serialize(rested);
-  assert.match(text, /"version": 10/);
+  assert.match(text, /"version": 11/);
   const loaded = parseProject(text);
   assert.equal(named(loaded, 'TSTAK box').reference, true);
   assert.equal(named(loaded, 'Shelf').reference, false);
   assert.deepEqual(loaded.joints.map((joint) => joint.kind), ['runner', 'rests']);
   assert.deepEqual(swingStop(loaded, loaded.joints[0].id), swingStop(rested, runner.id));
   const data = JSON.parse(text);
-  assert.throws(() => parseProject(JSON.stringify({ ...data, version: 11 })), /newer version/);
+  assert.throws(() => parseProject(JSON.stringify({ ...data, version: 12 })), /newer version/);
   data.parts[4].reference = 'yes';
   assert.throws(() => parseProject(JSON.stringify(data)), /Part 5 has an invalid reference\./);
   const older = JSON.parse(text);
