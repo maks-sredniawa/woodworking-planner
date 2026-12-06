@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { serialize, starterProject } from '../docs/app/src/project.js';
-import { fileName, loadSaved, loadUnits, saveUnits, startingUnits } from '../docs/app/src/storage.js';
+import { fileName, loadPaneHidden, loadSaved, loadUnits, savePaneHidden, saveUnits, startingUnits } from '../docs/app/src/storage.js';
 
 const KEY = 'woodworking-planner:project';
 const UNREADABLE_KEY = 'woodworking-planner:unreadable-project';
@@ -81,4 +81,28 @@ test('the unit is remembered per browser and anything else reads as no choice ma
 test('a browser set to US English or US Spanish starts in inches, any other in millimetres', () => {
   for (const language of ['en-US', 'es-US', 'en-us', 'ES-us', 'en-Latn-US', 'es-US-u-ca-gregory']) assert.equal(startingUnits(language), 'in16', language);
   for (const language of ['en-GB', 'en', 'pl-PL', 'en-CA', 'vi-US', 'zh-Hans-US', 'haw-US', 'es-419', 'es', undefined]) assert.equal(startingUnits(language), 'mm', String(language));
+});
+
+test('each hidden pane is remembered per browser on its own, and a pane never hidden reads as shown', () => {
+  const store = fakeStorage();
+  for (const pane of ['parts', 'edit', 'cut']) assert.equal(loadPaneHidden(pane), false, pane);
+  savePaneHidden('cut', true);
+  assert.equal(store.get('woodworking-planner:hide-cut'), 'on');
+  assert.deepEqual(['parts', 'edit', 'cut'].map(loadPaneHidden), [false, false, true]);
+  savePaneHidden('parts', true);
+  savePaneHidden('cut', false);
+  assert.equal(store.get('woodworking-planner:hide-cut'), 'off');
+  assert.deepEqual(['parts', 'edit', 'cut'].map(loadPaneHidden), [true, false, false]);
+  fakeStorage({ 'woodworking-planner:hide-edit': 'yes' });
+  assert.equal(loadPaneHidden('edit'), false);
+  globalThis.localStorage = {
+    getItem: () => {
+      throw new Error('blocked');
+    },
+    setItem: () => {
+      throw new Error('blocked');
+    },
+  };
+  assert.equal(loadPaneHidden('cut'), false);
+  assert.doesNotThrow(() => savePaneHidden('cut', true));
 });

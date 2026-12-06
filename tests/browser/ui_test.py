@@ -5614,6 +5614,225 @@ try:
             assert handy.evaluate('localStorage.getItem("woodworking-planner:use")') == 'off'
             handy.evaluate('localStorage.clear()')
             handy.close()
+
+        paned = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})
+        paned.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+        paned.on('pageerror', lambda e: errors.append(str(e)))
+        paned.goto(URL)
+        expect(paned.locator('#parts li')).to_have_count(7)
+        PANES = {'parts': 'the Parts list', 'edit': 'the edit panel', 'cut': 'the Cut list'}
+        pane_toggle = lambda pane: paned.locator(f'.pane-toggle[data-pane={pane}]')
+        pane_stored = lambda pane: paned.evaluate(f'localStorage.getItem("woodworking-planner:hide-{pane}")')
+        pane_box = lambda selector: paned.evaluate(f'(() => {{ const box = document.querySelector("{selector}").getBoundingClientRect(); return {{ left: box.left, top: box.top, right: box.right, bottom: box.bottom, width: box.width, height: box.height }}; }})()')
+        page_overflow = lambda: paned.evaluate('[document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight]')
+        def pane_canvas():
+            paned.wait_for_function('''(() => {
+                const canvas = document.querySelector("#viewport canvas"), ratio = canvas.clientWidth / canvas.clientHeight;
+                return Math.abs(woodworkingPlanner.drawn().aspect - ratio) < 0.001 && Math.abs(canvas.width / canvas.height - ratio) < 0.01;
+            })()''')
+            return paned.evaluate('(() => { const canvas = document.querySelector("#viewport canvas"); return { width: canvas.clientWidth, height: canvas.clientHeight }; })()')
+        def set_pane(pane, hidden):
+            if (pane_toggle(pane).get_attribute('aria-expanded') == 'false') != hidden:
+                pane_toggle(pane).click()
+            expect(pane_toggle(pane)).to_have_attribute('aria-expanded', 'false' if hidden else 'true')
+        for pane, name in PANES.items():
+            expect(paned.get_by_role('button', name=f'Hide {name}', exact=True)).to_have_attribute('aria-expanded', 'true')
+            expect(pane_toggle(pane)).to_have_attribute('title', f'Hide {name}')
+            expect(pane_toggle(pane)).to_be_visible()
+            assert pane_stored(pane) is None, f'{pane} has a remembered choice before any was made'
+        assert page_overflow() == [0, 0], f'the page scrolls at 1280 with the Hide buttons: {page_overflow()}'
+        open_canvas = pane_canvas()
+
+        frames = paned.evaluate('woodworkingPlanner.framesDrawn()')
+        pane_toggle('cut').click()
+        expect(paned.get_by_role('button', name='Show the Cut list', exact=True)).to_have_attribute('aria-expanded', 'false')
+        expect(pane_toggle('cut')).to_have_attribute('title', 'Show the Cut list')
+        expect(pane_toggle('cut')).to_be_focused()
+        for selector in ['#cut-rows', '#totals', '#hardware-title', '#hardware-empty', '#view-list', '#view-plan']:
+            expect(paned.locator(selector)).to_be_hidden()
+        expect(paned.locator('#cut-title')).to_be_visible()
+        expect(paned.locator('#overall')).to_contain_text('800 wide × 1000 high × 250 deep')
+        tall_canvas = pane_canvas()
+        assert tall_canvas['width'] == open_canvas['width'] and tall_canvas['height'] - open_canvas['height'] > 250, f'hiding the Cut list did not give the 3D view its height: {open_canvas} -> {tall_canvas}'
+        cut_bar, view_box = pane_box('.cut'), pane_box('.view')
+        assert cut_bar['height'] <= 40 and abs(cut_bar['bottom'] - 900) < 1 and abs(view_box['bottom'] - cut_bar['top']) < 1, f'the hidden Cut list is not a bar under the 3D view: {cut_bar}'
+        paned.wait_for_function(f'woodworkingPlanner.framesDrawn() > {frames}')
+        assert pane_stored('cut') == 'on' and pane_stored('parts') is None and pane_stored('edit') is None
+        in_cut = paned.evaluate('[...document.querySelectorAll(".cut :is(button, input, select, a[href], [tabindex])")].filter((node) => node.checkVisibility()).map((node) => node.className)')
+        assert in_cut == ['pane-toggle'], f'the hidden Cut list still has controls to focus: {in_cut}'
+        paned.keyboard.press('Tab')
+        assert paned.evaluate('!document.activeElement.closest(".cut")'), 'Tab from the Show button went into the hidden Cut list'
+        paned.wait_for_timeout(300)
+        paned.screenshot(path=str(HERE / 'pane-cut-hidden-1280.png'))
+
+        set_pane('cut', False)
+        expect(paned.locator('#cut-rows')).to_be_visible()
+        assert pane_stored('cut') == 'off'
+        assert pane_canvas() == open_canvas, 'showing the Cut list again did not give the 3D view its old size back'
+        paned.click('#view-plan')
+        expect(paned.locator('.stock-key button')).to_have_count(7)
+        set_pane('cut', True)
+        expect(paned.locator('#plan')).to_be_hidden()
+        paned.click('#add')
+        expect(paned.locator('#parts li')).to_have_count(8)
+        set_pane('cut', False)
+        expect(paned.locator('.stock-key button')).to_have_count(8)
+        expect(paned.locator('.stock-key button[aria-pressed=true]')).to_have_text(re.compile('Board'))
+        paned.click('#view-list')
+        expect(paned.locator('#totals')).to_contain_text('8 boards')
+        paned.click('#undo')
+        expect(paned.locator('#parts li')).to_have_count(7)
+
+        set_pane('cut', True)
+        paned.reload()
+        expect(paned.locator('#parts li')).to_have_count(7)
+        expect(pane_toggle('cut')).to_have_attribute('aria-expanded', 'false')
+        expect(pane_toggle('cut')).to_have_text('Show the Cut list')
+        expect(paned.locator('#totals')).to_be_hidden()
+        expect(paned.locator('#parts li').first).to_be_visible()
+        expect(paned.locator('#editor-empty')).to_be_visible()
+        assert pane_canvas() == tall_canvas, 'the hidden Cut list was not remembered after a reload'
+
+        pane_toggle('parts').click()
+        expect(paned.get_by_role('button', name='Show the Parts list', exact=True)).to_have_attribute('aria-expanded', 'false')
+        expect(pane_toggle('parts')).to_be_focused()
+        for selector in ['#parts', '#add', '#add-label']:
+            expect(paned.locator(selector)).to_be_hidden()
+        expect(paned.locator('#parts-title')).to_be_visible()
+        rail, rail_button = pane_box('.parts'), pane_box('.pane-toggle[data-pane=parts]')
+        assert rail['width'] == 40 and rail['left'] <= rail_button['left'] and rail_button['right'] <= rail['right'], f'the hidden Parts list is not a strip with its button inside: {rail} {rail_button}'
+        wide_canvas = pane_canvas()
+        assert wide_canvas['width'] - tall_canvas['width'] == 260 and wide_canvas['height'] == tall_canvas['height'], f'hiding the Parts list did not give the 3D view its width: {tall_canvas} -> {wide_canvas}'
+        paned.reload()
+        expect(paned.locator('#part-count')).to_have_text('7')
+        expect(pane_toggle('parts')).to_have_attribute('aria-expanded', 'false')
+        expect(pane_toggle('cut')).to_have_attribute('aria-expanded', 'false')
+        expect(pane_toggle('edit')).to_have_attribute('aria-expanded', 'true')
+        expect(paned.locator('#editor-empty')).to_be_visible()
+        assert [pane_stored(pane) for pane in PANES] == ['on', None, 'on']
+
+        back_panel = paned.evaluate('woodworkingPlanner.project.parts[0].id')
+        paned.evaluate(f'woodworkingPlanner.select("{back_panel}")')
+        expect(paned.locator('#editor')).to_be_visible()
+        pane_toggle('edit').click()
+        expect(paned.get_by_role('button', name='Show the edit panel', exact=True)).to_have_attribute('aria-expanded', 'false')
+        expect(pane_toggle('edit')).to_be_focused()
+        for selector in ['#editor', '#editor [name=name]', '#delete']:
+            expect(paned.locator(selector)).to_be_hidden()
+        expect(paned.locator('#editor-title')).to_be_visible()
+        assert pane_box('.inspector')['width'] == 40
+        full_canvas = pane_canvas()
+        assert full_canvas['width'] - wide_canvas['width'] == 272 and full_canvas['width'] == 1200, f'hiding the edit panel did not give the 3D view its width: {wide_canvas} -> {full_canvas}'
+        assert page_overflow() == [0, 0], f'the page scrolls at 1280 with every pane hidden: {page_overflow()}'
+        paned.wait_for_timeout(300)
+        paned.screenshot(path=str(HERE / 'panes-hidden-1280.png'))
+
+        paned.evaluate('document.activeElement.blur()')
+        walked = []
+        for _ in range(40):
+            paned.keyboard.press('Tab')
+            walked.append(paned.evaluate('''(() => {
+                const at = document.activeElement;
+                return [at.dataset.pane || at.id || at.tagName, at.checkVisibility(), Boolean(at.closest("#parts, .add-shapes, #editor, .table-wrap, #plan, .cut-view"))];
+            })()'''))
+        lost = [name for name, seen, inside in walked if not seen or inside]
+        assert not lost, f'Tab reached hidden content with every pane hidden: {lost}'
+        assert {'parts', 'edit', 'cut'} <= {name for name, _, _ in walked}, f'Tab does not reach every Show button: {walked}'
+
+        paned.click('#use')
+        expect(paned.locator('#use')).to_have_attribute('aria-pressed', 'true')
+        for pane in PANES:
+            expect(pane_toggle(pane)).not_to_have_attribute('aria-disabled', 'true')
+            expect(pane_toggle(pane)).to_be_enabled()
+        paned.focus('#viewport canvas')
+        paned.keyboard.press('r')
+        turn_refused = 'Use mode is on. Turn Use off to turn Back panel.'
+        expect(paned.locator('#bar-note')).to_have_text(turn_refused)
+        expect(paned.locator('#bar-note')).to_be_visible()
+        set_pane('cut', False)
+        expect(paned.locator('#cut-rows')).to_be_visible()
+        expect(paned.locator('#bar-note')).to_be_empty()
+        set_pane('cut', True)
+        expect(paned.locator('#cut-rows')).to_be_hidden()
+        assert pane_canvas() == full_canvas, 'hiding the Cut list in Use mode did not give the 3D view its height'
+        set_pane('parts', False)
+        expect(paned.locator('.row.sel .nm')).to_have_text('Back panel')
+        for note in ['#bar-note', '#parts-note', '#editor-note']:
+            expect(paned.locator(note)).to_be_empty()
+        expect(paned.locator('#use')).to_have_attribute('aria-pressed', 'true')
+        paned.focus('#viewport canvas')
+        paned.keyboard.press('r')
+        expect(paned.locator('#parts-note')).to_have_text(turn_refused)
+        expect(paned.locator('#bar-note')).to_be_empty()
+        paned.click('#use')
+        expect(paned.locator('#use')).to_have_attribute('aria-pressed', 'false')
+
+        for parts_hidden in (False, True):
+            for edit_hidden in (False, True):
+                for cut_hidden in (False, True):
+                    set_pane('parts', parts_hidden)
+                    set_pane('edit', edit_hidden)
+                    set_pane('cut', cut_hidden)
+                    size = pane_canvas()
+                    assert size['width'] == 1280 - (40 if parts_hidden else 300) - (40 if edit_hidden else 312), f'the 3D view is {size} with parts {parts_hidden}, edit {edit_hidden}, cut {cut_hidden}'
+                    assert page_overflow() == [0, 0], f'the page scrolls at 1280 with parts {parts_hidden}, edit {edit_hidden}, cut {cut_hidden}: {page_overflow()}'
+        assert [pane_stored(pane) for pane in PANES] == ['on', 'on', 'on']
+
+        paned.set_viewport_size({'width': 1280, 'height': 500})
+        last_part = paned.evaluate('woodworkingPlanner.project.parts.at(-1).id')
+        paned.evaluate(f'woodworkingPlanner.select("{last_part}")')
+        set_pane('parts', False)
+        expect(paned.locator('.row.sel')).to_be_in_viewport(ratio=0.9)
+        assert paned.evaluate('document.querySelector("#parts").scrollTop') > 0, 'the Parts list is too short to need scrolling to the picked piece'
+        set_pane('edit', False)
+        expect(paned.locator('#editor [name=name]')).to_have_value('Top')
+        paned.set_viewport_size({'width': 360, 'height': 800})
+        expect(pane_toggle('cut')).to_be_hidden()
+        paned.click('.tabs [data-tab=cut]')
+        expect(paned.locator('#cut-rows')).to_be_visible()
+        paned.set_viewport_size({'width': 1280, 'height': 900})
+        expect(paned.locator('#cut-rows')).to_be_hidden()
+        expect(pane_toggle('cut')).to_have_attribute('aria-expanded', 'false')
+        paned.evaluate('localStorage.clear()')
+        paned.close()
+
+        PHONE_LAYOUT = '''(() => { scrollTo(0, 0); return [".bar", ".view", "#viewport canvas", ".tabs", ".parts", ".inspector", ".cut", ".add-bar"].map((selector) => {
+            const box = document.querySelector(selector).getBoundingClientRect();
+            return [selector, ...[box.left, box.top, box.width, box.height].map(Math.round)];
+        }); })()'''
+        for width in (360, 320):
+            layouts = []
+            for hide in (False, True):
+                pocket = browser.new_page(locale='en-GB', viewport={'width': width, 'height': 800}, has_touch=True)
+                pocket.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+                pocket.on('pageerror', lambda e: errors.append(str(e)))
+                pocket.goto(URL)
+                if hide:
+                    pocket.evaluate('for (const pane of ["parts", "edit", "cut"]) localStorage.setItem(`woodworking-planner:hide-${pane}`, "on")')
+                    pocket.reload()
+                    expect(pocket.locator('main')).to_have_class(re.compile(r'(?=.*\bhide-parts\b)(?=.*\bhide-edit\b)(?=.*\bhide-cut\b)'))
+                expect(pocket.locator('#parts li')).to_have_count(7)
+                expect(pocket.locator('.pane-toggle:visible')).to_have_count(0)
+                seen = {}
+                for tab, shown in [('parts', '#parts li >> nth=0'), ('edit', '#editor-empty'), ('cut', '#cut-rows')]:
+                    pocket.click(f'.tabs [data-tab={tab}]')
+                    expect(pocket.locator(shown)).to_be_visible()
+                    assert pocket.evaluate('document.documentElement.scrollWidth') <= width, f'at {width} px the {tab} tab scrolls sideways with panes hidden: {hide}'
+                    seen[tab] = pocket.evaluate(PHONE_LAYOUT)
+                expect(pocket.locator('#view-list')).to_be_visible()
+                expect(pocket.locator('#totals')).to_contain_text('7 boards')
+                pocket.click('#view-plan')
+                expect(pocket.locator('.stock-key button')).to_have_count(7)
+                layouts.append(seen)
+                pocket.evaluate('woodworkingPlanner.select(woodworkingPlanner.project.parts[0].id)')
+                pocket.locator('#use').tap()
+                pocket.focus('.move-tools [data-rotate=y]')
+                pocket.keyboard.press('Enter')
+                expect(pocket.locator('#bar-note')).to_have_text('Use mode is on. Turn Use off to turn Back panel.')
+                assert pocket.evaluate('document.documentElement.scrollWidth') <= width, f'at {width} px a refusal on the Cut list tab scrolls sideways'
+                pocket.evaluate('localStorage.clear()')
+                pocket.close()
+            assert layouts[0] == layouts[1], f'at {width} px panes hidden on a computer change the phone layout: {layouts}'
         browser.close()
 finally:
     server.terminate()
