@@ -5,7 +5,7 @@ title: Privacy Policy
 
 # Privacy Policy
 
-_Last updated: 2026-11-13_
+_Last updated: 2026-12-06_
 
 Woodworking planner is a web app to plan a woodworking project and see it in 3D. This policy
 describes what it keeps and where. It is short because the app does very little with your data.
@@ -24,7 +24,9 @@ fetching its own files, the app makes no network requests and sends nothing anyw
   under a separate key, `woodworking-planner:unreadable-project`, in the same local storage, so it is
   not lost when you carry on. A later project that cannot be opened replaces that copy. It stays until
   you clear the site's data.
-- **A few settings, in your browser.** Whether Snap, Potato and Debug are on.
+- **A few settings, in your browser.** Whether Snap, Potato, Debug and Use are on, which units you
+  picked, whether the Cut list shows the List or the Plan, and which of the Parts list, the edit panel
+  and the Cut list you have hidden.
 - **Files you save.** When you save a project, your browser downloads it as a `.woodplan.json` file
   to where it saves downloads. The app reads a file only when you open it.
 
