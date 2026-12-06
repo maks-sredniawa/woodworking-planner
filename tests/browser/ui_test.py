@@ -5082,6 +5082,7 @@ try:
                 if (result.error) return `${kind}: ${result.error}`;
                 project = result.project;
             }
+            project = { ...project, joints: project.joints.map((joint) => (joint.kind === "screws" ? { ...joint, count: joint.count + 1 } : joint)) };
             return serialize(project);
         })'''
         GRAB_SPOT = '''() => {
@@ -5131,12 +5132,24 @@ try:
             used.keyboard.press('Control+a')
             used.keyboard.type(text)
         USE_ON = 'Use mode is on. Turn Use off to '
+        TEXT_SPACING = '* { line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important; }'
+        HINT_FITS = '''(() => {
+            const hint = document.querySelector("#view-hint"), box = hint.getBoundingClientRect(), view = document.querySelector(".view").getBoundingClientRect();
+            const chip = document.querySelector("#view-sel"), chipBox = chip.getBoundingClientRect();
+            return {
+                clipped: hint.scrollWidth > hint.clientWidth || hint.scrollHeight > hint.clientHeight,
+                height: box.height,
+                edge: view.bottom - box.bottom,
+                chipClear: chip.hidden || chipBox.bottom <= box.top || chipBox.top >= box.bottom,
+            };
+        })()'''
         edit_hint = use_hint.inner_text()
         expect(use).to_have_text('Use')
         expect(use).to_have_attribute('aria-pressed', 'false')
         expect(use_view).not_to_have_class(re.compile(r'\busing\b'))
         assert use_stored() is None
         pick_on(used, 'Side')
+        floor_pressed = used.evaluate('getComputedStyle(document.querySelector("#mode-floor")).backgroundColor')
         use.click()
         expect(use).to_have_attribute('aria-pressed', 'true')
         expect(use_view).to_have_class(re.compile(r'\busing\b'))
@@ -5151,6 +5164,18 @@ try:
         assert look('#use', 'backgroundColor') == accent and look('#view-hint', 'backgroundColor') == accent, 'Use mode does not show in the accent colour'
         assert used.evaluate('getComputedStyle(document.querySelector(".view"), "::after").borderTopColor') == accent, 'the 3D view has no Use mode frame'
         assert use_hint.evaluate('(hint) => hint.scrollWidth <= hint.clientWidth'), 'the Use mode strip is cut off at 1280'
+        expect(used.locator('#mode-floor')).to_have_attribute('aria-pressed', 'true')
+        expect(used.locator('#mode-floor')).to_have_attribute('aria-disabled', 'true')
+        assert look('#mode-floor', 'backgroundColor') == floor_pressed and look('#mode-floor', 'fontWeight') == '600', 'Floor lost its pressed look in Use mode'
+        assert look('#mode-floor', 'outlineStyle') == 'dashed', 'pressed Floor does not look off in Use mode'
+        assert look('#mode-height', 'backgroundColor') != floor_pressed and look('#mode-height', 'outlineStyle') != 'dashed', 'Height looks pressed in Use mode'
+        spacing = used.add_style_tag(content=TEXT_SPACING)
+        used.wait_for_timeout(200)
+        fits = used.evaluate(HINT_FITS)
+        assert not fits['clipped'] and fits['height'] > 30, f'the Use mode strip is cut off or does not wrap under text spacing at 1280: {fits}'
+        assert 0 <= fits['edge'] <= 2 and fits['chipClear'], f'the wrapped Use mode strip left the bottom edge or covers the chip at 1280: {fits}'
+        expect(use_hint).to_have_text('Use mode · editing is off · pick a door or a drawer, then drag it to open it · drag anything else to turn the view')
+        spacing.evaluate('(node) => node.remove()')
         used.reload()
         expect(use).to_have_attribute('aria-pressed', 'true')
         expect(use_view).to_have_class(re.compile(r'\busing\b'))
@@ -5209,6 +5234,20 @@ try:
         expect(used.locator('#bar-note')).to_be_empty()
         used.click('#undo')
         assert use_joint('runner') == 0
+        tray_spot = used.evaluate(GRAB_SPOT)
+        use_canvas.focus()
+        used.mouse.move(*tray_spot)
+        used.mouse.down()
+        used.mouse.move(tray_spot[0], tray_spot[1] + 60, steps=6)
+        used.keyboard.press('u')
+        expect(used.locator('#editor-note')).to_have_text('Finish the drag first to turn Use off.')
+        expect(use).to_have_attribute('aria-pressed', 'true')
+        used.mouse.up()
+        expect(use).to_have_attribute('aria-pressed', 'true')
+        assert use_stored() == 'on'
+        if use_joint('runner'):
+            used.keyboard.press('Control+z')
+        assert use_design() == design
 
         pick_on(used, 'TSTAK box')
         expect(used.locator('#use-note')).to_contain_text('TSTAK box still moves with Tray: drag it in the 3D view.')
@@ -5235,11 +5274,33 @@ try:
         length = used.locator('#editor [name=length]')
         expect(length).to_have_attribute('aria-disabled', 'true')
         expect(length).to_have_attribute('title', change_shelf)
+        shelf_length = length.input_value()
         use_type(length, '600')
         expect(used.locator('#length-error')).to_have_text(change_shelf)
-        use_type(used.locator('#editor [name=name]'), 'Plank')
+        expect(length).to_have_attribute('aria-invalid', 'true')
+        shelf_name = used.locator('#editor [name=name]')
+        use_type(shelf_name, 'Plank')
         expect(used.locator('#name-error')).to_have_text(change_shelf)
+        expect(length).to_have_value(shelf_length)
+        expect(length).not_to_have_attribute('aria-invalid', 'true')
+        expect(used.locator('#length-error')).to_be_empty()
+        used.keyboard.press('Escape')
+        expect(shelf_name).to_have_value('Shelf')
+        expect(shelf_name).not_to_have_attribute('aria-invalid', 'true')
+        expect(used.locator('#name-error')).to_be_empty()
+        expect(used.locator('#parts li.sel')).to_have_count(1)
+        use_type(shelf_name, 'Bottomzz')
+        expect(used.locator('#name-error')).to_have_text(change_shelf)
+        shelf_x = used.locator('#editor [name=x]')
+        shelf_at = shelf_x.input_value()
+        use_type(shelf_x, '3/45')
+        expect(used.locator('#x-error')).to_have_text(change_shelf)
+        expect(shelf_name).to_have_value('Shelf')
+        expect(used.locator('#name-error')).to_be_empty()
         used.locator('#editor [name=species]').focus()
+        expect(shelf_x).to_have_value(shelf_at)
+        expect(shelf_x).not_to_have_attribute('aria-invalid', 'true')
+        expect(used.locator('#x-error')).to_be_empty()
         used.keyboard.press('ArrowDown')
         expect(used.locator('#editor-note')).to_have_text(change_shelf)
         expect(used.locator('#editor [name=species]')).to_have_value('pine')
@@ -5284,9 +5345,20 @@ try:
         if screws_card.get_attribute('open') is None:
             screws_card.locator('summary').click()
         change_joint = f'{USE_ON}change this joint.'
-        use_type(screws_card.locator('[data-jf=count]'), '9')
+        screws_count = screws_card.locator('[data-jf=count]')
+        screws_were = screws_count.input_value()
+        use_type(screws_count, '9')
         expect(screws_card.locator('.joint-error')).to_have_text(change_joint)
+        used.keyboard.press('Escape')
+        expect(screws_count).to_have_value(screws_were)
+        expect(screws_count).not_to_have_attribute('aria-invalid', 'true')
+        expect(screws_card.locator('.joint-error')).to_be_empty()
+        expect(used.locator('#parts li.sel')).to_have_count(1)
+        use_type(screws_count, '9')
+        expect(screws_card.locator('.joint-error')).to_have_text(change_joint)
+        expect(screws_card.locator('[data-jf-act=suggest]')).to_be_visible()
         screws_card.locator('[data-jf=glued]').focus()
+        expect(screws_count).to_have_value(screws_were)
         used.keyboard.press('Space')
         expect(screws_card.locator('.joint-error')).to_have_text(change_joint)
         expect(screws_card.locator('[data-jf=glued]')).not_to_be_checked()
@@ -5303,7 +5375,8 @@ try:
         used.keyboard.press('Enter')
         expect(screws_card.locator('.joint-error')).to_have_text(change_joint)
         expect(screws_card.locator('.joint-said')).to_be_empty()
-        expect(screws_card.locator('[data-jf=count]')).to_have_value('9')
+        expect(screws_count).to_have_value(screws_were)
+        expect(screws_count).not_to_have_attribute('aria-invalid', 'true')
         assert used.evaluate('woodworkingPlanner.project.joints.length') == 4
 
         runners_card = use_card('Drawer runners · carries Tray')
@@ -5324,11 +5397,22 @@ try:
 
         used.click('#view-plan')
         change_plan = f'{USE_ON}change the cutting plan.'
-        use_type(used.locator('#kerf'), '5')
+        kerf = used.locator('#kerf')
+        kerf_was = kerf.input_value()
+        use_type(kerf, '5')
+        expect(used.locator('#kerf-error')).to_have_text(change_plan)
+        used.keyboard.press('Escape')
+        expect(kerf).to_have_value(kerf_was)
+        expect(used.locator('#kerf-error')).to_be_empty()
+        expect(used.locator('#parts li.sel')).to_have_count(1)
+        use_type(kerf, '5')
         expect(used.locator('#kerf-error')).to_have_text(change_plan)
         stock_add = used.locator('.stock-add').first
         expect(stock_add).to_have_attribute('title', change_plan)
         stock_add.focus()
+        expect(kerf).to_have_value(kerf_was)
+        expect(kerf).not_to_have_attribute('aria-invalid', 'true')
+        expect(used.locator('#kerf-error')).to_be_empty()
         used.keyboard.press('Enter')
         expect(used.locator('.stock-note').first).to_have_text(change_plan)
         expect(used.locator('.stock-sheet').first).to_be_visible()
@@ -5389,6 +5473,12 @@ try:
             pick_on(handy, 'Tray')
             chip_clear = handy.evaluate('document.querySelector("#view-sel").getBoundingClientRect().bottom <= document.querySelector("#view-hint").getBoundingClientRect().top')
             assert chip_clear, f'at {width} px the picked piece’s chip covers the Use mode strip'
+            spacing = handy.add_style_tag(content=f'{TEXT_SPACING} .view-hint {{ font-size: 24px !important; }}')
+            handy.wait_for_timeout(200)
+            fits = handy.evaluate(HINT_FITS)
+            assert not fits['clipped'] and fits['height'] > 60, f'at {width} px the Use mode strip is cut off or does not wrap under large spaced text: {fits}'
+            assert 0 <= fits['edge'] <= 2 and fits['chipClear'], f'at {width} px the wrapped Use mode strip left the bottom edge or covers the chip: {fits}'
+            spacing.evaluate('(node) => node.remove()')
             handy.focus('#add-phone')
             handy.keyboard.press('Enter')
             expect(handy.locator('#parts-note')).to_have_text('Use mode is on. Turn Use off to add a piece.')
@@ -5401,6 +5491,14 @@ try:
             bar_note = handy.locator('#bar-note')
             expect(bar_note).to_have_text('Use mode is on. Turn Use off to start a new project.')
             expect(bar_note).to_be_in_viewport()
+            covered = handy.evaluate('''(() => {
+                const note = document.querySelector("#bar-note").getBoundingClientRect();
+                return [...document.querySelectorAll("button, input, select, canvas")].filter((node) => {
+                    const box = node.getBoundingClientRect();
+                    return node.checkVisibility() && box.width && box.height && note.left < box.right && box.left < note.right && note.top < box.bottom && box.top < note.bottom;
+                }).map((node) => node.id || node.textContent.trim() || node.tagName);
+            })()''')
+            assert not covered, f'at {width} px the refusal under the top bar covers {covered}'
             assert handy.evaluate('document.documentElement.scrollWidth') <= width, f'at {width} px a refusal in the top bar scrolls sideways'
             handy.wait_for_timeout(300)
             handy.screenshot(path=str(HERE / f'use-{width}.png'))

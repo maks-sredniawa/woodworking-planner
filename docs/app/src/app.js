@@ -290,8 +290,11 @@ function setSnap(on) {
   showDragModes(liftOn, snapOn);
 }
 
-function setUse(on) {
-  if (dragStart) return;
+function setUse(on, origin) {
+  if (dragStart) {
+    showRefusal(`Finish the drag first to turn Use ${on ? 'on' : 'off'}.`, origin);
+    return;
+  }
   useOn = on;
   saveUse(on);
   if (on) addingJoint = false;
@@ -1590,14 +1593,19 @@ function fillCardFields(card, joint) {
     if (joint.kind === 'tenon' && field === 'length') control.disabled = joint.through;
     if (control === document.activeElement && control.getAttribute('aria-invalid') === 'true') continue;
     if (control === document.activeElement && 'check' in control.dataset) continue;
-    const through = joint.kind === 'tenon' && field === 'length' && joint.through;
-    if (control.type === 'checkbox') control.checked = Boolean(joint[field]);
-    else control.value = field === 'face' ? jointFace(project, joint) ?? '' : shownValue(control, through ? cutJoint(project, joint)?.reach ?? joint.length : joint[field]);
+    showJointValue(control, joint);
     if (control.getAttribute('aria-invalid') === 'true') showJointError(control, null);
   }
   const size = card.querySelector('[data-jf-field="size"]');
   if (size) size.hidden = joint.hingeType === 'concealed';
   for (const button of card.querySelectorAll('[data-jf-act="close"], [data-jf-act="open-full"]')) button.disabled = stuck;
+}
+
+function showJointValue(control, joint) {
+  const field = control.dataset.jf;
+  const through = joint.kind === 'tenon' && field === 'length' && joint.through;
+  if (control.type === 'checkbox') control.checked = Boolean(joint[field]);
+  else control.value = field === 'face' ? jointFace(project, joint) ?? '' : shownValue(control, through ? cutJoint(project, joint)?.reach ?? joint.length : joint[field]);
 }
 
 function fillCardHelp(card, joint) {
@@ -1623,7 +1631,7 @@ function fillCardFace(card, joint, problem) {
 
 function showSuggest(card, joint) {
   const refused = Boolean(card.querySelector('[data-jf][aria-invalid="true"]'));
-  card.querySelector('[data-jf-act="suggest"]').hidden = !differsFromSuggestion(joint) && !(refused && suggestedSizes(project, joint));
+  card.querySelector('[data-jf-act="suggest"]').hidden = !differsFromSuggestion(joint) && !(refused && !useOn && suggestedSizes(project, joint));
 }
 
 const jointOff = () => (useOn ? useOff('change this joint') : null);
@@ -2115,6 +2123,7 @@ function showViewHint(mode) {
 }
 
 const MOVE_HINT = document.querySelector('.view-hint').textContent;
+new ResizeObserver(() => document.querySelector('.view').style.setProperty('--hint-h', `${$('view-hint').offsetHeight}px`)).observe($('view-hint'));
 const TURN_BUTTONS = [...document.querySelectorAll('.move-tools [data-rotate]')];
 const MODE_BUTTONS = [...document.querySelectorAll('.move-tools [data-mode]')];
 const ADD_BUTTONS = [...document.querySelectorAll('[data-add-shape]')];
@@ -2214,9 +2223,31 @@ $('editor').addEventListener('change', sayTypedStops);
 $('editor').addEventListener('submit', (event) => event.preventDefault());
 $('editor').addEventListener('focusout', (event) => {
   const input = event.target;
+  if (heldInUse(input)) return dropUseEntry(input);
   const part = selectedPart();
   if (part && input.name in part && isLengthField(input) && input.getAttribute('aria-invalid') !== 'true') input.value = fieldText(part[input.name]);
 });
+$('editor').addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || !heldInUse(event.target)) return;
+  event.preventDefault();
+  dropUseEntry(event.target);
+});
+
+const heldInUse = (field) => useOn && field.getAttribute?.('aria-invalid') === 'true';
+
+function dropUseEntry(field) {
+  if ('joint' in field.dataset) {
+    const joint = jointById(project, field.dataset.joint);
+    if (joint) showJointValue(field, joint);
+    showJointError(field, null);
+    return;
+  }
+  const part = selectedPart();
+  if (!part || !(field.name in part)) return;
+  const typed = field.tagName === 'INPUT' && field.type !== 'radio' && field.type !== 'checkbox';
+  if (typed) field.value = shownValue(field, part[field.name]);
+  showFieldError(field, null);
+}
 
 document.addEventListener(
   'focusout',
@@ -2377,7 +2408,7 @@ $('starter').addEventListener('click', () => {
 const ROTATE_KEYS = { r: 'y', t: 'x', l: 'z' };
 
 $('snap').addEventListener('click', () => setSnap(!snapOn));
-$('use').addEventListener('click', () => setUse(!useOn));
+$('use').addEventListener('click', () => setUse(!useOn, $('use')));
 for (const button of MODE_BUTTONS) {
   button.addEventListener('click', () => {
     if (useOn) showRefusal(USE_STAYS, button);
@@ -2462,7 +2493,7 @@ document.addEventListener('keydown', (event) => {
   const plainKey = !event.ctrlKey && !event.metaKey && !event.altKey;
   if (event.key.toLowerCase() === 'u' && onBoardKeys(event.target) && plainKey && !event.repeat) {
     event.preventDefault();
-    setUse(!useOn);
+    setUse(!useOn, event.target);
     return;
   }
   const rotateAxis = ROTATE_KEYS[event.key.toLowerCase()];
@@ -2479,7 +2510,7 @@ document.addEventListener('keydown', (event) => {
   } else if (mod && event.key.toLowerCase() === 'y' && !typing) {
     event.preventDefault();
     redo();
-  } else if (event.key === 'Escape' && selectedId) {
+  } else if (event.key === 'Escape' && selectedId && !event.defaultPrevented) {
     select(null);
   } else if ((event.key === 'Delete' || event.key === 'Backspace') && !inField && selectedId && onPieceKeys(event.target)) {
     event.preventDefault();
