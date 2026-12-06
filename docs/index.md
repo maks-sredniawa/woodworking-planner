@@ -37,15 +37,16 @@ anything.
 - **Catch mistakes by the true shape.** Parts that overlap are flagged, going by their real outline:
   a part sitting in the cut corner of another, or beside a disc, is not a clash, and parts that only
   touch are never flagged.
-- **Join parts like the real thing.** Screw, nail, glue or pocket-screw two parts that touch, or fix
-  them with an angle bracket, a mending plate or a corner plate. Joined parts move and turn together.
+- **Join parts like the real thing.** Screw, nail, glue or pocket-screw two parts that touch, rest a
+  shelf on shelf pins, or fix them with an angle bracket, a mending plate or a corner plate. Joined
+  parts move and turn together.
 - **Cut joints.** House a part in a dado, give it a mortise and tenon, or dowel it. The parts stay
   where they are and the cut list makes them longer or wider by what goes into the joint.
 - **Doors that open and stop.** Hang a door or lid on butt, concealed or piano hinges and drag it
   open. It stops at the first part in its way and tells you which.
 - **Drawers that pull out.** Put a drawer or tray on a pair of drawer runners and drag it out. The
   runners are sized from the drawer, and you are told when the gap beside it doesn't suit them.
-- **Hardware list.** Hinges, drawer runners, brackets, plates, screws, pocket screws, nails and dowel pins are
+- **Hardware list.** Hinges, drawer runners, brackets, plates, screws, pocket screws, nails, dowel pins and shelf pins are
   counted and sized from the parts they join, ready to take to the shop.
 - **Cut list.** Identical parts of the same wood are grouped, each with the board size to cut it
   from, and totals for count, volume, face area, approximate weight and the overall size.
