@@ -57,4 +57,6 @@ Chosen for the first version on 2026-11-11. The app keeps a six-way "Lies" choic
 3. **It scales.** More parts, more fields per part, or a later second view all have an obvious place. B's inline form and C's floating cards both get crowded sooner.
 4. **The phone version is honest.** Tabs under a pinned view show one thing at a time, which is all a 360 px screen can do well.
 
+Since 2026-12-06 each of the three panes can be hidden to a strip at its own edge, with its Hide button turning into Show in place (see the README). That answers A's smallest-view trade-off without giving up the unobstructed canvas cell: a hidden pane gives its grid track to the view, and nothing floats over it.
+
 Its weakness is character. If the look matters more than density, B is the runner-up; its title block and its blueprint dark mode could later be borrowed into A without changing the layout. C is the one to pick only if the app turns out to be mostly a viewer.
