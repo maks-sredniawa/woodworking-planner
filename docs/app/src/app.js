@@ -2395,8 +2395,8 @@ for (const toggle of PANE_TOGGLES) {
     savePaneHidden(toggle.dataset.pane, hidden);
     setPaneHidden(toggle, hidden);
     if (hidden) return;
-    renderPlan();
-    $(`part-${selectedId}`)?.scrollIntoView({ block: 'nearest' });
+    if (toggle.dataset.pane === 'cut') renderPlan();
+    if (toggle.dataset.pane === 'parts') $(`part-${selectedId}`)?.scrollIntoView({ block: 'nearest' });
   });
 }
 
