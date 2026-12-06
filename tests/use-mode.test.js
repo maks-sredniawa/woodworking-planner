@@ -88,6 +88,8 @@ test('any other change is a different design', () => {
     unjoined: removeJoint(project, joints.screws.id),
     jointSize: updateJoint(project, joints.screws.id, 'count', joints.screws.count + 1),
     unstopped: updateJoint(project, joints.runner.id, 'stops', false),
+    rated: updateJoint(project, joints.runner.id, 'load', 100),
+    weighed: withPart(updatePart(part('Stool'), 'weight', 12)),
     renamed: { ...project, name: 'Other rack' },
     kerf: { ...project, cutting: { ...newCutting(false), kerf: 5 } },
   };
