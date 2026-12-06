@@ -61,6 +61,8 @@ anything.
 - **Lock what's finished.** A locked part can't be moved, turned, resized or deleted by mistake.
 - **Try it as built.** Turn on Use and only doors and drawers move: pull a tray out or swing a door
   open without dragging a shelf out of place. Nothing else can be changed until you turn it off.
+- **A bigger 3D view.** On a computer, hide the Parts list, the edit panel or the Cut list to give
+  the 3D view their space, and bring each back with the same button.
 - **Undo and redo** with Ctrl+Z and Ctrl+Shift+Z.
 - **Your project stays yours.** It saves itself in the browser, and you can save and open it as a
   `.woodplan.json` file.
