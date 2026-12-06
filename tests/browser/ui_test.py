@@ -1634,7 +1634,7 @@ try:
         expect(pinned.locator('#joint-add-note')).to_have_text('Shelf rests on pins in holes drilled in Side.')
         pinned.click('#joint-add-ok')
         pin_card = pinned.locator('details.joint[open]')
-        expect(pin_card.locator('.jn')).to_have_text('Shelf pins · carry Shelf')
+        expect(pin_card.locator('.jn')).to_have_text('Shelf pins · carries Shelf')
         expect(pin_card.locator('summary .dim')).to_have_text('2 × ⌀5 × 16 · holes 8 deep')
         pin_pair = pinned.evaluate('(({ part, to }) => [part, to].map((id) => woodworkingPlanner.project.parts.find((p) => p.id === id).name))(woodworkingPlanner.project.joints[0])')
         assert pin_pair == ['Shelf', 'Side'], pin_pair
@@ -1652,8 +1652,23 @@ try:
         pin_card.locator('[data-jf-act=suggest]').click()
         expect(pin_card.locator('summary .dim')).to_have_text('2 × ⌀5 × 16 · holes 8 deep')
         expect(pin_card.locator('.joint-body > .warn')).to_be_empty()
+        pin_card.locator('[data-jf=diameter]').fill('18')
+        expect(pinned.locator('#parts li').filter(has=pinned.locator('.nm', has_text=re.compile('^Side$'))).locator('.warn')).to_have_text('Shelf pins too thick')
+        pin_card.locator('[data-jf-act=suggest]').click()
+        expect(pin_card.locator('.joint-body > .warn')).to_be_empty()
         pinned.evaluate('localStorage.clear()')
         pinned.close()
+
+        misplaced = stored_page(1280, json.dumps({'format': 'woodworking-planner', 'version': 11, 'name': 'Misplaced shelves', 'parts': [
+            piece('Left side', 2000, 300, '+y+z+x'), piece('Low shelf', 764, 300, '+x-z+y', x=18, y=3),
+            piece('Right side', 2000, 300, '+y+z+x', x=1000), piece('Top', 300, 300, '+x-z+y', x=1000, y=2000)],
+            'joints': [{'kind': 'shelfPins', 'part': 1, 'to': 0, 'count': 2, 'diameter': 5, 'length': 16, 'depth': 8},
+                       {'kind': 'shelfPins', 'part': 3, 'to': 2, 'count': 2, 'diameter': 5, 'length': 16, 'depth': 8}]}))
+        misplaced_warn = lambda name: misplaced.locator('#parts li').filter(has=misplaced.locator('.nm', has_text=re.compile(f'^{name}$'))).locator('.warn')
+        expect(misplaced_warn('Low shelf')).to_have_text('No room for the pins')
+        expect(misplaced_warn('Top')).to_have_text('Joint doesn’t suit how the pieces meet')
+        misplaced.evaluate('localStorage.clear()')
+        misplaced.close()
 
         for parts, message in [([], 'No pieces yet. Add a piece and its cutting plan shows here.'),
                                ([{**piece('TSTAK box', 440, 300, '+x-z+y', thickness=180), 'reference': True}], 'Every piece is a reference, so there is nothing to cut. Untick Reference only on a piece to lay it out here.')]:
