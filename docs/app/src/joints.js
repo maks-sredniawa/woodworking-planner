@@ -2204,3 +2204,12 @@ export function dragMode(project, id) {
   const members = joinedTo(project, id);
   return project.parts.some((part) => members.has(part.id) && part.locked) ? 'none' : 'move';
 }
+
+export function useDragMode(project, id) {
+  const mode = dragMode(project, id);
+  return mode === 'move' ? 'none' : mode;
+}
+
+const withoutOpens = (project) => JSON.stringify({ ...project, joints: jointsOf(project).map(({ open, ...joint }) => joint) });
+
+export const sameDesign = (before, after) => withoutOpens(before) === withoutOpens(after);

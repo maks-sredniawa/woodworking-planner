@@ -13,6 +13,22 @@ export function loadSnap() {
   }
 }
 
+const USE_KEY = 'woodworking-planner:use';
+
+export function loadUse() {
+  try {
+    return localStorage.getItem(USE_KEY) === 'on';
+  } catch {
+    return false;
+  }
+}
+
+export function saveUse(on) {
+  try {
+    localStorage.setItem(USE_KEY, on ? 'on' : 'off');
+  } catch {}
+}
+
 const DEBUG_KEY = 'woodworking-planner:debug';
 const POTATO_KEY = 'woodworking-planner:potato';
 
