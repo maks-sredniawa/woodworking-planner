@@ -640,6 +640,12 @@ function jointTag(part) {
 }
 
 const CUT_WARNINGS = { dado: 'Dado too deep', tenon: 'Tenon too big', dowels: 'Dowels too big' };
+const PIN_WARNINGS = [
+  [/below the bottom/, 'No room for the pins'],
+  [/^The pins/, 'Shelf pins too thick'],
+  [/^The holes/, 'Pin holes too deep'],
+  [/./, 'Joint doesn’t suit how the pieces meet'],
+];
 
 function jointWarnings(part) {
   const words = new Set();
@@ -654,6 +660,7 @@ function jointWarnings(part) {
     else if (/^Only a board/.test(problem)) words.add('Not a board');
     else if (/no longer meets|no longer offers a face/.test(problem)) words.add('Joint no longer fits');
     else if (joint.kind in CUT_WARNINGS) words.add(CUT_WARNINGS[joint.kind]);
+    else if (joint.kind === 'shelfPins') words.add(PIN_WARNINGS.find(([pattern]) => pattern.test(problem))[1]);
     else if (/wider than the face/.test(problem)) words.add('Plate too wide');
     else if (/^The plate .* longer than the pieces leave room/.test(problem)) words.add('Plate too long');
     else if (/^The plate .* hangs over the edge/.test(problem)) words.add('Plate hangs over an edge');
@@ -1172,6 +1179,10 @@ const JOINT_FORMS = {
     { select: ['face', 'Pockets on the', faceOptions] },
     { check: ['glued', 'Also glued'] },
   ],
+  shelfPins: [
+    { group: 'trio', fields: [['count', 'Pins', 'count'], ['diameter', 'Diameter (mm)', 'length'], ['length', 'Length (mm)', 'length']] },
+    { group: 'duo', fields: [['depth', 'Hole depth (mm)', 'length']] },
+  ],
   mendingPlate: [
     { group: 'trio', fields: [['count', 'Plates', 'count'], ['length', 'Length (mm)', 'length'], ['width', 'Width (mm)', 'length']] },
     { legend: 'Screws for each plate', group: 'trio', fields: [['screwsEach', 'Screws', 'whole'], ['screwDiameter', 'Diameter (mm)', 'gauge'], ['screwLength', 'Length (mm)', 'length']] },
@@ -1265,6 +1276,7 @@ function jointTitle(joint, part) {
   if (joint.kind === 'dado') return goesIn ? `Dado · into ${other}` : `Dado · houses ${other}`;
   if (joint.kind === 'tenon') return goesIn ? `Mortise and tenon · into ${other}` : `Mortise and tenon · takes ${other}`;
   if (joint.kind === 'pocketScrews') return goesIn ? `Pocket screws · into ${other}` : `Pocket screws · from ${other}`;
+  if (joint.kind === 'shelfPins') return goesIn ? `Shelf pins · rests on ${other}` : `Shelf pins · carry ${other}`;
   return `${JOINT_KINDS[joint.kind]} · to ${other}`;
 }
 
@@ -1279,6 +1291,7 @@ function jointSummary(joint) {
     return `${chain([length, joint.thickness, joint.width])} ${joint.through ? 'through tenon' : 'tenon'}${glued}`;
   }
   if (joint.kind === 'dowels') return `${joint.count} × ⌀${chain([joint.diameter, joint.length])}${glued}`;
+  if (joint.kind === 'shelfPins') return `${joint.count} × ⌀${chain([joint.diameter, joint.length])} · holes ${len(joint.depth)} deep`;
   const face = faceWord(joint);
   if (joint.kind === 'mendingPlate') return `${joint.count} × ${chain([joint.length, joint.width])}${face ? ` · ${face} face` : ''}${glued}`;
   if (joint.kind === 'cornerPlate') return `${chain([joint.leg, joint.leg, joint.width])}${face ? ` · ${face} face` : ''}${glued}`;
@@ -1626,6 +1639,7 @@ function joinNote(joint, part, other) {
   if (joint.kind === 'rests') return `${partName(joint.part)} will rest on ${partName(joint.to)}, unfixed, and move with it.`;
   if (joint.kind === 'pocketScrews') return `Pockets are drilled in ${partName(joint.part)}; the screws go into ${partName(joint.to)}.`;
   if (joint.kind === 'dowels') return 'Holes are drilled in both pieces.';
+  if (joint.kind === 'shelfPins') return `${partName(joint.part)} rests on pins in holes drilled in ${partName(joint.to)}.`;
   if (joint.kind === 'tenon') return `${partName(joint.part)} gets the tenon. The mortise is cut in ${partName(joint.to)}.`;
   if (joint.kind === 'dado') return `The ${cutJoint(project, joint)?.side === 'width' ? 'edge' : 'end'} of ${partName(joint.part)} sits in a groove cut across ${partName(joint.to)}.`;
   return '';
@@ -1849,10 +1863,11 @@ $('joints').addEventListener('click', keepingFocus((event) => {
 }));
 
 const FASTENERS = { Screw: screwSize, 'Pocket screw': screwSize, Nail: nailSize };
+const PINS = ['Dowel pin', 'Shelf pin'];
 
 function hardwareSize({ item, size }) {
   if (!size) return { values: [], text: '–' };
-  if (!FASTENERS[item]) return { values: size, text: dims(size, item === 'Dowel pin' ? '⌀' : '') };
+  if (!FASTENERS[item]) return { values: size, text: dims(size, PINS.includes(item) ? '⌀' : '') };
   const [diameter, length] = size;
   const labelled = inInches() && (item === 'Nail' || gaugeOf(diameter));
   const values = labelled ? [length] : size;

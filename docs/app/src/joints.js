@@ -157,12 +157,13 @@ export const JOINT_KINDS = {
   tenon: 'Mortise and tenon',
   dowels: 'Dowels',
   pocketScrews: 'Pocket screws',
+  shelfPins: 'Shelf pins',
   mendingPlate: 'Mending plate',
   cornerPlate: 'Corner plate',
 };
 
 export const JOINT_GROUPS = {
-  Fixings: ['screws', 'nails', 'pocketScrews', 'glue', 'rests'],
+  Fixings: ['screws', 'nails', 'pocketScrews', 'shelfPins', 'glue', 'rests'],
   'Plates and brackets': ['bracket', 'mendingPlate', 'cornerPlate'],
   'Cut joints': ['dado', 'tenon', 'dowels'],
   Moving: ['hinge', 'runner'],
@@ -232,6 +233,8 @@ const KITS = {
     runnerThickness: 12.7,
     runnerHeight: 45,
     runnerScrew: [3.5, 16],
+    shelfPin: [5, 16],
+    shelfPinInset: 37,
   },
   in: {
     screwLengths: inchList([3 / 8, 1 / 2, 5 / 8, 3 / 4, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4]),
@@ -277,6 +280,8 @@ const KITS = {
     runnerThickness: inch(1 / 2),
     runnerHeight: inch(1.75),
     runnerScrew: [3.5, inch(5 / 8)],
+    shelfPin: inchList([1 / 4, 5 / 8]),
+    shelfPinInset: inch(1.5),
   },
 };
 
@@ -691,6 +696,10 @@ const DEFAULTS = {
     const extra = Math.floor(exactMm(Math.max(0, line - kit.pocketEvery) / kit.pocketEvery));
     return { count: 2 + extra, diameter: 4, length: pocketLength(part, kit), ...(face && { face }), glued: false };
   },
+  shelfPins: (_, part, to) => {
+    const [diameter, length] = kitOf(part, to).shelfPin;
+    return { count: 2, diameter, length, depth: exactMm(length / 2) };
+  },
 };
 
 
@@ -1014,6 +1023,7 @@ export function jointProblem(project, jointId) {
   if (joint.kind === 'screws' || joint.kind === 'nails') return fixingTooLong(joint, part, to, meet);
   if (plateKind(joint.kind)) return plateProblem(joint, part, to, meet);
   if (joint.kind === 'pocketScrews') return pocketProblem(joint, part, to, meet);
+  if (joint.kind === 'shelfPins') return pinProblem(joint, part, to, meet);
   if (joint.kind === 'bracket') {
     const corner = insideCorner(to, part);
     return corner && screwsTooLong(joint.screwLength, bracketHolds(corner, part, to));
@@ -1149,10 +1159,40 @@ function plateProblem(joint, part, to, touch) {
   return screwsTooLong(joint.screwLength, [part, to].map((piece) => ({ piece, depth: extents(piece)[edgeAxis(face)] })));
 }
 
+function pinRefusal(part, to, touch) {
+  if (touch.axis === 'y') {
+    const [upper, lower] = touch.sign > 0 ? [part, to] : [to, part];
+    return `Shelf pins hold a shelf beside a side, resting on pins under its end, and ${nameOf(upper)} sits on ${nameOf(lower)}. Use Rests on (no fixing) instead.`;
+  }
+  if (thicknessAxis(part) !== touch.axis && thicknessAxis(to) === touch.axis) return null;
+  const how = howTheyMeet(part, to, touch.axis);
+  return `Shelf pins hold the end or edge of a shelf against the face of a side, and ${how}.${how.endsWith('face to face') ? ' Use screws instead.' : ''}`;
+}
+
+function pinsBelowSide(diameter, part, to) {
+  if (bounds(part).min.y - bounds(to).min.y >= diameter - TOUCH_MM) return null;
+  return `The pins under ${nameOf(part)} would sit below the bottom of ${nameOf(to)}. Raise ${nameOf(part)} at least ${lenUnit(diameter)} above it.`;
+}
+
+function pinProblem(joint, part, to, touch) {
+  const refusal = pinRefusal(part, to, touch) ?? pinsBelowSide(joint.diameter, part, to);
+  if (refusal) return refusal;
+  const thick = extents(to)[touch.axis];
+  if (joint.diameter >= thick) return `The pins (⌀${len(joint.diameter)}) are as thick as ${nameOf(to)} (${len(thick)}). Use thinner pins.`;
+  if (joint.depth >= thick) return `The holes (${len(joint.depth)}) go right through ${nameOf(to)} (${len(thick)} thick). Make them shallower.`;
+  if (joint.depth >= joint.length) {
+    const deep = joint.depth > joint.length ? 'deeper than' : 'as deep as';
+    return `The holes (${len(joint.depth)}) are ${deep} the pins are long (${len(joint.length)}), so nothing is left to hold ${nameOf(part)}. Make them shallower.`;
+  }
+  return null;
+}
+
+const PAIRED_KINDS = ['pocketScrews', 'rests', 'shelfPins'];
+
 function orderedPair(project, kind, partId, toId) {
   const part = findPart(project, partId);
   const to = findPart(project, toId);
-  const touch = (kind === 'pocketScrews' || kind === 'rests') && part && to && contact(to, part);
+  const touch = PAIRED_KINDS.includes(kind) && part && to && contact(to, part);
   if (!touch) return [partId, toId];
   if (kind === 'rests') return touch.axis === 'y' && touch.sign < 0 ? [toId, partId] : [partId, toId];
   return thicknessAxis(part) === touch.axis && thicknessAxis(to) !== touch.axis ? [toId, partId] : [partId, toId];
@@ -1197,6 +1237,10 @@ export function joinParts(project, kind, pickedId, otherId) {
     if (refusal) return { error: refusal };
   }
   if (kind === 'pocketScrews' && thicknessAxis(part) === meet.axis) return { error: pocketRefusal };
+  if (kind === 'shelfPins') {
+    const refusal = pinRefusal(part, to, meet) ?? pinsBelowSide(kitOf(part, to).shelfPin[0], part, to);
+    if (refusal) return { error: refusal };
+  }
   const roles = GOES_IN[kind] ? cutRoles(kind, part, to) : { part, to };
   if (roles.error) return roles;
   const joint = { id: newId(), kind, part: roles.part.id, to: roles.to.id, ...DEFAULTS[kind](meeting(roles.part, roles.to), roles.part, roles.to) };
@@ -1318,6 +1362,7 @@ export const JOINT_FIELDS = {
     glued: tick,
   },
   pocketScrews: { count: counted(500), diameter: millimetres(20), length: millimetres(500), face, glued: tick },
+  shelfPins: { count: counted(100), diameter: millimetres(20), length: millimetres(100), depth: millimetres(100) },
   cornerPlate: {
     leg: millimetres(1000),
     width: millimetres(1000),
@@ -1733,7 +1778,7 @@ function drilledHoles(holes) {
   return [...drilled];
 }
 
-function cutText({ mortises, grooves, holes }) {
+function cutText({ mortises, grooves, holes, pinHoles }) {
   const notes = mortises.map(([depth, count]) => {
     if (depth === 'through') return count === 1 ? 'Through mortise' : `${count} through mortises`;
     return count === 1 ? `Mortise ${len(depth)} deep` : `${count} mortises ${len(depth)} deep`;
@@ -1745,6 +1790,7 @@ function cutText({ mortises, grooves, holes }) {
     }),
   );
   notes.push(...holes.map(([diameter, count]) => (count === 1 ? `Dowel hole ⌀${len(diameter)}` : `${count} dowel holes ⌀${len(diameter)}`)));
+  notes.push(...pinHoles.map(([diameter, count]) => (count === 1 ? `Shelf pin hole ⌀${len(diameter)}` : `${count} shelf pin holes ⌀${len(diameter)}`)));
   return notes.join(' · ');
 }
 
@@ -1755,6 +1801,7 @@ function allowanceOf(info) {
     mortises: tally(info.mortises),
     grooves: tally(info.grooves),
     holes: drilledHoles(info.holes),
+    pinHoles: drilledHoles(info.pinHoles),
   };
   return {
     length: exactMm(info.length),
@@ -1769,10 +1816,14 @@ function allowanceOf(info) {
 export function cutAllowances(project) {
   const pieces = new Map();
   const entry = (id) => {
-    if (!pieces.has(id)) pieces.set(id, { length: 0, width: 0, adds: { length: [], width: [] }, mortises: [], grooves: [], holes: [] });
+    if (!pieces.has(id)) pieces.set(id, { length: 0, width: 0, adds: { length: [], width: [] }, mortises: [], grooves: [], holes: [], pinHoles: [] });
     return pieces.get(id);
   };
   for (const joint of jointsOf(project)) {
+    if (joint.kind === 'shelfPins') {
+      if (pinsPlaced(project, joint)) entry(joint.to).pinHoles.push([exactMm(joint.diameter), joint.count]);
+      continue;
+    }
     const cut = cutJoint(project, joint);
     if (!cut) continue;
     if (joint.kind === 'dowels') {
@@ -1791,7 +1842,7 @@ export function cutAllowances(project) {
   return new Map([...pieces].filter(([id]) => cut.has(id)).map(([id, info]) => [id, allowanceOf(info)]));
 }
 
-const HARDWARE_ORDER = ['Butt hinge', 'Concealed hinge', 'Piano hinge', ...Object.values(RUNNER_ITEMS), 'Angle bracket', 'Mending plate', 'Corner plate', 'Screw', 'Pocket screw', 'Nail', 'Dowel pin', 'Wood glue'];
+const HARDWARE_ORDER = ['Butt hinge', 'Concealed hinge', 'Piano hinge', ...Object.values(RUNNER_ITEMS), 'Angle bracket', 'Mending plate', 'Corner plate', 'Screw', 'Pocket screw', 'Nail', 'Dowel pin', 'Shelf pin', 'Wood glue'];
 const SCREWED_HARDWARE = ['hinge', 'bracket', 'mendingPlate', 'cornerPlate'];
 
 export function hardwareList(project) {
@@ -1826,6 +1877,7 @@ export function hardwareList(project) {
     if (joint.kind === 'screws') add('Screw', [joint.diameter, joint.length], joint.count, usedOn);
     if (joint.kind === 'nails') add('Nail', [joint.diameter, joint.length], joint.count, usedOn);
     if (joint.kind === 'dowels') add('Dowel pin', [joint.diameter, joint.length], joint.count, usedOn);
+    if (joint.kind === 'shelfPins') add('Shelf pin', [joint.diameter, joint.length], joint.count, usedOn);
     if (joint.kind === 'glue' || joint.glued) add('Wood glue', null, null, usedOn);
   }
   const bySize = (a, b) => (a.size ?? []).reduce((order, value, i) => order || value - b.size[i], 0);
@@ -2069,6 +2121,26 @@ function pocketPieces(joint, part, to, touch) {
   }));
 }
 
+function pinsPlaced(project, joint) {
+  const part = findPart(project, joint.part);
+  const to = findPart(project, joint.to);
+  const touch = part && to && contact(to, part);
+  return touch && !pinRefusal(part, to, touch) && !pinsBelowSide(joint.diameter, part, to) ? { part, to, touch } : null;
+}
+
+function pinPieces(project, joint) {
+  const placed = pinsPlaced(project, joint);
+  if (!placed || !joint.count) return [];
+  const { part, to, touch } = placed;
+  const along = thirdAxis(touch.axis, 'y');
+  const under = bounds(part).min.y - joint.diameter / 2;
+  const ends = [touch.at - touch.sign * joint.depth, touch.at + touch.sign * (joint.length - joint.depth)];
+  return spread(joint.count, ...touch.region[along], kitOf(part, to).shelfPinInset).map((spot) => {
+    const [from, end] = ends.map((coordinate) => at({ [touch.axis]: coordinate, y: under, [along]: spot }));
+    return { type: 'pin', joint: joint.id, owner: to.id, from, to: end, radius: joint.diameter / 2 };
+  });
+}
+
 function runnerPieces(project, joint, info) {
   if (!info?.slide) return [];
   const { box, along, up, across, run, rise } = runnerFootprint(project, joint, info);
@@ -2097,6 +2169,7 @@ export function hardwarePieces(project) {
     }
     if (plateKind(joint.kind)) return platePieces(joint, part, to, touch);
     if (joint.kind === 'pocketScrews') return pocketPieces(joint, part, to, touch);
+    if (joint.kind === 'shelfPins') return pinPieces(project, joint);
     return [];
   });
 }
