@@ -83,7 +83,7 @@ test('a bent outline in inch sizes keeps them when it is rebased; a 0.1 mm one r
 test('a project with inch sizes saves at version 8 and loads back identical', () => {
   const project = { ...typedStack(), cutting: { kerf: INCH / 8, trim: INCH / 16, stock: {} } };
   const text = serialize(project);
-  assert.match(text, /"version": 11/);
+  assert.match(text, /"version": 12/);
   const loaded = parseProject(text);
   const sizes = (state) => state.parts.map(({ id, ...rest }) => rest);
   assert.deepEqual(sizes(loaded), sizes(project));

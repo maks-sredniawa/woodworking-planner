@@ -3,6 +3,7 @@ import {
   MAX_SIZE_MM,
   LIES,
   SHAPES,
+  MAX_WEIGHT_KG,
   SPECIES,
   blank,
   cornerCount,
@@ -18,9 +19,11 @@ import {
   newPartBeside,
   outline,
   projectBounds,
+  storedWeight,
   stretchProblem,
   totals,
   updatePart,
+  weighedReferences,
 } from './model.js';
 import {
   EDGES,
@@ -57,6 +60,7 @@ import {
   placements,
   pocketThicknesses,
   problemTexts,
+  runnerLoad,
   removePart,
   sameDesign,
   shoulderSizes,
@@ -93,10 +97,16 @@ import {
   len,
   lenUnit,
   lengthField,
+  massField,
+  massLimitText,
+  massStep,
+  massText,
+  massUnit,
   nailSize,
   num,
   parseGauge,
   parseLength,
+  parseMass,
   screwSize,
   setUnits,
   unitName,
@@ -126,20 +136,22 @@ import {
 import { createDebugPanel } from './debug.js';
 import { createOutlineEditor } from './outline-editor.js';
 
-const isLengthField = (input) => Boolean(input?.dataset && ('length' in input.dataset || 'gauge' in input.dataset));
+const isParsedField = (input) => Boolean(input?.dataset && ('length' in input.dataset || 'gauge' in input.dataset || 'mass' in input.dataset));
 const typing = (input) => !('final' in input.dataset);
 const mmOnly = (input) => 'mmOnly' in input.dataset;
 
 function readField(input, text = input.value) {
+  if ('mass' in input.dataset) return parseMass(text, { typing: typing(input) });
   if ('gauge' in input.dataset) return parseGauge(text, { typing: typing(input) });
   const penny = 'penny' in input.dataset && { penny: true, most: Number(input.dataset.penny) };
   return parseLength(text, { unit: mmOnly(input) ? 'mm' : units().id, typing: typing(input), fixed: mmOnly(input), ...penny });
 }
 
-const lengthRaw = (read) => (read.empty ? '' : read.mm);
+const parsedRaw = (read) => (read.empty ? '' : read.mm ?? read.kg);
 
 function shownValue(input, value) {
-  if (!isLengthField(input)) return String(value);
+  if (!isParsedField(input)) return String(value);
+  if ('mass' in input.dataset) return massField(value);
   if ('gauge' in input.dataset) return gaugeText(value);
   return fieldText(value, mmOnly(input) ? 'mm' : units().id);
 }
@@ -695,6 +707,12 @@ function jointTag(part) {
 }
 
 const CUT_WARNINGS = { dado: 'Dado too deep', tenon: 'Tenon too big', dowels: 'Dowels too big' };
+const RUNNER_WARNINGS = [
+  [/Can’t slide/, 'Runners can’t slide'],
+  [/longer than/, 'Runners too long'],
+  [/its runners are rated/, 'Runners overloaded'],
+  [/./, 'Runners don’t fit the gap'],
+];
 const PIN_WARNINGS = [
   [/below the bottom/, 'No room for the pins'],
   [/^The pins/, 'Shelf pins too thick'],
@@ -708,7 +726,7 @@ function jointWarnings(part) {
     const problem = problemTexts(project, joint.id)?.nameless;
     if (!problem) continue;
     if (joint.kind === 'runner' && /, past .* at /.test(problem)) words.add('Pulled out past a piece in its way');
-    else if (joint.kind === 'runner') words.add(/Can’t slide/.test(problem) ? 'Runners can’t slide' : /longer than/.test(problem) ? 'Runners too long' : 'Runners don’t fit the gap');
+    else if (joint.kind === 'runner') words.add(RUNNER_WARNINGS.find(([pattern]) => pattern.test(problem))[1]);
     else if (joint.kind === 'hinge' && /, past .* at \d+°/.test(problem)) words.add('Open past a piece in its way');
     else if (joint.kind === 'hinge') words.add(/thick/.test(problem) ? 'Too thin for concealed hinges' : 'Hinge can’t swing');
     else if (/no longer touches/.test(problem)) words.add('Joint no longer touches');
@@ -840,6 +858,7 @@ function renderEditor() {
   $('reference').setAttribute('aria-pressed', String(part.reference));
   offOrHint($('reference'), useOn ? toggleRefusal(part, 'reference') : null);
   $('reference-note').hidden = !part.reference;
+  $('weight-box').hidden = !part.reference;
   $('wood-swatch').style.background = SPECIES[part.species].color;
   $('wood-swatch').classList.toggle('dark-wood', darkWood(part.species));
   $('grain-box').hidden = part.shape === 'dowel' || part.reference;
@@ -1070,6 +1089,10 @@ function renderCutList() {
     stat(area(sum.area, true).value, `${area(sum.area, true).unit} face`),
     stat(weight(sum.weight).value, weight(sum.weight).unit),
   );
+  if (weighedReferences(project.parts)) {
+    const stored = weight(storedWeight(project.parts));
+    $('totals').append(stat(stored.value, `${stored.unit} stored`));
+  }
   const fixings = hardwareList(project).reduce((count, row) => count + (row.count ?? 0), 0);
   if (fixings) $('totals').append(stat(String(fixings), fixings === 1 ? 'hardware item' : 'hardware items'));
   const box = projectBounds(project.parts);
@@ -1130,6 +1153,7 @@ const FIELD_ERRORS = {
   x: () => positionError(),
   y: () => positionError(),
   z: () => positionError(),
+  weight: () => `Enter a weight above 0, up to ${massLimitText(MAX_WEIGHT_KG)}, or leave it empty if you don’t know it.`,
 };
 
 const STRETCH_ERRORS = {
@@ -1157,9 +1181,9 @@ const FREE_SWITCH_ERRORS = {
 };
 
 function fieldError(part, input) {
-  const read = isLengthField(input) ? readField(input) : null;
+  const read = isParsedField(input) ? readField(input) : null;
   if (read?.error) return read.error;
-  const value = read ? read.mm ?? NaN : Number(input.value);
+  const value = read ? read.mm ?? read.kg ?? NaN : Number(input.value);
   return FIELD_ERRORS[input.name]?.(part, value) ?? 'This value is not allowed.';
 }
 
@@ -1179,7 +1203,7 @@ function recheckPendingFields(pending, sayStops) {
       showFieldError(field, null);
       continue;
     }
-    const next = updatePart(part, field.name, isLengthField(field) ? lengthRaw(readField(field, typed)) : typed);
+    const next = updatePart(part, field.name, isParsedField(field) ? parsedRaw(readField(field, typed)) : typed);
     const result = next && replacePart(next, field.name, sayStops);
     if (!result?.project) stillInvalid.push({ field, typed, refusal: result?.refused && lockedMoveMessage(result.piece) });
   }
@@ -1296,10 +1320,19 @@ const JOINT_FORMS = {
     },
     { select: ['extension', 'Extension', () => RUNNER_EXTENSIONS] },
     { group: 'duo', fields: [['thickness', 'Thickness (mm)', 'length'], ['height', 'Height (mm)', 'length']] },
+    { group: 'duo', fields: [['load', 'Load rating (kg)', 'mass']] },
+    { live: loadHelp },
     { legend: 'Screws for each runner', group: 'trio', fields: [['screwsEach', 'Screws', 'whole'], ['screwDiameter', 'Diameter (mm)', 'gauge'], ['screwLength', 'Length (mm)', 'length']] },
     { check: ['stops', 'Stops at the first piece in its way'] },
   ],
 };
+
+function loadHelp(joint) {
+  const load = runnerLoad(project, joint.id);
+  if (!load.carried.length) return '';
+  const missing = load.unweighed.length === 1 ? `${partName(load.unweighed[0].id)} has no weight set` : `${load.unweighed.length} reference pieces have no weight set`;
+  return `Rated per pair. ${partName(joint.part)} and what moves with it weigh ${massText(load.kg)}${load.unweighed.length ? ` (${missing})` : ''}.`;
+}
 
 function pocketHelp(joint) {
   const sizes = pocketThicknesses(project, joint);
@@ -1386,7 +1419,7 @@ function jointSummary(joint) {
   }
   if (joint.kind === 'runner') {
     const extension = joint.extension === 'full' ? 'full extension' : '3/4 extension';
-    return `${lenUnit(joint.length)} ${extension} · ${joint.open ? `out ${lenUnit(joint.open)}` : 'pushed in'}${restingStop(joint) ? ' · stopped' : ''}`;
+    return `${lenUnit(joint.length)} ${extension} · ${massText(joint.load)} · ${joint.open ? `out ${lenUnit(joint.open)}` : 'pushed in'}${restingStop(joint) ? ' · stopped' : ''}`;
   }
   return '';
 }
@@ -1414,6 +1447,7 @@ function jointInput(joint, field, kind) {
     delete input.dataset.length;
     input.dataset.gauge = '';
   } else if (['length', 'gauge', 'fixed', 'penny'].includes(kind)) lengthField(input);
+  else if (kind === 'mass') massInput(input);
   else Object.assign(input, { type: 'number', ...NUMBER_INPUTS[kind], ...countLimits(joint, field, kind) });
   if (kind === 'penny') input.dataset.penny = String(jointLimit(joint.kind, field));
   input.dataset.jf = field;
@@ -1422,7 +1456,15 @@ function jointInput(joint, field, kind) {
   return input;
 }
 
+function massInput(input) {
+  Object.assign(input, { type: 'text', inputMode: 'decimal', autocomplete: 'off', spellcheck: false });
+  input.setAttribute('autocapitalize', 'off');
+  input.dataset.mass = '';
+  return input;
+}
+
 function jointLabel(text, kind) {
+  if (kind === 'mass') return text.replace('(kg)', `(${massUnit()})`);
   if (gauged(kind)) return text.replace(/(d)iameter \(mm\)/i, (_, d) => (d === 'D' ? 'Gauge' : 'gauge'));
   return fieldKind(kind) === 'length' ? text.replace('(mm)', `(${unitName()})`) : text;
 }
@@ -1819,6 +1861,7 @@ function refusalMessage({ refused, piece, reason }, control) {
   if (control.dataset.jf === 'open') return jointKind(control) === 'runner' ? JOINT_ERRORS.pulled : JOINT_ERRORS.open;
   if (['count', 'whole'].includes(control.dataset.check)) return jointCountError(control);
   if (control.dataset.check === 'gauge') return gaugeError(jointLimit(jointKind(control), control.dataset.jf));
+  if (control.dataset.check === 'mass') return `Enter a load above 0, up to ${massLimitText(jointLimit(jointKind(control), control.dataset.jf))}.`;
   return JOINT_ERRORS[control.dataset.check] ?? jointSizeError(control);
 }
 
@@ -1832,14 +1875,14 @@ $('joints').addEventListener('input', (event) => {
   }
   clearSaid(jointId);
   let raw = control.type === 'checkbox' ? control.checked : control.value;
-  if (isLengthField(control)) {
+  if (isParsedField(control)) {
     const read = readField(control);
     if (read.incomplete) return;
     if (read.error) {
       showJointError(control, read.error);
       return;
     }
-    raw = lengthRaw(read);
+    raw = parsedRaw(read);
   }
   const result = changeJoint(project, jointId, field, raw);
   const typed = 'check' in control.dataset || control.type === 'range';
@@ -1975,9 +2018,10 @@ $('joints').addEventListener('click', keepingFocus((event) => {
 const FASTENERS = { Screw: screwSize, 'Pocket screw': screwSize, Nail: nailSize };
 const PINS = ['Dowel pin', 'Shelf pin'];
 
-function hardwareSize({ item, size }) {
+function hardwareSize({ item, size, load }) {
   if (!size) return { values: [], text: '–' };
-  if (!FASTENERS[item]) return { values: size, text: dims(size, PINS.includes(item) ? '⌀' : '') };
+  const rated = load === undefined ? '' : ` · ${massText(load)}`;
+  if (!FASTENERS[item]) return { values: size, text: `${dims(size, PINS.includes(item) ? '⌀' : '')}${rated}` };
   const [diameter, length] = size;
   const labelled = inInches() && (item === 'Nail' || gaugeOf(diameter));
   const values = labelled ? [length] : size;
@@ -2178,14 +2222,14 @@ $('editor').addEventListener('input', (event) => {
     return;
   }
   let raw = input.type === 'checkbox' ? input.checked : input.value;
-  if (isLengthField(input)) {
+  if (isParsedField(input)) {
     const read = readField(input);
     if (read.incomplete) return;
     if (read.error) {
       showFieldError(input, read.error);
       return;
     }
-    raw = lengthRaw(read);
+    raw = parsedRaw(read);
   }
   const next = updatePart(part, input.name, raw);
   if (!next && input.name === 'shape' && input.value === 'free' && !part.locked) {
@@ -2225,7 +2269,7 @@ $('editor').addEventListener('focusout', (event) => {
   const input = event.target;
   if (heldInUse(input)) return dropUseEntry(input);
   const part = selectedPart();
-  if (part && input.name in part && isLengthField(input) && input.getAttribute('aria-invalid') !== 'true') input.value = fieldText(part[input.name]);
+  if (part && input.name in part && isParsedField(input) && input.getAttribute('aria-invalid') !== 'true') input.value = shownValue(input, part[input.name]);
 });
 $('editor').addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || !heldInUse(event.target)) return;
@@ -2253,7 +2297,7 @@ document.addEventListener(
   'focusout',
   (event) => {
     const input = event.target;
-    if (!isLengthField(input) || !readField(input).incomplete) return;
+    if (!isParsedField(input) || !readField(input).incomplete) return;
     input.dataset.final = '';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     delete input.dataset.final;
@@ -2266,12 +2310,13 @@ document.addEventListener(
   (event) => {
     const input = event.target;
     const up = event.key === 'ArrowUp';
-    if ((!up && event.key !== 'ArrowDown') || !isLengthField(input) || 'gauge' in input.dataset || event.altKey || event.ctrlKey || event.metaKey) return;
+    if ((!up && event.key !== 'ArrowDown') || !isParsedField(input) || 'gauge' in input.dataset || event.altKey || event.ctrlKey || event.metaKey) return;
     const read = readField(input);
-    if (!('mm' in read)) return;
+    const value = read.mm ?? read.kg;
+    if (value === undefined) return;
     event.preventDefault();
-    const step = mmOnly(input) ? 1 : units().fineNudge;
-    input.value = shownValue(input, read.mm + (up ? step : -step));
+    const step = 'mass' in input.dataset ? massStep() : mmOnly(input) ? 1 : units().fineNudge;
+    input.value = shownValue(input, value + (up ? step : -step));
     input.dispatchEvent(new Event('input', { bubbles: true }));
   },
   true,
@@ -2422,6 +2467,7 @@ setLift(false);
 function renderUnitTexts() {
   const unit = units();
   for (const node of document.querySelectorAll('[data-unit]')) node.textContent = unit.name;
+  for (const node of document.querySelectorAll('[data-mass-unit]')) node.textContent = massUnit();
   const steps = { grid: unit.snap, nudge: unit.nudge, fine: unit.fineNudge };
   for (const node of document.querySelectorAll('[data-step]')) node.textContent = lenUnit(steps[node.dataset.step]);
   $('snap').title = `Snap to other boards and a ${lenUnit(unit.snap)} grid while dragging (hold Alt for the opposite)`;

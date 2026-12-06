@@ -4,7 +4,7 @@ import { cuttingFromFile, cuttingToFile, newCutting } from './cutplan.js';
 import { exactMm } from './format.js';
 
 export const FORMAT = 'woodworking-planner';
-export const FORMAT_VERSION = 11;
+export const FORMAT_VERSION = 12;
 
 export function serialize(project) {
   const index = new Map(project.parts.map((part, i) => [part.id, i]));
@@ -36,7 +36,9 @@ function jointFromFile(raw, index, parts, earlier) {
   const joint = { id: newId(), kind: raw.kind, part: parts[raw.part].id, to: parts[raw.to].id };
   const defaults = JOINT_FIELD_DEFAULTS[raw.kind] ?? {};
   for (const field of Object.keys(JOINT_FIELDS[raw.kind])) {
-    const value = raw[field] === undefined && field in defaults ? defaults[field] : jointFieldValue(raw.kind, field, raw[field]);
+    const fallback = defaults[field];
+    const missing = raw[field] === undefined && field in defaults;
+    const value = missing ? (typeof fallback === 'function' ? fallback(parts[raw.part], parts[raw.to]) : fallback) : jointFieldValue(raw.kind, field, raw[field]);
     if (value === undefined) throw new Error(`${where} has an invalid ${field}.`);
     joint[field] = value;
   }

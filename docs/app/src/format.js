@@ -235,7 +235,35 @@ export function nailSize(diameter, length) {
 
 const BOARD_FEET_PER_M3 = 423.776;
 const SQUARE_FEET_PER_M2 = 10.7639;
-const POUNDS_PER_KG = 2.20462;
+export const KG_PER_LB = 0.45359237;
+const POUNDS_PER_KG = 1 / KG_PER_LB;
+
+const KG_STEPS = 1e8;
+export const exactKg = (value) => Math.round(value * KG_STEPS) / KG_STEPS + 0;
+export const lbToKg = (lb) => exactKg(lb * KG_PER_LB);
+export const massUnit = () => (current.den ? 'lb' : 'kg');
+export const massStep = () => (current.den ? KG_PER_LB : 1);
+const inMassUnit = (kg) => (current.den ? kg * POUNDS_PER_KG : kg);
+const tenthsUp = (value) => Math.ceil(exactMm(value * 10) - 1e-6) / 10 + 0;
+const tenthsDown = (value) => Math.floor(exactMm(value * 10) + 1e-6) / 10 + 0;
+
+export const massText = (kg, { up = false } = {}) => `${up ? tenthsUp(inMassUnit(kg)) : num(inMassUnit(kg))} ${massUnit()}`;
+export const massLimitText = (kg) => `${tenthsDown(inMassUnit(kg))} ${massUnit()}`;
+export const massField = (kg) => (kg === null || kg === undefined ? '' : num(inMassUnit(kg)));
+
+const MASS_ERRORS = { kg: 'Enter a weight such as 30, 30.5 or 66lb.', lb: 'Enter a weight such as 66, 66.5 or 30kg.' };
+const MASS_UNFINISHED = new RegExp(`^(?:\\.|${DECIMAL} ?(?:k|l))$`);
+
+export function parseMass(text, { typing = false } = {}) {
+  const clean = normalise(text);
+  if (clean === '') return { empty: true };
+  if (typing && MASS_UNFINISHED.test(clean)) return { incomplete: true };
+  const match = clean.match(new RegExp(`^(${DECIMAL}) ?(kg|lbs?)?$`));
+  if (!match) return { error: MASS_ERRORS[massUnit()] };
+  const system = match[2] ? match[2].slice(0, 2) : massUnit();
+  const value = system === massUnit() ? tenths(Number(match[1])) : Number(match[1]);
+  return { kg: system === 'lb' ? lbToKg(value) : exactKg(value) };
+}
 
 export function volume(m3, total = false) {
   if (!current.den) return { value: m3.toFixed(4), unit: 'm³' };

@@ -212,7 +212,7 @@ test('Use suggested sizes resets every pin size', () => {
 test('shelf pins are saved at format 11 and load back; a bad hole depth or a newer file is refused', () => {
   const { project, joint } = pinned();
   const text = serialize(updateJoint(project, joint.id, 'depth', 9.5));
-  assert.match(text, /"version": 11/);
+  assert.match(text, /"version": 12/);
   const loaded = parseProject(text);
   const { id, part, to, ...saved } = loaded.joints[0];
   assert.deepEqual(saved, { kind: 'shelfPins', count: 2, diameter: 5, length: 16, depth: 9.5 });
@@ -220,6 +220,6 @@ test('shelf pins are saved at format 11 and load back; a bad hole depth or a new
   const raw = JSON.parse(text);
   assert.throws(() => parseProject(JSON.stringify({ ...raw, joints: [{ ...raw.joints[0], depth: 0 }] })), /Joint 1 has an invalid depth/);
   assert.throws(() => parseProject(JSON.stringify({ ...raw, joints: [{ ...raw.joints[0], depth: undefined }] })), /Joint 1 has an invalid depth/);
-  assert.throws(() => parseProject(JSON.stringify({ ...raw, version: 12 })), /newer version/);
+  assert.throws(() => parseProject(JSON.stringify({ ...raw, version: 13 })), /newer version/);
   assert.equal(parseProject(JSON.stringify({ ...raw, version: 10, joints: [] })).parts.length, 2);
 });
