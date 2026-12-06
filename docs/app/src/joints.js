@@ -235,6 +235,7 @@ const KITS = {
     runnerScrew: [3.5, 16],
     shelfPin: [5, 16],
     shelfPinInset: 37,
+    shelfPinDepthStep: 1,
   },
   in: {
     screwLengths: inchList([3 / 8, 1 / 2, 5 / 8, 3 / 4, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4]),
@@ -282,6 +283,7 @@ const KITS = {
     runnerScrew: [3.5, inch(5 / 8)],
     shelfPin: inchList([1 / 4, 5 / 8]),
     shelfPinInset: inch(1.5),
+    shelfPinDepthStep: inch(1 / 16),
   },
 };
 
@@ -696,9 +698,11 @@ const DEFAULTS = {
     const extra = Math.floor(exactMm(Math.max(0, line - kit.pocketEvery) / kit.pocketEvery));
     return { count: 2 + extra, diameter: 4, length: pocketLength(part, kit), ...(face && { face }), glued: false };
   },
-  shelfPins: (_, part, to) => {
-    const [diameter, length] = kitOf(part, to).shelfPin;
-    return { count: 2, diameter, length, depth: exactMm(length / 2) };
+  shelfPins: (meet, part, to) => {
+    const kit = kitOf(part, to);
+    const [diameter, length] = kit.shelfPin;
+    const depth = Math.max(kit.shelfPinDepthStep, floorTo(Math.min(length, extents(to)[meet.axis]) / 2, kit.shelfPinDepthStep));
+    return { count: 2, diameter, length, depth };
   },
 };
 
