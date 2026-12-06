@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { legacyPose, makePart, partFromFile, storedWeight, totals, updatePart, weighedReferences } from '../docs/app/src/model.js';
-import { hardwareList, joinParts, jointProblem, runnerLoad, suggestSizes, updateJoint } from '../docs/app/src/joints.js';
+import { hardwareList, joinParts, jointProblem, loadReading, runnerLoad, suggestSizes, updateJoint } from '../docs/app/src/joints.js';
 import { parseProject, serialize } from '../docs/app/src/project.js';
 import { lbToKg, massField, massText, parseMass, setUnits } from '../docs/app/src/format.js';
 
@@ -91,6 +91,17 @@ test('runners carrying more than their rating are warned about, naming what has 
   assert.equal(jointProblem(updateJoint(two.project, two.runner.id, 'load', 1), two.runner.id), 'Tray carries 1.2 kg; its runners are rated 1 kg (2 reference pieces have no weight set).');
 });
 
+test('the card reads the load as the warning does, rounded up only when over the rating and reading the same', () => {
+  const reading = (load, { project, runner } = rack()) => loadReading(project, { ...runner, load });
+  assert.deepEqual(['over', 'weighs', 'rated', 'missing'].map((key) => reading(31.2)[key]), [true, '31.3 kg', '31.2 kg', '']);
+  assert.deepEqual(['over', 'weighs', 'rated'].map((key) => reading(31.3)[key]), [false, '31.2 kg', '31.3 kg']);
+  assert.equal(reading(25).weighs, '31.2 kg');
+  const one = rack({ boxes: [box({ weight: 30 }), box({ name: 'TSTAK VI box', y: 210, weight: null })] });
+  assert.equal(reading(45, one).missing, ' (TSTAK VI box has no weight set)');
+  const two = rack({ boxes: [box(), box({ y: 210 })] });
+  assert.equal(reading(45, two).missing, ' (2 reference pieces have no weight set)');
+});
+
 test('the load check comes after the runners fit', () => {
   const { project, runner } = rack();
   const tight = { ...project, parts: project.parts.map((part) => (part.name === 'Batten right' ? { ...part, x: 486 } : part)) };
@@ -106,7 +117,7 @@ test('a load rating must be above 0 and at most 1000 kg, and Use suggested sizes
   assert.deepEqual([suggested.length, suggested.load], [300, 100]);
 });
 
-test('different ratings are separate rows in the hardware list', () => {
+test('ratings that read differently are separate rows in the hardware list, and ones that read the same share one', () => {
   const first = rack();
   const second = rack({ x: 1000 });
   const both = {
@@ -119,6 +130,9 @@ test('different ratings are separate rows in the hardware list', () => {
     ['Full-extension drawer runner', [300], 100, 2],
     ['Screw', [3.5, 16], undefined, 24],
   ]);
+  const twins = { ...both, joints: [...updateJoint(first.project, first.runner.id, 'load', 45.4).joints, ...updateJoint(second.project, second.runner.id, 'load', lbToKg(100)).joints] };
+  assert.deepEqual(hardwareList(twins).map(({ item, count }) => [item, count]), [['Full-extension drawer runner', 4], ['Screw', 24]]);
+  assert.deepEqual(inUnits('in16', () => hardwareList(twins).map(({ item, count }) => [item, count])), [['Full-extension drawer runner', 2], ['Full-extension drawer runner', 2], ['Screw', 24]]);
   const same = { ...both, joints: [...first.project.joints, ...second.project.joints] };
   assert.deepEqual(hardwareList(same).map(({ item, load, count }) => [item, load, count]), [['Full-extension drawer runner', 45, 4], ['Screw', undefined, 24]]);
 });
