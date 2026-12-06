@@ -743,6 +743,7 @@ export function createScene(container, { onSelect, onDrag, dragKind }) {
     look: (name) => lastBox && frame(lastBox, VIEWS[name]),
     framesDrawn: () => renderer.info.render.frame,
     drawn: () => ({
+      aspect: camera.aspect,
       hardware: hardware.children.flatMap((owner) => owner.children.map((mesh) => ({ owner: owner.userData.ownerId, type: mesh.userData.type }))),
       hingeLine: hingeLine?.material.color.getHexString() ?? null,
       pieces: boards.children.map((mesh) => ({ id: mesh.userData.partId, seeThrough: mesh.material.transparent, grain: Boolean(mesh.material.map) })),
