@@ -101,6 +101,22 @@ export function saveSnap(on) {
   } catch {}
 }
 
+const hidePaneKey = (pane) => `woodworking-planner:hide-${pane}`;
+
+export function loadPaneHidden(pane) {
+  try {
+    return localStorage.getItem(hidePaneKey(pane)) === 'on';
+  } catch {
+    return false;
+  }
+}
+
+export function savePaneHidden(pane, hidden) {
+  try {
+    localStorage.setItem(hidePaneKey(pane), hidden ? 'on' : 'off');
+  } catch {}
+}
+
 export function loadSaved() {
   let text;
   try {

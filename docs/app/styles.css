@@ -114,8 +114,10 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .bar-note:empty { display: none; }
 
 main {
+  --parts-w: 300px;
+  --inspector-w: 312px;
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr) 312px;
+  grid-template-columns: var(--parts-w) minmax(0, 1fr) var(--inspector-w);
   grid-template-rows: minmax(0, 1fr) auto;
   grid-template-areas: "parts view inspector" "parts cut inspector";
   min-height: 0;
@@ -163,6 +165,35 @@ main {
 .choice-icon { display: inline-block; min-width: 1.2em; font-size: 18px; line-height: 1; text-align: center; }
 .choice-icon.pentagon { width: 18px; min-width: 0; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
 .count { margin-left: 6px; padding: 1px 7px; border-radius: 10px; background: var(--panel-2); color: var(--text); letter-spacing: 0; }
+.pane-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pane-toggle { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 4px; height: 28px; padding: 0 8px; font-size: 12px; }
+.pane-toggle .chevron { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.pane-toggle[data-pane="parts"] .chevron { rotate: 90deg; }
+.pane-toggle[data-pane="edit"] .chevron { order: 1; rotate: -90deg; }
+.pane-toggle[data-pane="cut"] .chevron { order: 1; }
+.pane-toggle[aria-expanded="false"] .chevron { scale: -1; }
+
+@media (min-width: 721px) {
+  main.hide-parts { --parts-w: 40px; }
+  main.hide-edit { --inspector-w: 40px; }
+  main.hide-parts .parts > :not(.pane-h),
+  main.hide-parts .parts .add-shapes,
+  main.hide-edit .inspector > :not(.pane-h),
+  main.hide-cut .cut > :not(.pane-h:first-child),
+  main.hide-cut .cut-view { display: none; }
+  main.hide-parts .parts-h,
+  main.hide-edit .inspector .pane-h { min-height: 0; padding: 10px 0; border-bottom: 0; }
+  main.hide-parts .pane-top,
+  main.hide-edit .inspector .pane-h { flex-direction: column-reverse; justify-content: flex-end; gap: 10px; }
+  main.hide-parts .parts h2,
+  main.hide-edit .inspector h2 { min-height: 0; writing-mode: vertical-rl; white-space: nowrap; }
+  main.hide-parts .count { margin: 6px 0 0; padding: 7px 1px; }
+  main.hide-edit .inspector, main.hide-cut .cut { overflow: hidden; }
+  :is(main.hide-parts .parts, main.hide-edit .inspector) .pane-toggle { width: 28px; padding: 0; }
+  :is(main.hide-parts .parts, main.hide-edit .inspector) .pane-verb { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  main.hide-cut .cut .pane-h { min-height: 36px; border-bottom: 0; }
+  main.hide-cut .overall { margin-left: auto; }
+}
 
 .list { list-style: none; margin: 0; padding: 6px; overflow: auto; }
 .row { border: 1px solid transparent; border-radius: 6px; }
@@ -430,7 +461,8 @@ main {
 .outline-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 .outline-discard p { margin: 0 auto 0 0; }
 
-.cut-view { margin-right: auto; }
+.cut-view { flex: none; margin-right: auto; }
+.cut .pane-h h2 { flex: none; }
 .cut.plan-open { max-height: 60vh; }
 .cut.plan-open > :not(.pane-h:first-child, .rounded-note, .plan) { display: none; }
 .plan { grid-template-columns: minmax(0, 1fr); }
@@ -533,6 +565,7 @@ main {
   .bar:has(.bar-note:not(:empty)) .file-error { display: none; }
 
   main { display: flex; flex-direction: column; }
+  .pane-toggle { display: none; }
   .view { order: 1; height: var(--view-h); min-height: 0; position: sticky; top: 0; z-index: 2; border-bottom: 1px solid var(--line); }
   .view-tools { top: 10px; left: 10px; }
   .move-tools { top: 46px; left: 10px; right: 10px; gap: 6px; }
