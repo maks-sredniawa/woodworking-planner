@@ -55,6 +55,21 @@ test('on inch-sized pieces shelf pins are ⌀1/4 × 5/8 in, in holes 5/16 in dee
   assert.deepEqual(pins(project).map((pin) => Math.round(pin.from[2] * 1000) / 1000), [38.1, 247.65]);
 });
 
+test('on a side too thin for holes half the pin long, the holes go in half the side, on the kit’s step', () => {
+  for (const [thickness, depth] of [[8, 4], [9, 4], [15, 7], [16, 8]]) {
+    const { project, joint } = pinned({ x: thickness }, { thickness });
+    assert.equal(joint.depth, depth, `a side ${thickness} thick`);
+    assert.equal(jointProblem(project, joint.id), null, `a side ${thickness} thick`);
+    const reset = applySuggestedSizes(updateJoint(project, joint.id, 'depth', 12), joint.id).joints[0];
+    assert.equal(reset.depth, depth, `Use suggested sizes on a side ${thickness} thick`);
+  }
+  const left = makePart({ name: 'Side', pose: legacyPose('yzx'), ...inches({ length: 72, width: 11.25, thickness: 3 / 8 }) });
+  const board = makePart({ name: 'Shelf', pose: legacyPose('xzy'), ...inches({ length: 30, width: 11.25, thickness: 0.75, x: 3 / 8, y: 20 }) });
+  const { project, joint } = joinParts(withParts(left, board), 'shelfPins', board.id, left.id);
+  assert.equal(joint.depth, 4.7625);
+  assert.equal(jointProblem(project, joint.id), null);
+});
+
 test('the shelf is the one resting on the pins whichever piece is picked', () => {
   const left = side();
   const board = shelf();
