@@ -5786,6 +5786,16 @@ try:
         assert paned.evaluate('document.querySelector("#parts").scrollTop') > 0, 'the Parts list is too short to need scrolling to the picked piece'
         set_pane('edit', False)
         expect(paned.locator('#editor [name=name]')).to_have_value('Top')
+        parts_scroll = lambda: paned.evaluate('document.querySelector("#parts").scrollTop')
+        paned.evaluate('document.querySelector("#parts").scrollTop = 0')
+        set_pane('cut', False)
+        expect(paned.locator('#cut-rows')).to_be_visible()
+        assert parts_scroll() == 0, f'showing the Cut list scrolled the Parts list to {parts_scroll()}'
+        set_pane('edit', True)
+        set_pane('edit', False)
+        expect(paned.locator('#editor [name=name]')).to_have_value('Top')
+        assert parts_scroll() == 0, f'showing the edit panel scrolled the Parts list to {parts_scroll()}'
+        set_pane('cut', True)
         paned.set_viewport_size({'width': 360, 'height': 800})
         expect(pane_toggle('cut')).to_be_hidden()
         paned.click('.tabs [data-tab=cut]')
