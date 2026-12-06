@@ -98,7 +98,7 @@ test('runners are saved with the project and a file pulled out past them is refu
   const { project, joint } = slot();
   const pulled = updateJoint(project, joint.id, 'open', 120);
   const text = serialize(pulled);
-  assert.match(text, /"version": 11/);
+  assert.match(text, /"version": 12/);
   const loaded = parseProject(text);
   assert.deepEqual({ ...loaded.joints[0], id: 0, part: 0, to: 0 }, { ...pulled.joints[0], id: 0, part: 0, to: 0 });
   const data = JSON.parse(text);

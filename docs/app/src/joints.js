@@ -1,6 +1,7 @@
-import { ceilLen, exactMm, floorLen, inchSize, len, lenUnit, mmSteps, num, unitName } from './format.js';
+import { ceilLen, exactKg, exactMm, floorLen, inchSize, lbToKg, len, lenUnit, massText, mmSteps, num, unitName } from './format.js';
 import {
   MAX_SIZE_MM,
+  MAX_WEIGHT_KG,
   SHAPES,
   blank,
   bodyOf,
@@ -11,6 +12,7 @@ import {
   movePart,
   newId,
   overlaps,
+  pieceWeight,
   poseAxes,
   projectBounds,
   recentre,
@@ -20,6 +22,7 @@ import {
   snapBodies,
   solidOf,
   turnAxis,
+  unweighed,
 } from './model.js';
 import { TOUCH_MM, depthBehind, meetingRegion, solidsGap, woodRuns } from './geometry.js';
 
@@ -233,6 +236,7 @@ const KITS = {
     runnerThickness: 12.7,
     runnerHeight: 45,
     runnerScrew: [3.5, 16],
+    runnerLoad: 45,
     shelfPin: [5, 16],
     shelfPinInset: 37,
     shelfPinDepthStep: 1,
@@ -281,6 +285,7 @@ const KITS = {
     runnerThickness: inch(1 / 2),
     runnerHeight: inch(1.75),
     runnerScrew: [3.5, inch(5 / 8)],
+    runnerLoad: lbToKg(100),
     shelfPin: inchList([1 / 4, 5 / 8]),
     shelfPinInset: inch(1.5),
     shelfPinDepthStep: inch(1 / 16),
@@ -618,7 +623,7 @@ function runnerSizes(part, to, direction) {
 
 function runnerDefaults(meet, part, to) {
   const direction = defaultDirection(part, to, meet);
-  return { direction, extension: 'full', ...runnerSizes(part, to, direction), open: 0, stops: true };
+  return { direction, extension: 'full', ...runnerSizes(part, to, direction), load: kitOf(part, to).runnerLoad, open: 0, stops: true };
 }
 
 const every = (length, spacing) => Math.max(2, Math.ceil(exactMm(length / spacing)));
@@ -1083,7 +1088,23 @@ function runnerProblem(project, joint, info) {
     if (side.gap < joint.thickness - RUNNER_PLAY_MM) return `No room for the ${side.name} runner: ${nameOf(side.by)} is ${lenUnit(side.gap)} from ${nameOf(part)}, and ${needs}.`;
     if (side.gap > joint.thickness + RUNNER_PLAY_MM) return `The ${side.name} runner can’t reach ${nameOf(side.by)}: it is ${lenUnit(side.gap)} from ${nameOf(part)}, and ${needs}.`;
   }
-  return null;
+  return overloadProblem(project, joint, part);
+}
+
+export function runnerLoad(project, jointId) {
+  const allowances = cutAllowances(project);
+  const carried = movingParts(project, jointId);
+  return { kg: carried.reduce((sum, part) => sum + pieceWeight(part, allowances.get(part.id)), 0), carried, unweighed: carried.filter(unweighed) };
+}
+
+function overloadProblem(project, joint, part) {
+  const load = runnerLoad(project, joint.id);
+  if (load.kg <= joint.load + 1e-9) return null;
+  const missing = load.unweighed.length === 1 ? `${nameOf(load.unweighed[0])} has no weight set` : `${load.unweighed.length} reference pieces have no weight set`;
+  const note = load.unweighed.length ? ` (${missing})` : '';
+  const rated = massText(joint.load);
+  const carried = massText(load.kg) === rated ? massText(load.kg, { up: true }) : massText(load.kg);
+  return `${nameOf(part)} carries ${carried}; its runners are rated ${rated}${note}.`;
 }
 
 export function problemTexts(project, jointId) {
@@ -1309,6 +1330,14 @@ const degrees = (least, most) => (raw) => {
 };
 
 const tick = (raw) => (typeof raw === 'boolean' ? raw : undefined);
+const kilograms = (most) =>
+  Object.assign(
+    (raw) => {
+      const value = exactKg(Number(raw));
+      return (typeof raw === 'number' || typeof raw === 'string') && raw !== '' && Number.isFinite(value) && value > 0 && value <= most ? value : undefined;
+    },
+    { most },
+  );
 const distance = (most) => (raw) => {
   const value = exactMm(Number(raw));
   return raw !== '' && Number.isFinite(value) && value >= 0 && value <= most ? value : undefined;
@@ -1349,6 +1378,7 @@ export const JOINT_FIELDS = {
     screwsEach: whole(100),
     screwDiameter: millimetres(20),
     screwLength: millimetres(500),
+    load: kilograms(MAX_WEIGHT_KG),
     open: distance(MAX_SIZE_MM),
     stops: tick,
   },
@@ -1378,7 +1408,7 @@ export const JOINT_FIELDS = {
   },
 };
 
-export const JOINT_FIELD_DEFAULTS = { hinge: { stops: true }, runner: { stops: true } };
+export const JOINT_FIELD_DEFAULTS = { hinge: { stops: true }, runner: { stops: true, load: (part, to) => kitOf(part, to).runnerLoad } };
 
 export function jointFieldValue(kind, field, raw) {
   return JOINT_FIELDS[kind]?.[field]?.(raw);
@@ -1851,9 +1881,9 @@ const SCREWED_HARDWARE = ['hinge', 'bracket', 'mendingPlate', 'cornerPlate'];
 
 export function hardwareList(project) {
   const rows = new Map();
-  const add = (item, size, count, usedOn) => {
-    const key = `${item}|${size?.join('×') ?? ''}`;
-    const row = rows.get(key) ?? { item, size, count: count === null ? null : 0, usedOn: [] };
+  const add = (item, size, count, usedOn, load) => {
+    const key = `${item}|${size?.join('×') ?? ''}|${load ?? ''}`;
+    const row = rows.get(key) ?? { item, size, ...(load === undefined ? {} : { load }), count: count === null ? null : 0, usedOn: [] };
     if (count !== null) row.count += count;
     if (!row.usedOn.includes(usedOn)) row.usedOn.push(usedOn);
     rows.set(key, row);
@@ -1871,7 +1901,7 @@ export function hardwareList(project) {
     if (joint.kind === 'mendingPlate') add('Mending plate', [joint.length, joint.width], joint.count, usedOn);
     if (joint.kind === 'cornerPlate') add('Corner plate', [joint.leg, joint.leg, joint.width], 1, usedOn);
     if (joint.kind === 'runner') {
-      add(RUNNER_ITEMS[joint.extension], [joint.length], 2, usedOn);
+      add(RUNNER_ITEMS[joint.extension], [joint.length], 2, usedOn, joint.load);
       if (joint.screwsEach > 0) add('Screw', [joint.screwDiameter, joint.screwLength], 2 * joint.screwsEach, usedOn);
     }
     if (SCREWED_HARDWARE.includes(joint.kind) && joint.screwsEach > 0) {
@@ -1885,7 +1915,7 @@ export function hardwareList(project) {
     if (joint.kind === 'glue' || joint.glued) add('Wood glue', null, null, usedOn);
   }
   const bySize = (a, b) => (a.size ?? []).reduce((order, value, i) => order || value - b.size[i], 0);
-  return [...rows.values()].sort((a, b) => HARDWARE_ORDER.indexOf(a.item) - HARDWARE_ORDER.indexOf(b.item) || bySize(a, b));
+  return [...rows.values()].sort((a, b) => HARDWARE_ORDER.indexOf(a.item) - HARDWARE_ORDER.indexOf(b.item) || bySize(a, b) || (a.load ?? 0) - (b.load ?? 0));
 }
 
 function spread(count, low, high, inset) {

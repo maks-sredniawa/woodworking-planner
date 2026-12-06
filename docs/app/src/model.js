@@ -1,10 +1,11 @@
 import { MAX_POINTS, MIN_POINTS, area, arcBend, box, edgeArc, halfEdge, outlineProblem, point, rebase, scale } from './free.js';
-import { exactMm } from './format.js';
+import { exactKg, exactMm } from './format.js';
 import { TOUCH_MM, convexParts, moveSolid, placeSolid, prism, solidsClash, sweepSpans } from './geometry.js';
 
 export const MAX_SIZE_MM = 10000;
 export const MAX_RADIUS_MM = MAX_SIZE_MM / 2;
 export const MIN_SIZE_MM = 0.1;
+export const MAX_WEIGHT_KG = 1000;
 export const MAX_SWEEP_DEG = 360;
 export const MIN_SWEEP_DEG = 1;
 
@@ -502,6 +503,12 @@ export const cutVolume = (part, allowance = NO_ALLOWANCE) => pieceVolume(part) +
 
 export const cutParts = (parts) => parts.filter((part) => !part.reference);
 
+export const woodWeight = (part, allowance = NO_ALLOWANCE) => (cutVolume(part, allowance) / 1e9) * SPECIES[part.species].density;
+export const unweighed = (part) => part.reference && typeof part.weight !== 'number';
+export const pieceWeight = (part, allowance) => (part.reference ? part.weight ?? 0 : woodWeight(part, allowance));
+export const storedWeight = (parts) => parts.reduce((sum, part) => sum + (part.reference ? part.weight ?? 0 : 0), 0);
+export const weighedReferences = (parts) => parts.some((part) => part.reference && !unweighed(part));
+
 export function cutList(parts, allowances = new Map()) {
   const groups = new Map();
   for (const part of cutParts(parts)) {
@@ -539,10 +546,9 @@ export function totals(parts, allowances = new Map()) {
   const cut = cutParts(parts);
   for (const part of cut) {
     const allowance = allowances.get(part.id) ?? NO_ALLOWANCE;
-    const partVolume = cutVolume(part, allowance) / 1e9;
-    volume += partVolume;
+    volume += cutVolume(part, allowance) / 1e9;
     area += cutArea(part, allowance) / 1e6;
-    weight += partVolume * SPECIES[part.species].density;
+    weight += woodWeight(part, allowance);
   }
   return { count: cut.length, volume, area, weight };
 }
@@ -578,6 +584,7 @@ export function makePart(fields = {}) {
     species: 'pine',
     locked: false,
     reference: false,
+    weight: null,
     grain: SPECIES[fields.species ?? 'pine'].grain,
     x: 0,
     y: 0,
@@ -644,11 +651,19 @@ function fieldValue(field, raw) {
   }
   if (field === 'locked' || field === 'reference' || field === 'grain' || field in CORNERS) return typeof raw === 'boolean' ? raw : NOT_ALLOWED;
   if (field === 'pose') return POSES.includes(raw) ? raw : NOT_ALLOWED;
+  if (field === 'weight') return weightValue(raw);
   const choices = { species: SPECIES, shape: SHAPES, corners: CORNER_STYLES }[field];
   if (choices) return Object.hasOwn(choices, raw) ? raw : NOT_ALLOWED;
   if (field === 'name') return String(raw).slice(0, 80);
   if (field === 'points') return pointsValue(raw);
   return NOT_ALLOWED;
+}
+
+function weightValue(raw) {
+  if (raw === null || raw === '') return null;
+  if (typeof raw !== 'number' && typeof raw !== 'string') return NOT_ALLOWED;
+  const value = exactKg(Number(raw));
+  return Number.isFinite(value) && value > 0 && value <= MAX_WEIGHT_KG ? value : NOT_ALLOWED;
 }
 
 function pointsValue(raw) {
@@ -728,7 +743,7 @@ export function partFromFile(raw, index) {
     if (!Object.hasOwn(ORIENTATIONS, raw.orientation)) throw new Error(`Part ${index + 1} has an invalid orientation.`);
     part.pose = legacyPose(raw.orientation);
   }
-  for (const field of ['name', ...GEOMETRY, 'species', 'locked', 'reference', 'grain']) {
+  for (const field of ['name', ...GEOMETRY, 'species', 'locked', 'reference', 'weight', 'grain']) {
     if (raw?.[field] === undefined) continue;
     const value = fieldValue(field, raw[field]);
     if (value === NOT_ALLOWED && field === 'points' && part.shape !== 'free') continue;

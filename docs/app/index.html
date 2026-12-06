@@ -241,6 +241,11 @@
       <p id="locked-note" class="help" hidden>Locked: it can't be moved, rotated, resized or deleted until you unlock it, and neither can anything joined to it. A door hinged on it can still swing, and a drawer on runners in it can still slide. Its name, wood and Reference only can still change.</p>
       <button type="button" id="reference" class="lock" aria-pressed="false" title="Leave this piece out of the cut list, cutting plan and totals, for something you have rather than cut">Reference only (not cut)</button>
       <p id="reference-note" class="help" hidden>Reference only: something you have rather than cut, such as a tool box. It is drawn see-through and left out of the cut list, the cutting plan and the totals, but it still moves, joins and is checked for overlaps like any piece. Its wood changes nothing.</p>
+      <div id="weight-box" class="field" hidden>
+        <label><span>Weight (<span data-mass-unit>kg</span>)</span> <input name="weight" class="num" type="text" data-mass inputmode="decimal" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <p class="help">Counts towards the load on drawer runners it moves with. Leave it empty if you don’t know it.</p>
+        <p id="weight-error" class="field-error" aria-live="polite"></p>
+      </div>
       <div class="duo">
         <button type="button" id="duplicate">Duplicate</button>
         <button type="button" id="delete" class="danger">Delete</button>
