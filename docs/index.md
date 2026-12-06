@@ -46,6 +46,7 @@ anything.
   open. It stops at the first part in its way and tells you which.
 - **Drawers that pull out.** Put a drawer or tray on a pair of drawer runners and drag it out. The
   runners are sized from the drawer, and you are told when the gap beside it doesn't suit them.
+  Give the runners a load rating and you are warned when the drawer and what rides on it weigh more.
 - **Hardware list.** Hinges, drawer runners, brackets, plates, screws, pocket screws, nails, dowel pins and shelf pins are
   counted and sized from the parts they join, ready to take to the shop.
 - **Cut list.** Identical parts of the same wood are grouped, each with the board size to cut it
@@ -55,7 +56,8 @@ anything.
   pieces may be turned unless you tick it), and see how many to buy and what is left over.
 - **Show what you already own.** Tick Reference only on a part, such as a tool box on a shelf: it
   is drawn see-through, left out of the cut list, the cutting plan and the totals, and still checked
-  for overlaps, so you see whether it fits. Rest it on a drawer and it slides out with it.
+  for overlaps, so you see whether it fits. Rest it on a drawer and it slides out with it, and give
+  it a weight to count it in the load on the drawer's runners.
 - **Lock what's finished.** A locked part can't be moved, turned, resized or deleted by mistake.
 - **Try it as built.** Turn on Use and only doors and drawers move: pull a tray out or swing a door
   open without dragging a shelf out of place. Nothing else can be changed until you turn it off.
