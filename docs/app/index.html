@@ -80,7 +80,10 @@
 
   <section class="parts" aria-labelledby="parts-title">
     <div class="pane-h parts-h">
-      <h2 id="parts-title">Parts <span id="part-count" class="count"></span></h2>
+      <div class="pane-top">
+        <h2 id="parts-title">Parts <span id="part-count" class="count"></span></h2>
+        <button type="button" class="pane-toggle" data-pane="parts" aria-expanded="true"><svg class="chevron" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg><span class="pane-verb">Hide</span><span class="vh"> the Parts list</span></button>
+      </div>
       <div class="add-shapes" role="group" aria-labelledby="add-label">
         <span id="add-label" class="add-label">Add a piece</span>
         <button type="button" id="add" data-add-shape="board" aria-label="Add board"><span class="choice-icon" aria-hidden="true">▭</span>Board</button>
@@ -104,6 +107,7 @@
         <button type="button" id="view-plan" aria-pressed="false" title="Cutting plan: pieces laid out on sheets and boards">Plan</button>
       </div>
       <span id="overall" class="overall"></span>
+      <button type="button" class="pane-toggle" data-pane="cut" aria-expanded="true"><svg class="chevron" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg><span class="pane-verb">Hide</span><span class="vh"> the Cut list</span></button>
     </div>
     <p id="rounded-note" class="help rounded-note" hidden></p>
     <div class="table-wrap">
@@ -141,7 +145,10 @@
   </section>
 
   <aside class="inspector" aria-labelledby="editor-title">
-    <div class="pane-h"><h2 id="editor-title">Selected piece</h2></div>
+    <div class="pane-h">
+      <h2 id="editor-title">Selected piece</h2>
+      <button type="button" class="pane-toggle" data-pane="edit" aria-expanded="true"><svg class="chevron" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg><span class="pane-verb">Hide</span><span class="vh"> the edit panel</span></button>
+    </div>
     <p id="editor-empty" class="empty">Pick a piece in the list or in the 3D view to change it.</p>
     <form id="editor" class="fields" hidden>
       <p id="use-note" class="help use-note" hidden></p>

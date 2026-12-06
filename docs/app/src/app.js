@@ -118,6 +118,7 @@ import {
   download,
   loadCutView,
   loadDebug,
+  loadPaneHidden,
   loadPotato,
   loadSaved,
   loadSnap,
@@ -127,6 +128,7 @@ import {
   save,
   saveCutView,
   saveDebug,
+  savePaneHidden,
   savePotato,
   saveSnap,
   saveUnits,
@@ -514,7 +516,7 @@ function refuse(note, message) {
 function showRefusal(message, origin) {
   const notes = [$('editor-note'), $('parts-note')];
   if (origin?.closest('.parts')) notes.reverse();
-  const shown = notes.find(visible) ?? notes[0];
+  const shown = notes.find(visible) ?? $('bar-note');
   for (const note of notes) if (note !== shown) announce(note, '');
   refuse(shown, message);
 }
@@ -2378,6 +2380,26 @@ function showTab(name) {
 }
 for (const tab of document.querySelectorAll('.tabs [data-tab]')) tab.addEventListener('click', () => showTab(tab.dataset.tab));
 
+const PANE_TOGGLES = [...document.querySelectorAll('.pane-toggle')];
+
+function setPaneHidden(toggle, hidden) {
+  $('main').classList.toggle(`hide-${toggle.dataset.pane}`, hidden);
+  toggle.setAttribute('aria-expanded', String(!hidden));
+  toggle.querySelector('.pane-verb').textContent = hidden ? 'Show' : 'Hide';
+  toggle.title = toggle.textContent;
+}
+
+for (const toggle of PANE_TOGGLES) {
+  toggle.addEventListener('click', () => {
+    const hidden = toggle.getAttribute('aria-expanded') === 'true';
+    savePaneHidden(toggle.dataset.pane, hidden);
+    setPaneHidden(toggle, hidden);
+    if (hidden) return;
+    renderPlan();
+    $(`part-${selectedId}`)?.scrollIntoView({ block: 'nearest' });
+  });
+}
+
 document.addEventListener('focusin', (event) => {
   if (!event.target.closest('.parts, .inspector, .cut') || !document.querySelector('.tabs').getBoundingClientRect().height) return;
   const page = getComputedStyle(document.documentElement);
@@ -2571,6 +2593,7 @@ applyTheme();
 view.canvas.tabIndex = 0;
 view.canvas.setAttribute('role', 'application');
 view.canvas.setAttribute('aria-roledescription', '3D view');
+for (const toggle of PANE_TOGGLES) setPaneHidden(toggle, loadPaneHidden(toggle.dataset.pane));
 setCutView(cutView);
 render();
 setPotato(loadPotato());
