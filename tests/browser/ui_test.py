@@ -1354,7 +1354,7 @@ try:
             framed.click('#save-file')
         saved = HERE / 'framed.json'
         download.value.save_as(saved)
-        assert json.loads(saved.read_text())['version'] == 11
+        assert json.loads(saved.read_text())['version'] == 12
         framed.click('#new-project')
         framed.set_input_files('#file-input', str(saved))
         saved.unlink()
@@ -1472,7 +1472,7 @@ try:
         slid.click('#joint-add-ok')
         runner_card = slid.locator('details.joint[open]')
         expect(runner_card.locator('summary')).to_contain_text('Drawer runners · slides in Shelf')
-        expect(runner_card.locator('summary')).to_contain_text('300 mm full extension · pushed in')
+        expect(runner_card.locator('summary')).to_contain_text('300 mm full extension · 45 kg · pushed in')
         expect(slid_row('Tray').locator('.tag')).to_have_text('Slides in Shelf')
         expect(slid_row('Tray').locator('.warn')).to_have_count(0)
         expect(slid.locator('#view-hint')).to_contain_text('pull it out on its runners')
@@ -1617,8 +1617,66 @@ try:
         boxed.screenshot(path=str(HERE / 'reference-1280.png'))
         tray_card.locator('[data-jf-act=close]').click()
         assert box_front() == 320
+        expect(tray_card.locator('summary .dim')).to_have_text('300 mm full extension · 45 kg · pushed in')
+        expect(boxed.locator('#hardware-rows')).to_contain_text('300 · 45 kg')
+        expect(boxed.locator('#totals')).not_to_contain_text('stored')
+
+        pick(boxed, 'TSTAK box')
+        box_weight = boxed.locator('#editor [name=weight]')
+        box_kg = lambda: boxed.evaluate('woodworkingPlanner.project.parts.find((p) => p.name === "TSTAK box").weight')
+        expect(boxed.locator('#weight-box')).to_be_visible()
+        expect(boxed.locator('#weight-box label')).to_have_text('Weight (kg)')
+        expect(box_weight).to_have_value('')
+        box_weight.fill('0')
+        expect(boxed.locator('#weight-error')).to_have_text('Enter a weight above 0, up to 1000 kg, or leave it empty if you don’t know it.')
+        assert box_kg() is None
+        box_weight.fill('30')
+        expect(boxed.locator('#weight-error')).to_be_empty()
+        assert box_kg() == 30, box_kg()
+        expect(boxed.locator('#totals')).to_contain_text('≈ 30.0 kg stored')
+        expect(boxed.locator('#totals')).to_contain_text('5 boards')
+
+        pick(boxed, 'Tray')
+        tray_card = boxed.locator('#joints details.joint').first
+        if tray_card.get_attribute('open') is None:
+            tray_card.locator('summary').click()
+        tray_load = tray_card.locator('[data-jf=load]')
+        expect(tray_card.locator('label:has([data-jf=load])')).to_contain_text('Load rating (kg)')
+        expect(tray_load).to_have_value('45')
+        expect(tray_card.locator('.help[data-live]')).to_have_text('Rated per pair. Tray and what moves with it weigh 30.9 kg.')
+        tray_load.fill('25')
+        expect(tray_card.locator('.joint-body > .warn')).to_have_text('Tray carries 30.9 kg; its runners are rated 25 kg.')
+        expect(tray_card.locator('summary .warn')).to_have_text('Tray carries 30.9 kg')
+        expect(tray_card.locator('summary .dim')).to_have_text('300 mm full extension · 25 kg · pushed in')
+        expect(boxed_row('Tray').locator('.warn')).to_have_text('Runners overloaded')
+        expect(boxed_row('Shelf').locator('.warn')).to_have_text('Runners overloaded')
+        expect(boxed.locator('#hardware-rows')).to_contain_text('300 · 25 kg')
+        expect(tray_card.locator('[data-jf-act=suggest]')).to_be_hidden()
+        boxed.select_option('#units', 'in16')
+        tray_card = boxed.locator('#joints details.joint').first
+        if tray_card.get_attribute('open') is None:
+            tray_card.locator('summary').click()
+        expect(tray_card.locator('label:has([data-jf=load])')).to_contain_text('Load rating (lb)')
+        expect(tray_card.locator('[data-jf=load]')).to_have_value('55.1')
+        expect(tray_card.locator('.joint-body > .warn')).to_have_text('Tray carries 68.1 lb; its runners are rated 55.1 lb.')
+        expect(boxed.locator('#totals')).to_contain_text('≈ 66.1 lb stored')
+        boxed.select_option('#units', 'mm')
+        pick(boxed, 'TSTAK box')
+        box_weight.fill('')
+        assert box_kg() is None
+        expect(boxed_row('Tray').locator('.warn')).to_have_count(0)
+        pick(boxed, 'Tray')
+        tray_card = boxed.locator('#joints details.joint').first
+        if tray_card.get_attribute('open') is None:
+            tray_card.locator('summary').click()
+        tray_card.locator('[data-jf=load]').fill('0.5')
+        expect(tray_card.locator('.joint-body > .warn')).to_have_text('Tray carries 0.9 kg; its runners are rated 0.5 kg (TSTAK box has no weight set).')
+        tray_card.locator('[data-jf=load]').fill('45')
+        expect(boxed_row('Tray').locator('.warn')).to_have_count(0)
+
         pick(boxed, 'TSTAK box')
         reference.click()
+        expect(boxed.locator('#weight-box')).to_be_hidden()
         expect(boxed.locator('#cut-rows')).to_contain_text('TSTAK box')
         expect(boxed_row('TSTAK box').locator('.tag')).to_have_text('Joined to Tray')
         boxed.evaluate('localStorage.clear()')
@@ -2437,7 +2495,7 @@ try:
         download.value.save_as(planned)
         saved_plan = json.loads(planned.read_text())
         planned.unlink()
-        assert saved_plan['version'] == 11 and saved_plan['cutting']['kerf'] == 0, saved_plan.get('cutting')
+        assert saved_plan['version'] == 12 and saved_plan['cutting']['kerf'] == 0, saved_plan.get('cutting')
         assert all('grain' in part for part in saved_plan['parts'])
         planner.click('#view-list')
         expect(planner.locator('#plan')).to_be_hidden()
@@ -2577,7 +2635,7 @@ try:
         download.value.save_as(listed_file)
         listed = json.loads(listed_file.read_text())
         listed_file.unlink()
-        assert listed['version'] == 11 and listed['cutting']['stock']['pine:18'] == [
+        assert listed['version'] == 12 and listed['cutting']['stock']['pine:18'] == [
             {'length': 3000, 'width': 194, 'own': False}, {'length': 2000, 'width': 400, 'own': False},
             {'length': 2400, 'width': 94, 'own': False}, {'length': 2500, 'width': 194, 'own': True}], listed['cutting']
         stocked.reload()
@@ -5394,6 +5452,27 @@ try:
         runners_card.locator('[data-jf-act=open-full]').click()
         runners_card.locator('[data-jf-act=close]').click()
         assert use_joint('runner') == 0
+        runners_load = runners_card.locator('[data-jf=load]')
+        expect(runners_load).to_have_attribute('aria-disabled', 'true')
+        expect(runners_load).to_have_attribute('title', change_joint)
+        use_type(runners_load, '100')
+        expect(runners_card.locator('.joint-error')).to_have_text(change_joint)
+        used.keyboard.press('Escape')
+        expect(runners_load).to_have_value('45')
+        expect(runners_card.locator('.joint-error')).to_be_empty()
+
+        pick_on(used, 'TSTAK box')
+        change_box = f'{USE_ON}change TSTAK box.'
+        box_weight = used.locator('#editor [name=weight]')
+        expect(box_weight).to_be_visible()
+        expect(box_weight).to_have_attribute('aria-disabled', 'true')
+        expect(box_weight).to_have_attribute('title', change_box)
+        use_type(box_weight, '12')
+        expect(used.locator('#weight-error')).to_have_text(change_box)
+        used.keyboard.press('Escape')
+        expect(box_weight).to_have_value('')
+        expect(used.locator('#weight-error')).to_be_empty()
+        pick_on(used, 'Shelf')
 
         used.click('#view-plan')
         change_plan = f'{USE_ON}change the cutting plan.'
