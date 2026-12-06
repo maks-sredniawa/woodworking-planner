@@ -1097,14 +1097,24 @@ export function runnerLoad(project, jointId) {
   return { kg: carried.reduce((sum, part) => sum + pieceWeight(part, allowances.get(part.id)), 0), carried, unweighed: carried.filter(unweighed) };
 }
 
-function overloadProblem(project, joint, part) {
+function unweighedNote(unweighed) {
+  if (!unweighed.length) return '';
+  return unweighed.length === 1 ? ` (${nameOf(unweighed[0])} has no weight set)` : ` (${unweighed.length} reference pieces have no weight set)`;
+}
+
+export function loadReading(project, joint) {
   const load = runnerLoad(project, joint.id);
-  if (load.kg <= joint.load + 1e-9) return null;
-  const missing = load.unweighed.length === 1 ? `${nameOf(load.unweighed[0])} has no weight set` : `${load.unweighed.length} reference pieces have no weight set`;
-  const note = load.unweighed.length ? ` (${missing})` : '';
+  const over = load.kg > joint.load + 1e-9;
   const rated = massText(joint.load);
-  const carried = massText(load.kg) === rated ? massText(load.kg, { up: true }) : massText(load.kg);
-  return `${nameOf(part)} carries ${carried}; its runners are rated ${rated}${note}.`;
+  const plain = massText(load.kg);
+  const weighs = over && plain === rated ? massText(load.kg, { up: true }) : plain;
+  return { over, carried: load.carried, weighs, rated, missing: unweighedNote(load.unweighed) };
+}
+
+function overloadProblem(project, joint, part) {
+  const reading = loadReading(project, joint);
+  if (!reading.over) return null;
+  return `${nameOf(part)} carries ${reading.weighs}; its runners are rated ${reading.rated}${reading.missing}.`;
 }
 
 export function problemTexts(project, jointId) {
@@ -1882,7 +1892,7 @@ const SCREWED_HARDWARE = ['hinge', 'bracket', 'mendingPlate', 'cornerPlate'];
 export function hardwareList(project) {
   const rows = new Map();
   const add = (item, size, count, usedOn, load) => {
-    const key = `${item}|${size?.join('×') ?? ''}|${load ?? ''}`;
+    const key = `${item}|${size?.join('×') ?? ''}|${load === undefined ? '' : massText(load)}`;
     const row = rows.get(key) ?? { item, size, ...(load === undefined ? {} : { load }), count: count === null ? null : 0, usedOn: [] };
     if (count !== null) row.count += count;
     if (!row.usedOn.includes(usedOn)) row.usedOn.push(usedOn);

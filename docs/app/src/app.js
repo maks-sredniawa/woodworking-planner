@@ -59,8 +59,8 @@ import {
   partRemoval,
   placements,
   pocketThicknesses,
+  loadReading,
   problemTexts,
-  runnerLoad,
   removePart,
   sameDesign,
   shoulderSizes,
@@ -1222,13 +1222,11 @@ function showFieldError(input, message) {
 }
 
 function markInvalid(input, note, message) {
-  if (message) {
-    input.setAttribute('aria-invalid', 'true');
-    input.setAttribute('aria-describedby', note.id);
-  } else {
-    input.removeAttribute('aria-invalid');
-    input.removeAttribute('aria-describedby');
-  }
+  if (message) input.setAttribute('aria-invalid', 'true');
+  else input.removeAttribute('aria-invalid');
+  const describedBy = [message && note.id, input.dataset.help].filter(Boolean).join(' ');
+  if (describedBy) input.setAttribute('aria-describedby', describedBy);
+  else input.removeAttribute('aria-describedby');
 }
 
 function dadoHelp(joint) {
@@ -1321,17 +1319,16 @@ const JOINT_FORMS = {
     { select: ['extension', 'Extension', () => RUNNER_EXTENSIONS] },
     { group: 'duo', fields: [['thickness', 'Thickness (mm)', 'length'], ['height', 'Height (mm)', 'length']] },
     { group: 'duo', fields: [['load', 'Load rating (kg)', 'mass']] },
-    { live: loadHelp },
+    { live: loadHelp, describes: 'load' },
     { legend: 'Screws for each runner', group: 'trio', fields: [['screwsEach', 'Screws', 'whole'], ['screwDiameter', 'Diameter (mm)', 'gauge'], ['screwLength', 'Length (mm)', 'length']] },
     { check: ['stops', 'Stops at the first piece in its way'] },
   ],
 };
 
 function loadHelp(joint) {
-  const load = runnerLoad(project, joint.id);
-  if (!load.carried.length) return '';
-  const missing = load.unweighed.length === 1 ? `${partName(load.unweighed[0].id)} has no weight set` : `${load.unweighed.length} reference pieces have no weight set`;
-  return `Rated per pair. ${partName(joint.part)} and what moves with it weigh ${massText(load.kg)}${load.unweighed.length ? ` (${missing})` : ''}.`;
+  const reading = loadReading(project, joint);
+  if (!reading.carried.length) return '';
+  return `Rated per pair. ${partName(joint.part)} and what moves with it weigh ${reading.weighs}${reading.missing}.`;
 }
 
 function pocketHelp(joint) {
@@ -1533,7 +1530,7 @@ function jointBody(joint) {
       continue;
     }
     if (row.live) {
-      const live = element('p', 'help');
+      const live = jointHelp(joint, row, body);
       live.dataset.live = '';
       body.append(live);
       continue;
@@ -1854,6 +1851,8 @@ function jointSizeError(control) {
   return `Enter a size above 0, up to ${floorLen(most)} ${unitName()}.`;
 }
 
+const loadRatingError = (control) => `Enter a load rating above 0, up to ${massLimitText(jointLimit(jointKind(control), control.dataset.jf))}.`;
+
 function refusalMessage({ refused, piece, reason }, control) {
   if (refused === 'locked') return lockedMoveMessage(piece);
   if (refused === 'apart') return JOINT_ERRORS.apart;
@@ -1861,7 +1860,7 @@ function refusalMessage({ refused, piece, reason }, control) {
   if (control.dataset.jf === 'open') return jointKind(control) === 'runner' ? JOINT_ERRORS.pulled : JOINT_ERRORS.open;
   if (['count', 'whole'].includes(control.dataset.check)) return jointCountError(control);
   if (control.dataset.check === 'gauge') return gaugeError(jointLimit(jointKind(control), control.dataset.jf));
-  if (control.dataset.check === 'mass') return `Enter a load above 0, up to ${massLimitText(jointLimit(jointKind(control), control.dataset.jf))}.`;
+  if (control.dataset.check === 'mass') return loadRatingError(control);
   return JOINT_ERRORS[control.dataset.check] ?? jointSizeError(control);
 }
 
@@ -1879,7 +1878,7 @@ $('joints').addEventListener('input', (event) => {
     const read = readField(control);
     if (read.incomplete) return;
     if (read.error) {
-      showJointError(control, read.error);
+      showJointError(control, 'mass' in control.dataset ? loadRatingError(control) : read.error);
       return;
     }
     raw = parsedRaw(read);
