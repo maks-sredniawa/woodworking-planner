@@ -97,6 +97,21 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .units-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .units select { height: 32px; padding: 0 4px; border: 1px solid var(--field-line); border-radius: 6px; background: var(--panel); cursor: pointer; }
 .file-error { flex-basis: 100%; margin: 0; color: var(--danger); }
+.bar-note {
+  position: absolute;
+  top: 100%;
+  right: 16px;
+  max-width: min(420px, calc(100% - 32px));
+  margin: 4px 0 0;
+  padding: 8px 12px;
+  background: var(--panel);
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  color: var(--danger);
+  pointer-events: none;
+}
+.bar-note:empty { display: none; }
 
 main {
   display: grid;
@@ -143,6 +158,8 @@ main {
 .add-shapes .choice-icon { color: var(--accent); }
 .add-shapes button:hover { background: var(--accent-soft); border-color: var(--accent); }
 .add-shapes button:active { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.add-shapes button[aria-disabled="true"] { border-color: var(--line); border-style: dashed; background: transparent; box-shadow: none; color: var(--muted); }
+.add-shapes button[aria-disabled="true"] .choice-icon { color: inherit; }
 .choice-icon { display: inline-block; min-width: 1.2em; font-size: 18px; line-height: 1; text-align: center; }
 .choice-icon.pentagon { width: 18px; min-width: 0; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
 .count { margin-left: 6px; padding: 1px 7px; border-radius: 10px; background: var(--panel-2); color: var(--text); letter-spacing: 0; }
@@ -203,6 +220,8 @@ main {
 .tool-group button { height: 28px; padding: 0 10px; font-size: 12px; border: 0; border-right: 1px solid var(--line); border-radius: 0; }
 .tool-group button:last-child { border-right: 0; }
 .tool-group [aria-pressed="true"] { background: var(--accent-soft); font-weight: 600; }
+.tool-group [aria-disabled="true"] { background: transparent; font-weight: 400; }
+#use[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 .view-tools button { height: 28px; padding: 0 10px; font-size: 12px; border: 0; border-right: 1px solid var(--line); border-radius: 0; }
 .view-tools button:last-child { border-right: 0; }
 .view-tools [aria-pressed="true"] { background: var(--accent-soft); font-weight: 600; }
@@ -239,6 +258,8 @@ main {
 #potato-toggle[aria-pressed="true"],
 #debug-toggle[aria-pressed="true"] { background: var(--accent-soft); font-weight: 600; }
 .view-hint { position: absolute; left: 12px; bottom: 10px; font-size: 12px; color: var(--muted); pointer-events: none; }
+.view.using::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--accent); pointer-events: none; }
+.view.using .view-hint { display: block; left: 0; right: 0; bottom: 0; height: 24px; padding: 0 12px; line-height: 24px; background: var(--accent); color: var(--on-accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .cut { background: var(--panel); border-top: 1px solid var(--line); max-height: 42vh; overflow: auto; }
 .overall { font-size: 12px; color: var(--muted); text-align: right; }
@@ -271,12 +292,14 @@ main {
   color: var(--text);
   font-size: 14px;
 }
+.fields :is(input, select)[aria-disabled="true"], .proj input[aria-disabled="true"] { border-style: dashed; cursor: not-allowed; }
 .fields input.num { font-family: var(--mono); }
 .fields input[aria-invalid="true"] { border-color: var(--danger); outline-color: var(--danger); }
 .field-error { margin: 4px 0 0; font-size: 12px; color: var(--danger); overflow-wrap: anywhere; }
 /* Stays rendered while empty, so its aria-live region is in place before a message arrives. */
 .field-error:empty { margin: 0; }
 .help { margin: 8px 0 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.use-note { margin: 0; padding: 8px 10px; border: 1px solid var(--accent); border-radius: 6px; background: var(--accent-soft); color: var(--text); }
 .rounded-note { margin: 0; padding: 8px 16px 0; }
 .cut-from { margin: 8px 0 0; font: 12px var(--mono); color: var(--muted); }
 .cut-from .cut-line { display: block; }
@@ -300,8 +323,8 @@ main {
 .fields .choice input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; }
 .choice:has(input:checked) { background: var(--accent-soft); font-weight: 600; box-shadow: inset 0 -3px 0 var(--accent); }
 .choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; z-index: 1; }
-.choice:has(input:disabled) { opacity: 0.45; cursor: not-allowed; }
-.fields .choice input:disabled { cursor: not-allowed; }
+.choice:has(input:disabled, input[aria-disabled="true"]) { opacity: 0.45; cursor: not-allowed; }
+.fields .choice input:disabled, .fields .choice input[aria-disabled="true"] { cursor: not-allowed; }
 .corners-box { display: grid; gap: 10px; }
 .corner-pick { position: relative; height: 112px; max-width: 344px; }
 .corner-shape { position: absolute; top: 12px; left: 12px; width: calc(100% - 24px); height: calc(100% - 24px); overflow: visible; }
@@ -332,6 +355,7 @@ main {
 .joint-body .duo button { height: auto; min-height: 32px; padding-block: 4px; white-space: normal; }
 .fields label.check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 13px; }
 .fields label.check input { width: 18px; height: 18px; margin: 0; padding: 0; accent-color: var(--accent); }
+.fields label:is(.check, .corner):has(input[aria-disabled="true"]) { color: var(--muted); cursor: not-allowed; }
 .swing { display: grid; grid-template-columns: minmax(0, 1fr) 76px; gap: 6px 8px; align-items: center; }
 .swing > label { grid-column: 1 / -1; }
 .swing .stop-note { grid-column: 1 / -1; }
@@ -502,12 +526,17 @@ main {
   .units-label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; color: var(--muted); }
   .units select { flex: 1; height: 44px; padding: 0 8px; font-size: 16px; }
   .file-error { position: absolute; top: 100%; left: 16px; right: 16px; padding: 8px 12px; background: var(--panel); border: 1px solid var(--danger); border-radius: 8px; }
+  .bar-note { left: 16px; max-width: none; margin: 0; }
+  .bar:has(.bar-note:not(:empty)) .file-error { display: none; }
 
   main { display: flex; flex-direction: column; }
   .view { order: 1; height: var(--view-h); min-height: 0; position: sticky; top: 0; z-index: 2; border-bottom: 1px solid var(--line); }
   .view-tools { top: 10px; left: 10px; }
   .move-tools { top: 46px; left: 10px; right: 10px; gap: 6px; }
+  .move-tools .use-tool { position: absolute; top: -36px; right: 0; }
   .view-hint { display: none; }
+  .view-hint .hint-more { display: none; }
+  .view.using :is(.view-sel, .debug) { bottom: 32px; }
   .debug { top: auto; bottom: 10px; right: 10px; max-width: calc(100% - 170px); padding: 4px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .debug .summary { display: block; }
   .debug .detail { display: none; }

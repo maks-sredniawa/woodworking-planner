@@ -58,6 +58,7 @@ import {
   pocketThicknesses,
   problemTexts,
   removePart,
+  sameDesign,
   shoulderSizes,
   slideAxis,
   slideDirections,
@@ -69,6 +70,7 @@ import {
   touchingParts,
   turnAssembly,
   updateJoint,
+  useDragMode,
 } from './joints.js';
 import { starterProject } from './project.js';
 import { cuttingOf, misfitIds, newCutting, projectPieces } from './cutplan.js';
@@ -110,6 +112,7 @@ import {
   loadSaved,
   loadSnap,
   loadUnits,
+  loadUse,
   readFile,
   save,
   saveCutView,
@@ -117,6 +120,7 @@ import {
   savePotato,
   saveSnap,
   saveUnits,
+  saveUse,
   startingUnits,
 } from './storage.js';
 import { createDebugPanel } from './debug.js';
@@ -159,6 +163,7 @@ let lastEdit = null;
 
 let dragStart = null;
 let snapOn = loadSnap();
+let useOn = loadUse();
 let liftOn = false;
 let addingJoint = false;
 let openJointId = null;
@@ -173,12 +178,16 @@ const view = createScene($('viewport'), {
   onSelect: (id) => select(id),
   onDrag: (event) => handleDrag(event),
   dragKind: (id) => {
-    const mode = dragMode(project, id);
+    const mode = dragModeOf(id);
     if (mode === 'swing') return { mode, axis: hingeAxis(project, movingJoint(project, id).id) };
     if (mode === 'slide') return { mode, axis: slideAxis(project, movingJoint(project, id).id) };
     return { mode };
   },
 });
+
+const dragModeOf = (id) => (useOn ? useDragMode(project, id) : dragMode(project, id));
+const useOff = (to) => `Use mode is on. Turn Use off to ${to}.`;
+const nameOf = (part) => part.name || 'Unnamed';
 
 const SWING_STEP_DEG = 5;
 const SWING_CATCH_DEG = 3;
@@ -266,6 +275,10 @@ const handleDrag = timed(({ phase, id, delta, vertical, invertSnap, swing, slide
 function rotateSelected(axis, origin) {
   const part = selectedPart();
   if (!part) return;
+  if (useOn) {
+    showRefusal(useOff(`turn ${nameOf(part)}`), origin);
+    return;
+  }
   const turned = turnAssembly(project, part.id, axis);
   if (turned.refused) showRefusal(moveRefusal(part, turned, 'turn'), origin);
   else if (turned.project !== project) commit(turned.project);
@@ -277,6 +290,15 @@ function setSnap(on) {
   showDragModes(liftOn, snapOn);
 }
 
+function setUse(on) {
+  if (dragStart) return;
+  useOn = on;
+  saveUse(on);
+  if (on) addingJoint = false;
+  render();
+  announce($('view-note'), on ? 'Use mode on. Only doors and drawers move, and nothing can be changed.' : 'Use mode off.');
+}
+
 function setLift(on) {
   liftOn = on;
   view.setLiftMode(on);
@@ -286,6 +308,10 @@ function setLift(on) {
 function nudge(axis, amount, origin) {
   const part = selectedPart();
   if (!part) return;
+  if (useOn) {
+    showRefusal(useOff(`move ${nameOf(part)}`), origin);
+    return;
+  }
   const moved = changePosition(project, part.id, { [axis]: part[axis] + amount });
   if (moved.refused) showRefusal(moveRefusal(part, moved, 'move'), origin);
   else commit(moved.project, `${part.id}:nudge`);
@@ -316,19 +342,22 @@ function persist() {
   $('save-state').classList.toggle('failed', !saved);
 }
 
-const undo = keepingFocus(() => {
-  if (!undoStack.length) return;
-  redoStack.push(project);
-  project = undoStack.pop();
-  afterHistoryMove();
-});
+const stepRefusal = (stack, verb) => (useOn && stack.length && !sameDesign(project, stack.at(-1)) ? useOff(`${verb} a change to the design`) : null);
 
-const redo = keepingFocus(() => {
-  if (!redoStack.length) return;
-  undoStack.push(project);
-  project = redoStack.pop();
+function stepHistory(from, to, verb) {
+  if (!from.length) return;
+  const refusal = stepRefusal(from, verb);
+  if (refusal) {
+    refuse($('bar-note'), refusal);
+    return;
+  }
+  to.push(project);
+  project = from.pop();
   afterHistoryMove();
-});
+}
+
+const undo = keepingFocus(() => stepHistory(undoStack, redoStack, 'undo'));
+const redo = keepingFocus(() => stepHistory(redoStack, undoStack, 'redo'));
 
 function afterHistoryMove() {
   untouchedExample = null;
@@ -402,9 +431,13 @@ function addPart(shape = 'board') {
   select(part.id);
 }
 
-function duplicateSelected() {
+function duplicateSelected(origin) {
   const part = selectedPart();
   if (!part) return;
+  if (useOn) {
+    showRefusal(useOff(`duplicate ${nameOf(part)}`), origin);
+    return;
+  }
   const copy = duplicatePart(part, project.parts, units().gap);
   if (copy === part) return;
   const index = project.parts.indexOf(part);
@@ -424,6 +457,7 @@ const deleteSelected = keepingFocus((origin) => {
 });
 
 function deleteRefusal(id) {
+  if (useOn) return useOff(`delete ${partName(id)}`);
   if (project.parts.find((part) => part.id === id)?.locked) return `${partName(id)} is locked. Unlock it first to delete it.`;
   const removal = partRemoval(project, id);
   return removal.refused ? lockedMoveMessage(removal.piece) : null;
@@ -443,11 +477,16 @@ let lastRefusal = null;
 window.addEventListener('keydown', (event) => {
   if (MODIFIER_KEYS.has(event.key)) return;
   keyRepeating = event.repeat;
-  if (!event.repeat) lastRefusal = null;
+  if (!event.repeat) forgetRefusal();
 }, true);
 window.addEventListener('keyup', () => (keyRepeating = false), true);
 window.addEventListener('blur', () => (keyRepeating = false));
-window.addEventListener('pointerdown', () => (lastRefusal = null), true);
+window.addEventListener('pointerdown', forgetRefusal, true);
+
+function forgetRefusal() {
+  lastRefusal = null;
+  announce($('bar-note'), '');
+}
 
 const sayingAgain = (note, message) => keyRepeating && lastRefusal?.note === note && lastRefusal.message === message;
 
@@ -459,7 +498,7 @@ function refuse(note, message) {
 
 function showRefusal(message, origin) {
   const notes = [$('editor-note'), $('parts-note')];
-  if (origin?.closest('#parts')) notes.reverse();
+  if (origin?.closest('.parts')) notes.reverse();
   const shown = notes.find(visible) ?? notes[0];
   for (const note of notes) if (note !== shown) announce(note, '');
   refuse(shown, message);
@@ -488,9 +527,22 @@ function offWithReason(button, reason) {
   }
 }
 
-const toggler = (field) => () => {
+const HINTS = new Map([...document.querySelectorAll('button[title]')].map((button) => [button, button.title]));
+
+function offOrHint(button, reason) {
+  offWithReason(button, reason);
+  if (!reason && HINTS.has(button)) button.title = HINTS.get(button);
+}
+
+const toggleRefusal = (part, field) => useOff(field === 'locked' ? `${part.locked ? 'unlock' : 'lock'} ${nameOf(part)}` : `change ${nameOf(part)}`);
+
+const toggler = (field) => (event) => {
   const part = selectedPart();
   if (!part) return;
+  if (useOn) {
+    showRefusal(toggleRefusal(part, field), event.currentTarget);
+    return;
+  }
   const toggled = updatePart(part, field, !part[field]);
   commit({ ...project, parts: project.parts.map((each) => (each.id === part.id ? toggled : each)) });
 };
@@ -698,10 +750,12 @@ function renderParts() {
         lock.setAttribute('aria-pressed', String(part.locked));
         lock.title = part.locked ? 'Let this board be moved, rotated and resized again' : 'Stop this board from being moved, rotated, resized or deleted';
         lock.addEventListener('click', toggleLock);
+        if (useOn) offWithReason(lock, toggleRefusal(part, 'locked'));
         const copy = element('button', '', 'Duplicate');
         copy.type = 'button';
         copy.dataset.focus = `copy:${part.id}`;
-        copy.addEventListener('click', duplicateSelected);
+        copy.addEventListener('click', () => duplicateSelected(copy));
+        if (useOn) offWithReason(copy, useOff(`duplicate ${nameOf(part)}`));
         const remove = element('button', 'danger', 'Delete');
         remove.type = 'button';
         remove.dataset.focus = `delete:${part.id}`;
@@ -745,7 +799,8 @@ function describeView() {
   const size = box ? `, ${overallText(box)}` : '';
   const part = selectedPart();
   const picked = part ? `. Picked: ${part.name || 'Unnamed'}, ${sizeText(part)}` : '';
-  view.canvas.setAttribute('aria-label', `${project.name}: ${count}${size}${picked}`);
+  const use = useOn ? '. Use mode: only doors and drawers move' : '';
+  view.canvas.setAttribute('aria-label', `${project.name}: ${count}${size}${picked}${use}`);
 }
 
 function renderEditor() {
@@ -753,10 +808,13 @@ function renderEditor() {
   const form = $('editor');
   form.hidden = !part;
   $('editor-empty').hidden = Boolean(part);
+  $('editor-empty').textContent = useOn ? USE_EMPTY : EDIT_EMPTY;
   if (!part) {
     jointsPart = null;
     return;
   }
+  showText($('use-note'), useOn ? useNote(part) : '');
+  $('move-help').hidden = useOn;
   showPose(part.pose);
   for (const input of form.querySelectorAll('[name]')) {
     if (input.type === 'radio' || input.type === 'checkbox') {
@@ -771,10 +829,13 @@ function renderEditor() {
   }
   for (const input of form.querySelectorAll('[data-geometry]')) input.disabled = part.locked;
   if (assemblyPinned(part.id)) for (const name of ['x', 'y', 'z', 'pose']) form.querySelector(`[name="${name}"]`).disabled = true;
+  for (const input of form.querySelectorAll('input[name], select[name]')) offWithReason(input, useOn ? useOff(`change ${nameOf(part)}`) : null);
   $('lock').setAttribute('aria-pressed', String(part.locked));
   $('lock').textContent = part.locked ? '🔒 Locked · unlock' : 'Lock in place';
+  offOrHint($('lock'), useOn ? toggleRefusal(part, 'locked') : null);
   $('locked-note').hidden = !part.locked;
   $('reference').setAttribute('aria-pressed', String(part.reference));
+  offOrHint($('reference'), useOn ? toggleRefusal(part, 'reference') : null);
   $('reference-note').hidden = !part.reference;
   $('wood-swatch').style.background = SPECIES[part.species].color;
   $('wood-swatch').classList.toggle('dark-wood', darkWood(part.species));
@@ -786,6 +847,22 @@ function renderEditor() {
   if (focused?.type === 'radio' && form.contains(focused) && !focused.checked) {
     form.querySelector(`[name="${focused.name}"]:checked`)?.focus();
   }
+}
+
+const EDIT_EMPTY = $('editor-empty').textContent;
+const USE_EMPTY = 'Use mode is on. Pick a door or a drawer in the list or in the 3D view, then drag it to open it. Nothing can be changed until you turn Use off.';
+
+function useNote(part) {
+  const mover = movingJoint(project, part.id);
+  const mode = dragModeOf(part.id);
+  if (mode === 'none') {
+    const why = mover ? 'it, or a piece that moves with it, is locked' : 'dragging it turns the view';
+    return `Use mode is on. ${nameOf(part)} stays where it is: ${why}. Nothing can be changed until you turn Use off.`;
+  }
+  const rest = 'Nothing else can be changed until you turn Use off.';
+  if (mover.part !== part.id) return `Use mode is on. ${nameOf(part)} still moves with ${partName(mover.part)}: drag it in the 3D view. ${rest}`;
+  const moves = mode === 'slide' ? 'slides on its runners' : 'swings on its hinge';
+  return `Use mode is on. ${nameOf(part)} still ${moves}: drag it in the 3D view, or use ${mode === 'slide' ? 'Pulled out' : 'Open'} under Joints. ${rest}`;
 }
 
 function showPose(pose) {
@@ -867,7 +944,10 @@ function cutFromLines(part) {
   return [`Cut from ${blankText(part, cutSize(part, allowance))}${part.shape === 'dowel' ? ' dowel rod' : ''}`, ...extras.flatMap((extra) => extra.split(' · '))];
 }
 
-const outlineLockedMessage = (part) => `${part.name || 'Unnamed'} is locked. Unlock it first to change its outline.`;
+const outlineRefusal = (part) => {
+  if (useOn) return useOff(`change the outline of ${nameOf(part)}`);
+  return part.locked ? `${nameOf(part)} is locked. Unlock it first to change its outline.` : null;
+};
 
 function showFreePreview(part) {
   const { points } = outline(part);
@@ -882,7 +962,7 @@ function showFreePreview(part) {
   else path.setAttribute('fill', SPECIES[part.species].color);
   preview.classList.toggle('reference', part.reference);
   preview.classList.toggle('dark-wood', !part.reference && darkWood(part.species));
-  offWithReason($('edit-outline'), part.locked ? outlineLockedMessage(part) : null);
+  offWithReason($('edit-outline'), outlineRefusal(part));
 }
 
 const outlineEditor = createOutlineEditor({
@@ -894,7 +974,7 @@ const outlineEditor = createOutlineEditor({
   onDone: (points) => {
     const part = selectedPart();
     const next = part && updatePart(part, 'points', points);
-    if (!next) return part?.locked ? outlineLockedMessage(part) : 'This outline can’t be used. Check its points.';
+    if (!next) return (part && outlineRefusal(part)) ?? 'This outline can’t be used. Check its points.';
     const result = replacePart(next);
     return result.refused ? lockedMoveMessage(result.piece) : null;
   },
@@ -903,8 +983,9 @@ const outlineEditor = createOutlineEditor({
 function editOutline(returnFocus) {
   const part = selectedPart();
   if (!part || part.shape !== 'free') return;
-  if (part.locked) {
-    refuse($('editor-note'), outlineLockedMessage(part));
+  const refusal = outlineRefusal(part);
+  if (refusal) {
+    refuse($('editor-note'), refusal);
     return;
   }
   outlineEditor.open({ name: part.name, color: SPECIES[part.species].color, dark: darkWood(part.species), points: part.points, returnFocus });
@@ -1503,6 +1584,8 @@ function fillCardFields(card, joint) {
       control.max = String(openLimit(joint));
       control.disabled = stuck;
       if (control.type === 'range' && joint.kind === 'runner') control.setAttribute('aria-valuetext', lenUnit(joint.open));
+    } else {
+      offWithReason(control, jointOff());
     }
     if (joint.kind === 'tenon' && field === 'length') control.disabled = joint.through;
     if (control === document.activeElement && control.getAttribute('aria-invalid') === 'true') continue;
@@ -1531,7 +1614,7 @@ function fillCardFace(card, joint, problem) {
   const faceSelect = card.querySelector('select[data-jf="face"]');
   if (!faceSelect) return;
   const refused = !jointFace(project, joint);
-  offWithReason(faceSelect, refused ? problem ?? NO_FACE : null);
+  offWithReason(faceSelect, jointOff() ?? (refused ? problem ?? NO_FACE : null));
   const warning = cardWarning(card);
   warning.id = `joint-warning-${joint.id}`;
   if (refused && problem) faceSelect.setAttribute('aria-describedby', warning.id);
@@ -1543,10 +1626,13 @@ function showSuggest(card, joint) {
   card.querySelector('[data-jf-act="suggest"]').hidden = !differsFromSuggestion(joint) && !(refused && suggestedSizes(project, joint));
 }
 
+const jointOff = () => (useOn ? useOff('change this joint') : null);
+
 function fillCardActions(card, joint) {
   showSuggest(card, joint);
+  offWithReason(card.querySelector('[data-jf-act="suggest"]'), jointOff());
   const removal = jointRemoval(project, joint.id);
-  offWithReason(card.querySelector('[data-jf-act="remove"]'), removal.refused && lockedMoveMessage(removal.piece));
+  offWithReason(card.querySelector('[data-jf-act="remove"]'), useOn ? useOff('remove this joint') : removal.refused && lockedMoveMessage(removal.piece));
 }
 
 function fillJointCard(card, joint, part) {
@@ -1591,20 +1677,22 @@ function renderJoints(part) {
   const mode = dragMode(project, part.id);
   const passes = movingJoint(project, part.id)?.stops === false;
   $('swing-help').hidden = mode !== 'swing' && mode !== 'slide';
-  if (mode === 'slide') $('swing-help').textContent = passes ? SLIDE_THROUGH_HELP : SLIDE_STOP_HELP;
-  else $('swing-help').textContent = passes ? PASS_THROUGH_HELP : STOP_HELP;
+  $('swing-help').textContent = dragHelp(mode === 'slide', passes);
   $('joints-none').hidden = touching.length > 0 || joints.length > 0;
   $('joint-add-open').hidden = touching.length === 0;
+  offWithReason($('joint-add-open'), useOn ? useOff('add a joint') : null);
   $('joint-add-open').setAttribute('aria-expanded', String(addingJoint));
   $('joint-add').hidden = !addingJoint || touching.length === 0;
   if (addingJoint) renderJointAdd(part, touching);
   else jointAddSaid = null;
 }
 
-const PASS_THROUGH_HELP = $('swing-help').textContent;
-const STOP_HELP = 'Drag this piece in the 3D view to swing it; drag the piece it hangs on to move both. It stops at the first piece in its way.';
-const SLIDE_STOP_HELP = 'Drag this piece in the 3D view to pull it out on its runners; drag the piece it runs in to move both. It stops at the first piece in its way.';
-const SLIDE_THROUGH_HELP = 'Drag this piece in the 3D view to pull it out on its runners; drag the piece it runs in to move both. The slide is not checked against other pieces: any it passes through are flagged as overlapping.';
+function dragHelp(slides, passes) {
+  const drag = `Drag this piece in the 3D view to ${slides ? 'pull it out on its runners' : 'swing it'}`;
+  const both = useOn ? '' : `; drag the piece it ${slides ? 'runs in' : 'hangs on'} to move both`;
+  const stop = passes ? `The ${slides ? 'slide' : 'swing'} is not checked against other pieces: any it passes through are flagged as overlapping.` : 'It stops at the first piece in its way.';
+  return `${drag}${both}. ${stop}`;
+}
 
 function focusKeyOf(node) {
   if (node.dataset.jf) return `[data-jf="${node.dataset.jf}"][data-joint="${node.dataset.joint}"]${node.type === 'range' ? '[type="range"]' : ''}`;
@@ -1658,7 +1746,10 @@ function setAddingJoint(on) {
   else $('joint-add-open').focus();
 }
 
-$('joint-add-open').addEventListener('click', () => setAddingJoint(!addingJoint));
+$('joint-add-open').addEventListener('click', () => {
+  if (useOn) refuse($('editor-note'), useOff('add a joint'));
+  else setAddingJoint(!addingJoint);
+});
 $('joint-add-cancel').addEventListener('click', () => setAddingJoint(false));
 for (const id of ['joint-kind', 'joint-other']) $(id).addEventListener('change', () => renderEditor());
 $('joint-add-ok').addEventListener('click', () => {
@@ -1727,6 +1818,10 @@ $('joints').addEventListener('input', (event) => {
   const control = event.target;
   const { jf: field, joint: jointId } = control.dataset;
   if (!field || !jointId) return;
+  if (useOn && field !== 'open') {
+    refuseJointEdit(control, jointOff());
+    return;
+  }
   clearSaid(jointId);
   let raw = control.type === 'checkbox' ? control.checked : control.value;
   if (isLengthField(control)) {
@@ -1741,19 +1836,22 @@ $('joints').addEventListener('input', (event) => {
   const result = changeJoint(project, jointId, field, raw);
   const typed = 'check' in control.dataset || control.type === 'range';
   if (result.refused) {
-    const message = refusalMessage(result, control);
-    if (typed) {
-      showJointError(control, message);
-      return;
-    }
-    renderEditor();
-    refuse(jointNote(control), message);
+    refuseJointEdit(control, refusalMessage(result, control));
     return;
   }
   showJointError(control, null);
   commit(result.project, typed ? `${jointId}:${field}` : null);
   if (field === 'open') sayArrival(jointId, result.stopped && control !== slidByPointer);
 });
+
+function refuseJointEdit(control, message) {
+  if ('check' in control.dataset || control.type === 'range') {
+    showJointError(control, message);
+    return;
+  }
+  renderEditor();
+  refuse(jointNote(control), message);
+}
 
 function sayInCard(jointId, message) {
   const note = $('joints').querySelector(`[data-joint-card="${jointId}"] .joint-said`);
@@ -1835,6 +1933,10 @@ $('joints').addEventListener('click', keepingFocus((event) => {
   const joint = jointById(project, button.dataset.joint);
   if (!joint) return;
   const act = button.dataset.jfAct;
+  if (useOn && (act === 'remove' || act === 'suggest')) {
+    refuse(jointNote(button), button.title);
+    return;
+  }
   if (act === 'remove') {
     const removal = jointRemoval(project, joint.id);
     if (removal.refused) {
@@ -1952,6 +2054,7 @@ const planView = createPlanView({
   announce,
   refuse,
   offWithReason,
+  whyOff: () => (useOn ? useOff('change the cutting plan') : null),
 });
 
 function renderPlan() {
@@ -1974,28 +2077,54 @@ $('view-list').addEventListener('click', () => setCutView('list'));
 $('view-plan').addEventListener('click', () => setCutView('plan'));
 
 function renderButtons() {
+  const picked = selectedPart();
   $('undo').disabled = undoStack.length === 0;
   $('redo').disabled = redoStack.length === 0;
+  offOrHint($('undo'), stepRefusal(undoStack, 'undo'));
+  offOrHint($('redo'), stepRefusal(redoStack, 'redo'));
+  for (const [id, to] of Object.entries(USE_REPLACES)) offOrHint($(id), useOn ? useOff(to) : null);
+  offWithReason($('project-name'), useOn ? useOff('rename the project') : null);
   $('duplicate').disabled = !selectedId;
+  offWithReason($('duplicate'), picked && useOn ? useOff(`duplicate ${nameOf(picked)}`) : null);
   $('delete').disabled = !selectedId;
   offWithReason($('delete'), selectedId && deleteRefusal(selectedId));
   for (const note of [$('editor-note'), $('parts-note')]) announce(note, '');
-  for (const button of document.querySelectorAll('.move-tools [data-mode]')) button.disabled = !selectedId;
-  const picked = selectedPart();
-  const lock = picked && turnLock(picked);
-  for (const [button, hint] of TURN_HINTS) {
+  for (const button of ADD_BUTTONS) offWithReason(button, useOn ? useOff('add a piece') : null);
+  for (const button of MODE_BUTTONS) {
     button.disabled = !selectedId;
-    offWithReason(button, lock);
-    button.title ||= hint;
+    offOrHint(button, useOn ? USE_STAYS : null);
   }
-  const mode = selectedId ? dragMode(project, selectedId) : 'none';
-  $('view-hint').textContent = mode === 'swing' ? SWING_HINT : mode === 'slide' ? SLIDE_HINT : MOVE_HINT;
+  const turnOff = picked && (useOn ? useOff(`turn ${nameOf(picked)}`) : turnLock(picked));
+  for (const button of TURN_BUTTONS) {
+    button.disabled = !selectedId;
+    offOrHint(button, turnOff);
+  }
+  $('use').setAttribute('aria-pressed', String(useOn));
+  document.querySelector('.view').classList.toggle('using', useOn);
+  showViewHint(selectedId ? dragModeOf(selectedId) : 'none');
+}
+
+function showViewHint(mode) {
+  const hint = $('view-hint');
+  if (!useOn) {
+    hint.textContent = mode === 'swing' ? SWING_HINT : mode === 'slide' ? SLIDE_HINT : MOVE_HINT;
+    return;
+  }
+  const drag = mode === 'swing' ? USE_SWING_HINT : mode === 'slide' ? USE_SLIDE_HINT : USE_PICK_HINT;
+  hint.replaceChildren(element('b', '', 'Use mode'), ' · editing is off', element('span', 'hint-more', ` · ${drag} · drag anything else to turn the view`));
 }
 
 const MOVE_HINT = document.querySelector('.view-hint').textContent;
-const TURN_HINTS = new Map([...document.querySelectorAll('.move-tools [data-rotate]')].map((button) => [button, button.title]));
+const TURN_BUTTONS = [...document.querySelectorAll('.move-tools [data-rotate]')];
+const MODE_BUTTONS = [...document.querySelectorAll('.move-tools [data-mode]')];
+const ADD_BUTTONS = [...document.querySelectorAll('[data-add-shape]')];
 const SWING_HINT = 'Drag the picked piece to swing it on its hinge · drag the piece it hangs on to move both · drag elsewhere to turn the view';
 const SLIDE_HINT = 'Drag the picked piece to pull it out on its runners · drag the piece it runs in to move both · drag elsewhere to turn the view';
+const USE_PICK_HINT = 'pick a door or a drawer, then drag it to open it';
+const USE_SWING_HINT = 'drag the picked piece to swing it on its hinge';
+const USE_SLIDE_HINT = 'drag the picked piece to pull it out on its runners';
+const USE_STAYS = useOff('move pieces along the floor or up and down');
+const USE_REPLACES = { 'new-project': 'start a new project', starter: 'load the example', 'open-file': 'open a file' };
 
 function sceneExtras() {
   const hinge = selectedId && movingJoint(project, selectedId);
@@ -2035,6 +2164,10 @@ $('editor').addEventListener('input', (event) => {
   if (!part || !input.name) return;
   if (input.type === 'radio' && !input.checked) return;
   const typed = input.tagName === 'INPUT' && input.type !== 'radio' && input.type !== 'checkbox';
+  if (useOn) {
+    refuseEditInUse(input, part, typed);
+    return;
+  }
   let raw = input.type === 'checkbox' ? input.checked : input.value;
   if (isLengthField(input)) {
     const read = readField(input);
@@ -2113,6 +2246,14 @@ document.addEventListener(
   true,
 );
 
+function refuseEditInUse(input, part, typed) {
+  const message = useOff(`change ${nameOf(part)}`);
+  if (!typed) renderEditor();
+  const note = $(`${input.name}-error`);
+  refuse(note ?? $('editor-note'), message);
+  if (note) markInvalid(input, note, message);
+}
+
 function refusePartEdit(input, message, typed) {
   if (!typed) renderEditor();
   if (!$(`${input.name}-error`)) return announce($('editor-note'), message);
@@ -2128,7 +2269,13 @@ function announceFieldError(input, message) {
 
 $('project-name').addEventListener('change', (event) => {
   const name = event.target.value.trim().slice(0, 80) || 'Untitled project';
-  if (name !== project.name) commit({ ...project, name });
+  if (name === project.name) return;
+  if (useOn) {
+    event.target.value = project.name;
+    refuse($('bar-note'), event.target.title);
+    return;
+  }
+  commit({ ...project, name });
 });
 
 for (const shapes of document.querySelectorAll('.add-shapes')) {
@@ -2136,6 +2283,10 @@ for (const shapes of document.querySelectorAll('.add-shapes')) {
   shapes.addEventListener('click', (event) => {
     const button = event.target.closest('[data-add-shape]');
     if (!button) return;
+    if (useOn) {
+      showRefusal(button.title, button);
+      return;
+    }
     addPart(button.dataset.addShape);
     if (onPhone) showTab('edit');
     if (button.dataset.addShape === 'free') {
@@ -2182,7 +2333,7 @@ $('bar-actions').addEventListener('click', (event) => {
 document.addEventListener('pointerdown', (event) => {
   if (!event.target.closest('#bar')) setMenu(false);
 });
-$('duplicate').addEventListener('click', duplicateSelected);
+$('duplicate').addEventListener('click', () => duplicateSelected($('duplicate')));
 $('lock').addEventListener('click', toggleLock);
 $('reference').addEventListener('click', toggler('reference'));
 $('delete').addEventListener('click', () => deleteSelected($('delete')));
@@ -2190,7 +2341,11 @@ $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);
 $('fit').addEventListener('click', () => view.fit());
 $('save-file').addEventListener('click', () => download(project));
-$('open-file').addEventListener('click', () => $('file-input').click());
+function refusedInUse(button) {
+  if (useOn) refuse($('bar-note'), button.title);
+  return useOn;
+}
+$('open-file').addEventListener('click', () => refusedInUse($('open-file')) || $('file-input').click());
 $('file-input').addEventListener('change', async (event) => {
   const [file] = event.target.files;
   event.target.value = '';
@@ -2205,11 +2360,13 @@ $('file-input').addEventListener('change', async (event) => {
   }
 });
 $('new-project').addEventListener('click', () => {
+  if (refusedInUse($('new-project'))) return;
   commit({ name: 'Untitled project', parts: [], joints: [], cutting: newCutting(inInches()) });
   view.fit();
   $('file-error').hidden = true;
 });
 $('starter').addEventListener('click', () => {
+  if (refusedInUse($('starter'))) return;
   const example = starterProject({ inches: inInches() });
   commit(example);
   untouchedExample = example;
@@ -2220,9 +2377,14 @@ $('starter').addEventListener('click', () => {
 const ROTATE_KEYS = { r: 'y', t: 'x', l: 'z' };
 
 $('snap').addEventListener('click', () => setSnap(!snapOn));
-$('mode-floor').addEventListener('click', () => setLift(false));
-$('mode-height').addEventListener('click', () => setLift(true));
-for (const button of TURN_HINTS.keys()) button.addEventListener('click', () => rotateSelected(button.dataset.rotate, button));
+$('use').addEventListener('click', () => setUse(!useOn));
+for (const button of MODE_BUTTONS) {
+  button.addEventListener('click', () => {
+    if (useOn) showRefusal(USE_STAYS, button);
+    else setLift(button.dataset.mode === 'height');
+  });
+}
+for (const button of TURN_BUTTONS) button.addEventListener('click', () => rotateSelected(button.dataset.rotate, button));
 setSnap(snapOn);
 setLift(false);
 
@@ -2249,7 +2411,7 @@ function changeUnits(id) {
   const wasInches = inInches();
   setUnits(id);
   saveUnits(units().id);
-  const swapped = wasInches !== inInches() && swapUntouchedExample();
+  const swapped = !useOn && wasInches !== inInches() && swapUntouchedExample();
   renderUnitTexts();
   jointsShape = '';
   planView.reset();
@@ -2297,8 +2459,14 @@ document.addEventListener('keydown', (event) => {
     nudge(axis, sign * (event.shiftKey ? units().fineNudge : units().nudge), event.target);
     return;
   }
+  const plainKey = !event.ctrlKey && !event.metaKey && !event.altKey;
+  if (event.key.toLowerCase() === 'u' && onBoardKeys(event.target) && plainKey && !event.repeat) {
+    event.preventDefault();
+    setUse(!useOn);
+    return;
+  }
   const rotateAxis = ROTATE_KEYS[event.key.toLowerCase()];
-  if (rotateAxis && selectedId && onBoardKeys(event.target) && !event.ctrlKey && !event.metaKey && !event.altKey) {
+  if (rotateAxis && selectedId && onBoardKeys(event.target) && plainKey) {
     event.preventDefault();
     rotateSelected(rotateAxis, event.target);
     return;

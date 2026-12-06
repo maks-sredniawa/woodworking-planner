@@ -36,6 +36,7 @@
   </div>
   <input type="file" id="file-input" accept=".json,application/json" hidden>
   <p id="file-error" class="file-error" role="alert" hidden></p>
+  <p id="bar-note" class="bar-note" aria-live="polite"></p>
 </header>
 
 <main id="main" data-tab="parts">
@@ -60,6 +61,9 @@
       </div>
       <div class="tool-group">
         <button type="button" id="snap" aria-pressed="true" title="Snap to other boards and a 10 mm grid while dragging (hold Alt for the opposite)">Snap</button>
+      </div>
+      <div class="tool-group use-tool">
+        <button type="button" id="use" aria-pressed="false" title="Try it as built: only doors and drawers move, and nothing can be changed (U)">Use</button>
       </div>
     </div>
     <div id="view-sel" class="view-sel" hidden></div>
@@ -140,7 +144,9 @@
     <div class="pane-h"><h2 id="editor-title">Selected piece</h2></div>
     <p id="editor-empty" class="empty">Pick a piece in the list or in the 3D view to change it.</p>
     <form id="editor" class="fields" hidden>
+      <p id="use-note" class="help use-note" hidden></p>
       <label>Name <input name="name" autocomplete="off"></label>
+      <p id="name-error" class="field-error" aria-live="polite"></p>
       <fieldset class="shape-pick">
         <legend>Shape</legend>
         <div class="choices shapes">
@@ -199,7 +205,7 @@
           <div class="field"><label>From floor <input name="y" data-geometry class="num" type="text" data-length inputmode="decimal" autocomplete="off" autocapitalize="off" spellcheck="false"></label><p id="y-error" class="field-error" aria-live="polite"></p></div>
           <div class="field"><label>From back <input name="z" data-geometry class="num" type="text" data-length inputmode="decimal" autocomplete="off" autocapitalize="off" spellcheck="false"></label><p id="z-error" class="field-error" aria-live="polite"></p></div>
         </div>
-        <p class="help">Or drag the board in the 3D view. Floor or Height above the view picks which way it goes; hold Shift mid-drag to switch and let go to switch back. With Snap on it sits flush against other boards or on a <span data-step="grid">10 mm</span> grid; hold Alt to do the opposite. Turn, Tip and Roll rotate it 90° (keys R, T, L while the 3D view, its buttons or the parts list has focus). Arrow keys nudge it <span data-step="nudge">10 mm</span> (Shift: <span data-step="fine">1 mm</span>); Alt+↑ and Alt+↓ move it back and forth.</p>
+        <p id="move-help" class="help">Or drag the board in the 3D view. Floor or Height above the view picks which way it goes; hold Shift mid-drag to switch and let go to switch back. With Snap on it sits flush against other boards or on a <span data-step="grid">10 mm</span> grid; hold Alt to do the opposite. Turn, Tip and Roll rotate it 90° (keys R, T, L while the 3D view, its buttons or the parts list has focus). Arrow keys nudge it <span data-step="nudge">10 mm</span> (Shift: <span data-step="fine">1 mm</span>); Alt+↑ and Alt+↓ move it back and forth.</p>
       </fieldset>
       <label>Lies <select name="pose" id="field-pose" data-geometry></select></label>
       <p id="pose-error" class="field-error" aria-live="polite"></p>
@@ -216,7 +222,7 @@
         <legend>Joints</legend>
         <p id="joints-empty" class="help">Not joined to anything.</p>
         <div id="joints" class="joints"></div>
-        <p id="swing-help" class="help" hidden>Drag this piece in the 3D view to swing it; drag the piece it hangs on to move both. The swing is not checked against other pieces: any it passes through are flagged as overlapping.</p>
+        <p id="swing-help" class="help" hidden></p>
         <button type="button" id="joint-add-open" aria-expanded="false" aria-controls="joint-add">Add joint…</button>
         <div id="joint-add" class="joint-add" hidden>
           <div class="duo">

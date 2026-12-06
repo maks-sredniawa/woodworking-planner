@@ -32,7 +32,7 @@ const DUPLICATE_SIZE = 'That size is already in the list.';
 const NO_PIECES = 'No pieces yet. Add a piece and its cutting plan shows here.';
 const ALL_REFERENCE = 'Every piece is a reference, so there is nothing to cut. Untick Reference only on a piece to lay it out here.';
 
-export function createPlanView({ root, element, visible, getProject, onPick, onChange, announce, refuse, offWithReason }) {
+export function createPlanView({ root, element, visible, getProject, onPick, onChange, announce, refuse, offWithReason, whyOff }) {
   const $ = (id) => root.querySelector(`#${id}`);
   const nodes = {
     empty: $('plan-empty'),
@@ -101,9 +101,20 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
   }
 
   function readWithin(input, limits, word) {
+    const off = whyOff();
+    if (off) {
+      showError(input, off);
+      return null;
+    }
     const { mm, incomplete, error } = lengthWithin(input, limits, word);
     if (!incomplete) showError(input, error ?? null);
     return mm;
+  }
+
+  function refusedWhileOff(note) {
+    const off = whyOff();
+    if (off) refuse(note, off);
+    return Boolean(off);
   }
 
   function sawField(input, field, limits, word) {
@@ -195,13 +206,17 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
     });
   }
 
-  function stockSelect(group, row) {
+  function stockSelect(controls, group, row) {
     const { key } = group;
     const select = document.createElement('select');
     select.append(...presetOptions(group), new Option('Own size…', OWN));
     select.addEventListener('change', () => {
       const list = listOf(key);
       if (!list?.[row]) return;
+      if (refusedWhileOff(controls.note)) {
+        render(getProject(), selected);
+        return;
+      }
       if (select.value === OWN) {
         list[row] = { ...list[row], own: true };
       } else {
@@ -215,7 +230,7 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
 
   function addStock(controls, key) {
     const group = cachedGroup(key);
-    if (!group) return;
+    if (!group || refusedWhileOff(controls.note)) return;
     if (group.stocks.length >= MAX_STOCK_SIZES) {
       refuse(controls.note, ADD_LIMIT);
       return;
@@ -229,7 +244,7 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
 
   function removeStock(controls, key, row) {
     const list = listOf(key);
-    if (!list?.[row] || list.length < 2) return;
+    if (!list?.[row] || list.length < 2 || refusedWhileOff(controls.note)) return;
     const [removed] = list.splice(row, 1);
     setStock(key, list);
     controls.rows[Math.max(0, row - 1)]?.select.focus();
@@ -238,7 +253,7 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
 
   function stockRow(controls, group, row, count) {
     const node = element('div', 'stock-row');
-    const select = stockSelect(group, row);
+    const select = stockSelect(controls, group, row);
     node.append(select);
     let remove = null;
     if (count > 1) {
@@ -318,8 +333,10 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
     }
     const used = usedStocks(group);
     const presets = presetsOf(group.kind);
+    const off = whyOff();
     group.stocks.forEach((stock, row) => {
       const each = controls.rows[row];
+      for (const control of [each.select, each.remove, ...each.own.querySelectorAll('input')]) if (control) offWithReason(control, off);
       const preset = presets.some((one) => sameSize(one, stock));
       each.select.value = stock.own || !preset ? OWN : presetValue(stock);
       const name = count > 1 ? `Stock size ${row + 1} of ${count}` : 'Stock size';
@@ -344,7 +361,7 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
       each.remove?.setAttribute('aria-label', `Remove stock size ${sizeOf(stock)}`);
       each.unused.hidden = count < 2 || used.includes(stock);
     });
-    offWithReason(controls.add, count >= MAX_STOCK_SIZES ? ADD_LIMIT : null);
+    offWithReason(controls.add, off ?? (count >= MAX_STOCK_SIZES ? ADD_LIMIT : null));
   }
 
   function fillSection(controls, group) {
@@ -575,6 +592,7 @@ export function createPlanView({ root, element, visible, getProject, onPick, onC
     selected = selectedId;
     const cutting = cuttingOf(project);
     for (const [input, field] of [[nodes.kerf, 'kerf'], [nodes.trim, 'trim']]) {
+      offWithReason(input, whyOff());
       if (input === document.activeElement && input.getAttribute('aria-invalid') === 'true') continue;
       if (input === document.activeElement && readLength(input).mm === cutting[field]) continue;
       input.value = fieldText(cutting[field]);
