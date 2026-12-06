@@ -1,0 +1,210 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { cutList, legacyPose, makePart } from '../docs/app/src/model.js';
+import {
+  JOINT_GROUPS,
+  JOINT_KINDS,
+  applySuggestedSizes,
+  cutAllowances,
+  dragMode,
+  hardwareList,
+  hardwarePieces,
+  joinParts,
+  jointProblem,
+  joinedTo,
+  moveAssembly,
+  movingJoint,
+  updateJoint,
+  worldBounds,
+} from '../docs/app/src/joints.js';
+import { parseProject, serialize } from '../docs/app/src/project.js';
+
+const side = (fields = {}) => makePart({ name: 'Side', length: 2000, width: 300, thickness: 18, pose: legacyPose('yzx'), ...fields });
+const shelf = (fields = {}) => makePart({ name: 'Shelf', length: 764, width: 300, thickness: 18, pose: legacyPose('xzy'), x: 18, y: 400, ...fields });
+const withParts = (...parts) => ({ name: 'Tall shelf', parts, joints: [] });
+
+const INCH = 25.4;
+const inches = (fields) => Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, typeof value === 'number' ? Math.round(value * INCH * 1e5) / 1e5 : value]));
+
+function pinned(shelfFields, sideFields) {
+  const left = side(sideFields);
+  const board = shelf(shelfFields);
+  const result = joinParts(withParts(left, board), 'shelfPins', board.id, left.id);
+  assert.equal(result.error, undefined);
+  return { ...result, left, board };
+}
+
+const pins = (project) => hardwarePieces(project).filter((piece) => piece.type === 'pin');
+
+test('Shelf pins is a fixing listed after pocket screws', () => {
+  assert.equal(JOINT_KINDS.shelfPins, 'Shelf pins');
+  assert.deepEqual(JOINT_GROUPS.Fixings, ['screws', 'nails', 'pocketScrews', 'shelfPins', 'glue', 'rests']);
+});
+
+test('shelf pins are two ⌀5 × 16 pins at each end in holes 8 deep', () => {
+  const { joint } = pinned();
+  assert.deepEqual([joint.count, joint.diameter, joint.length, joint.depth], [2, 5, 16, 8]);
+  assert.equal(joint.glued, undefined);
+});
+
+test('on inch-sized pieces shelf pins are ⌀1/4 × 5/8 in, in holes 5/16 in deep, inset 1 1/2 in', () => {
+  const left = makePart({ name: 'Side', pose: legacyPose('yzx'), ...inches({ length: 72, width: 11.25, thickness: 0.75 }) });
+  const board = makePart({ name: 'Shelf', pose: legacyPose('xzy'), ...inches({ length: 30, width: 11.25, thickness: 0.75, x: 0.75, y: 20 }) });
+  const { project, joint } = joinParts(withParts(left, board), 'shelfPins', board.id, left.id);
+  assert.deepEqual([joint.count, joint.diameter, joint.length, joint.depth], [2, 6.35, 15.875, 7.9375]);
+  assert.deepEqual(pins(project).map((pin) => Math.round(pin.from[2] * 1000) / 1000), [38.1, 247.65]);
+});
+
+test('the shelf is the one resting on the pins whichever piece is picked', () => {
+  const left = side();
+  const board = shelf();
+  const state = withParts(left, board);
+  for (const [picked, other] of [[board, left], [left, board]]) {
+    const { joint } = joinParts(state, 'shelfPins', picked.id, other.id);
+    assert.deepEqual([joint.part, joint.to], [board.id, left.id], `picking ${picked.name}`);
+  }
+});
+
+test('pieces face to face, one on top of the other, or meeting end to edge are refused with a reason', () => {
+  const left = side();
+  const panel = side({ name: 'Panel', x: 18 });
+  assert.equal(
+    joinParts(withParts(left, panel), 'shelfPins', panel.id, left.id).error,
+    'Shelf pins hold the end or edge of a shelf against the face of a side, and these lie face to face. Use screws instead.',
+  );
+  const top = shelf({ name: 'Top', x: 0, length: 800, y: 2000 });
+  for (const [picked, other] of [[top, left], [left, top]]) {
+    assert.equal(
+      joinParts(withParts(left, top), 'shelfPins', picked.id, other.id).error,
+      'Shelf pins hold a shelf beside a side, resting on pins under its end, and Top sits on Side. Use Rests on (no fixing) instead.',
+    );
+  }
+  const rail = makePart({ name: 'Rail', length: 600, width: 80, thickness: 18, pose: legacyPose('xzy'), x: 18, y: 400 });
+  const post = makePart({ name: 'Post', length: 2000, width: 18, thickness: 80, pose: legacyPose('yxz') });
+  assert.equal(
+    joinParts(withParts(post, rail), 'shelfPins', rail.id, post.id).error,
+    'Shelf pins hold the end or edge of a shelf against the face of a side, and Rail meets the edge of Post with its end.',
+  );
+});
+
+test('a shelf flush with the bottom of the side has no room for pins under it', () => {
+  const left = side();
+  const bottom = shelf({ name: 'Bottom', y: 0 });
+  assert.equal(
+    joinParts(withParts(left, bottom), 'shelfPins', bottom.id, left.id).error,
+    'The pins under Bottom would sit below the bottom of Side. Raise Bottom at least 5 mm above it.',
+  );
+  const low = shelf({ y: 5 });
+  assert.equal(joinParts(withParts(left, low), 'shelfPins', low.id, left.id).error, undefined);
+});
+
+test('the joint is fixed: it moves nothing and the shelf and the side move as one assembly', () => {
+  const { project, joint, left, board } = pinned();
+  assert.equal(movingJoint(project, board.id), null);
+  assert.equal(dragMode(project, board.id), 'move');
+  assert.deepEqual([...joinedTo(project, left.id)].sort(), [left.id, board.id].sort());
+  const moved = moveAssembly(project, left.id, { x: 100 });
+  assert.equal(worldBounds(moved, board.id).min.x, 118);
+  assert.equal(jointProblem(moved, joint.id), null);
+});
+
+test('pins stand under the shelf at its end, half in the side and half out, inset 37 from front and back', () => {
+  const { project, left } = pinned();
+  const drawn = pins(project);
+  assert.equal(drawn.length, 2);
+  for (const pin of drawn) {
+    assert.equal(pin.owner, left.id);
+    assert.equal(pin.radius, 2.5);
+    assert.deepEqual([pin.from[0], pin.to[0]], [10, 26]);
+    assert.equal(pin.from[1], 397.5);
+  }
+  assert.deepEqual(drawn.map((pin) => pin.from[2]), [37, 263]);
+  const right = makePart({ name: 'Right', length: 2000, width: 300, thickness: 18, pose: legacyPose('yzx'), x: 782 });
+  const board = shelf({ width: 100 });
+  const other = joinParts(withParts(right, board), 'shelfPins', board.id, right.id).project;
+  const shallow = pins(other);
+  assert.deepEqual(shallow.map((pin) => [pin.from[0], pin.to[0]]), [[790, 774], [790, 774]]);
+  assert.deepEqual(shallow.map((pin) => pin.from[2]), [25, 75]);
+});
+
+test('the hardware list counts shelf pins by size with where they are used', () => {
+  const left = side();
+  const right = side({ name: 'Right', x: 782 });
+  const lower = shelf({ name: 'Lower' });
+  const upper = shelf({ name: 'Upper', y: 800 });
+  let state = withParts(left, right, lower, upper);
+  for (const [board, wall] of [[lower, left], [lower, right], [upper, left], [upper, right]]) state = joinParts(state, 'shelfPins', board.id, wall.id).project;
+  const last = state.joints.at(-1).id;
+  state = updateJoint(updateJoint(state, last, 'diameter', 6.35), last, 'length', 15.875);
+  const rows = hardwareList(state).filter((row) => row.item === 'Shelf pin');
+  assert.deepEqual(rows, [
+    { item: 'Shelf pin', size: [5, 16], count: 6, usedOn: ['Lower – Side', 'Lower – Right', 'Upper – Side'] },
+    { item: 'Shelf pin', size: [6.35, 15.875], count: 2, usedOn: ['Upper – Right'] },
+  ]);
+});
+
+test('the side’s cut list row notes its shelf pin holes; the shelf gets none', () => {
+  const left = side();
+  const lower = shelf({ name: 'Lower' });
+  const upper = shelf({ name: 'Upper', y: 800 });
+  let state = withParts(left, lower, upper);
+  state = joinParts(state, 'shelfPins', lower.id, left.id).project;
+  state = joinParts(state, 'shelfPins', left.id, upper.id).project;
+  const allowances = cutAllowances(state);
+  assert.equal(allowances.get(left.id).cuts, '4 shelf pin holes ⌀5');
+  assert.equal(allowances.get(left.id).length, 0);
+  assert.equal(allowances.has(lower.id), false);
+  const rows = cutList(state.parts, allowances);
+  assert.equal(rows.find((row) => row.names.includes('Side')).cuts, '4 shelf pin holes ⌀5');
+  assert.equal(rows.find((row) => row.names.includes('Side')).length, 2000);
+  const one = updateJoint(updateJoint(state, state.joints[0].id, 'count', 1), state.joints[1].id, 'diameter', 6);
+  assert.equal(cutAllowances(one).get(left.id).cuts, 'Shelf pin hole ⌀5 · 2 shelf pin holes ⌀6');
+});
+
+test('holes deeper than the side is thick or than the pins are long, and pins as thick as the side, are warned about', () => {
+  const { project, joint } = pinned();
+  assert.equal(jointProblem(project, joint.id), null);
+  const set = (field, value) => jointProblem(updateJoint(project, joint.id, field, value), joint.id);
+  assert.equal(set('depth', 18), 'The holes (18) go right through Side (18 thick). Make them shallower.');
+  assert.equal(set('depth', 16), 'The holes (16) are as deep as the pins are long (16), so nothing is left to hold Shelf. Make them shallower.');
+  const short = updateJoint(updateJoint(project, joint.id, 'length', 12), joint.id, 'depth', 14);
+  assert.equal(jointProblem(short, joint.id), 'The holes (14) are deeper than the pins are long (12), so nothing is left to hold Shelf. Make them shallower.');
+  assert.equal(set('diameter', 18), 'The pins (⌀18) are as thick as Side (18). Use thinner pins.');
+  assert.equal(set('depth', 10), null);
+});
+
+test('a shelf moved off the side, onto it, or down past its bottom is warned about and draws no pins', () => {
+  const { project, joint, board } = pinned();
+  const move = (fields) => ({ ...project, parts: project.parts.map((part) => (part.id === board.id ? { ...part, ...fields } : part)) });
+  assert.equal(jointProblem(move({ x: 30 }), joint.id), 'Shelf no longer touches Side. Move them back together, or remove the joint.');
+  const onTop = move({ x: 0, y: 2000 });
+  assert.equal(jointProblem(onTop, joint.id), 'Shelf pins hold a shelf beside a side, resting on pins under its end, and Shelf sits on Side. Use Rests on (no fixing) instead.');
+  assert.deepEqual(pins(onTop), []);
+  assert.equal(cutAllowances(onTop).size, 0);
+  const low = move({ y: 3 });
+  assert.equal(jointProblem(low, joint.id), 'The pins under Shelf would sit below the bottom of Side. Raise Shelf at least 5 mm above it.');
+  assert.deepEqual(pins(low), []);
+});
+
+test('Use suggested sizes resets every pin size', () => {
+  const { project, joint } = pinned();
+  let changed = project;
+  for (const [field, value] of [['count', 4], ['diameter', 6], ['length', 20], ['depth', 12]]) changed = updateJoint(changed, joint.id, field, value);
+  const reset = applySuggestedSizes(changed, joint.id).joints[0];
+  assert.deepEqual([reset.count, reset.diameter, reset.length, reset.depth], [2, 5, 16, 8]);
+});
+
+test('shelf pins are saved at format 11 and load back; a bad hole depth or a newer file is refused', () => {
+  const { project, joint } = pinned();
+  const text = serialize(updateJoint(project, joint.id, 'depth', 9.5));
+  assert.match(text, /"version": 11/);
+  const loaded = parseProject(text);
+  const { id, part, to, ...saved } = loaded.joints[0];
+  assert.deepEqual(saved, { kind: 'shelfPins', count: 2, diameter: 5, length: 16, depth: 9.5 });
+  assert.deepEqual([part, to], [loaded.parts[1].id, loaded.parts[0].id]);
+  const raw = JSON.parse(text);
+  assert.throws(() => parseProject(JSON.stringify({ ...raw, joints: [{ ...raw.joints[0], depth: 0 }] })), /Joint 1 has an invalid depth/);
+  assert.throws(() => parseProject(JSON.stringify({ ...raw, joints: [{ ...raw.joints[0], depth: undefined }] })), /Joint 1 has an invalid depth/);
+  assert.throws(() => parseProject(JSON.stringify({ ...raw, version: 12 })), /newer version/);
+  assert.equal(parseProject(JSON.stringify({ ...raw, version: 10, joints: [] })).parts.length, 2);
+});

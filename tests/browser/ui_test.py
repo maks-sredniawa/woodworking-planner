@@ -1404,7 +1404,7 @@ try:
                 phone.evaluate('localStorage.clear()')
                 phone.close()
 
-        butt_kinds = ['screws', 'nails', 'pocketScrews', 'glue', 'rests', 'bracket', 'dado', 'tenon', 'dowels']
+        butt_kinds = ['screws', 'nails', 'pocketScrews', 'shelfPins', 'glue', 'rests', 'bracket', 'dado', 'tenon', 'dowels']
         every_kind = [(f'{kind} rail', kind, f'{kind} leg') for kind in butt_kinds] + [
             ('Far rail', 'mendingPlate', 'Rail'), ('Top rail', 'cornerPlate', 'Stile'), ('Door', 'hinge', 'Side'), ('Drawer', 'runner', 'Drawer shelf')]
         every_part = json.dumps({**json.loads(frame), 'name': 'Every joint', 'parts': json.loads(frame)['parts'] + [
@@ -1623,6 +1623,37 @@ try:
         expect(boxed_row('TSTAK box').locator('.tag')).to_have_text('Joined to Tray')
         boxed.evaluate('localStorage.clear()')
         boxed.close()
+
+        tall_shelf = json.dumps({'format': 'woodworking-planner', 'version': 10, 'name': 'Tall shelf', 'joints': [], 'parts': [
+            piece('Side', 2000, 300, '+y+z+x'), piece('Shelf', 764, 300, '+x-z+y', x=18, y=400)]})
+        pinned = stored_page(1280, tall_shelf)
+        pick(pinned, 'Side')
+        pinned.click('#joint-add-open')
+        pinned.select_option('#joint-kind', 'shelfPins')
+        pinned.select_option('#joint-other', label='Shelf')
+        expect(pinned.locator('#joint-add-note')).to_have_text('Shelf rests on pins in holes drilled in Side.')
+        pinned.click('#joint-add-ok')
+        pin_card = pinned.locator('details.joint[open]')
+        expect(pin_card.locator('.jn')).to_have_text('Shelf pins · carry Shelf')
+        expect(pin_card.locator('summary .dim')).to_have_text('2 × ⌀5 × 16 · holes 8 deep')
+        pin_pair = pinned.evaluate('(({ part, to }) => [part, to].map((id) => woodworkingPlanner.project.parts.find((p) => p.id === id).name))(woodworkingPlanner.project.joints[0])')
+        assert pin_pair == ['Shelf', 'Side'], pin_pair
+        hardware_rows = lambda: pinned.evaluate('[...document.querySelectorAll("#hardware-rows tr")].map((tr) => [...tr.children].map((td) => td.textContent).join(" | "))')
+        assert hardware_rows() == ['2 × | Shelf pin | ⌀5 × 16 | Shelf – Side'], hardware_rows()
+        expect(pinned.locator('#cut-rows tr', has_text='Side').locator('.shape-note')).to_have_text('2 shelf pin holes ⌀5')
+        expect(pinned.locator('#cut-rows tr').filter(has_text='Shelf', has_not_text='Side').locator('.shape-note')).to_have_count(0)
+        expect(pinned.locator('#cut-from')).to_contain_text('2 shelf pin holes ⌀5')
+        pin_card.locator('[data-jf=count]').fill('4')
+        expect(pinned.locator('#cut-rows tr', has_text='Side').locator('.shape-note')).to_have_text('4 shelf pin holes ⌀5')
+        assert hardware_rows() == ['4 × | Shelf pin | ⌀5 × 16 | Shelf – Side'], hardware_rows()
+        pin_card.locator('[data-jf=depth]').fill('18')
+        expect(pin_card.locator('.joint-body > .warn')).to_have_text('The holes (18) go right through Side (18 thick). Make them shallower.')
+        expect(pinned.locator('#parts li').filter(has=pinned.locator('.nm', has_text=re.compile('^Side$'))).locator('.warn')).to_have_text('Pin holes too deep')
+        pin_card.locator('[data-jf-act=suggest]').click()
+        expect(pin_card.locator('summary .dim')).to_have_text('2 × ⌀5 × 16 · holes 8 deep')
+        expect(pin_card.locator('.joint-body > .warn')).to_be_empty()
+        pinned.evaluate('localStorage.clear()')
+        pinned.close()
 
         for parts, message in [([], 'No pieces yet. Add a piece and its cutting plan shows here.'),
                                ([{**piece('TSTAK box', 440, 300, '+x-z+y', thickness=180), 'reference': True}], 'Every piece is a reference, so there is nothing to cut. Untick Reference only on a piece to lay it out here.')]:
