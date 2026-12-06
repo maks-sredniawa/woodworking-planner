@@ -57,6 +57,8 @@ anything.
   is drawn see-through, left out of the cut list, the cutting plan and the totals, and still checked
   for overlaps, so you see whether it fits. Rest it on a drawer and it slides out with it.
 - **Lock what's finished.** A locked part can't be moved, turned, resized or deleted by mistake.
+- **Try it as built.** Turn on Use and only doors and drawers move: pull a tray out or swing a door
+  open without dragging a shelf out of place. Nothing else can be changed until you turn it off.
 - **Undo and redo** with Ctrl+Z and Ctrl+Shift+Z.
 - **Your project stays yours.** It saves itself in the browser, and you can save and open it as a
   `.woodplan.json` file.
