@@ -5068,6 +5068,351 @@ try:
                     checked = labelled.evaluate(UNIT_LABELS_BROKEN)
                     assert not checked, f'at {width} px in {unit} these unit labels break across lines: {checked}'
                 labelled.close()
+        use_file = json.dumps({'format': 'woodworking-planner', 'version': 10, 'name': 'Use rack', 'joints': [], 'parts': [
+            board_at('Shelf', 508, 340, '+x-z+y'), board_at('Tray', 446, 330, '+x-z+y', thickness=12, x=31, y=18, z=10),
+            board_at('Batten left', 340, 45, '+z-y+x', y=18), board_at('Batten right', 340, 45, '+z-y+x', x=490, y=18),
+            {**board_at('TSTAK box', 300, 200, '+x-z+y', thickness=120, x=104, y=30, z=60), 'reference': True},
+            board_at('Side', 1000, 244, '+y+z+x', x=800), board_at('Door', 800, 400, '+y-x+z', x=800, z=244),
+            board_at('Stool', 300, 300, '+x-z+y', thickness=30, x=1400)]})
+        USE_JOINS = '''Promise.all([import("./src/joints.js"), import("./src/project.js")]).then(([{ joinParts }, { serialize }]) => {
+            const id = (name) => woodworkingPlanner.project.parts.find((part) => part.name === name).id;
+            let project = woodworkingPlanner.project;
+            for (const [kind, picked, other] of [["runner", "Tray", "Shelf"], ["rests", "TSTAK box", "Tray"], ["hinge", "Door", "Side"], ["screws", "Batten left", "Shelf"]]) {
+                const result = joinParts(project, kind, id(picked), id(other));
+                if (result.error) return `${kind}: ${result.error}`;
+                project = result.project;
+            }
+            return serialize(project);
+        })'''
+        GRAB_SPOT = '''() => {
+            const canvas = document.querySelector("#viewport canvas"), box = canvas.getBoundingClientRect(), hits = [];
+            for (let y = box.top + 3; y < box.bottom; y += 6) for (let x = box.left + 3; x < box.right; x += 6) {
+                if (document.elementFromPoint(x, y) !== canvas) continue;
+                canvas.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, buttons: 0 }));
+                if (canvas.style.cursor === "grab") hits.push([x, y]);
+            }
+            if (!hits.length) return null;
+            const middle = [0, 1].map((i) => hits.reduce((sum, hit) => sum + hit[i], 0) / hits.length);
+            const off = (hit) => Math.hypot(hit[0] - middle[0], hit[1] - middle[1]);
+            return hits.reduce((best, hit) => (off(hit) < off(best) ? hit : best));
+        }'''
+        def use_page(width, use=None):
+            page = browser.new_page(locale='en-GB', viewport={'width': width, 'height': 900 if width > 720 else 800}, has_touch=width < 720)
+            page.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+            page.on('pageerror', lambda e: errors.append(str(e)))
+            page.goto(URL)
+            page.evaluate(f'localStorage.setItem("woodworking-planner:project", {json.dumps(use_file)})')
+            page.reload()
+            expect(page.locator('#parts li')).to_have_count(8)
+            page.evaluate('([text, use]) => { localStorage.setItem("woodworking-planner:project", text); if (use) localStorage.setItem("woodworking-planner:use", use); }', [page.evaluate(USE_JOINS), use])
+            page.reload()
+            expect(page.locator('#hardware-rows tr')).not_to_have_count(0)
+            return page
+        used = use_page(1280)
+        use = used.locator('#use')
+        use_view = used.locator('.view')
+        use_hint = used.locator('#view-hint')
+        use_canvas = used.locator('#viewport canvas')
+        use_design = lambda: used.evaluate('JSON.stringify(woodworkingPlanner.project)')
+        use_joint = lambda kind: used.evaluate(f'woodworkingPlanner.project.joints.find((joint) => joint.kind === "{kind}").open')
+        use_stored = lambda: used.evaluate('localStorage.getItem("woodworking-planner:use")')
+        def use_drag(by):
+            spot = used.evaluate(GRAB_SPOT)
+            assert spot, 'the picked piece can’t be grabbed anywhere in the 3D view'
+            used.mouse.move(*spot)
+            used.mouse.down()
+            used.mouse.move(spot[0] + by[0], spot[1] + by[1], steps=10)
+            used.mouse.up()
+        def use_press(selector):
+            used.focus(selector)
+            used.keyboard.press('Enter')
+        def use_type(locator, text):
+            locator.focus()
+            used.keyboard.press('Control+a')
+            used.keyboard.type(text)
+        USE_ON = 'Use mode is on. Turn Use off to '
+        edit_hint = use_hint.inner_text()
+        expect(use).to_have_text('Use')
+        expect(use).to_have_attribute('aria-pressed', 'false')
+        expect(use_view).not_to_have_class(re.compile(r'\busing\b'))
+        assert use_stored() is None
+        pick_on(used, 'Side')
+        use.click()
+        expect(use).to_have_attribute('aria-pressed', 'true')
+        expect(use_view).to_have_class(re.compile(r'\busing\b'))
+        assert use_stored() == 'on'
+        expect(use_hint).to_have_text('Use mode · editing is off · pick a door or a drawer, then drag it to open it · drag anything else to turn the view')
+        expect(used.locator('#view-note')).to_have_text('Use mode on. Only doors and drawers move, and nothing can be changed.')
+        expect(use_canvas).to_have_attribute('aria-label', re.compile(r'\. Use mode: only doors and drawers move$'))
+        expect(used.locator('#use-note')).to_have_text('Use mode is on. Side stays where it is: dragging it turns the view. Nothing can be changed until you turn Use off.')
+        expect(used.locator('#move-help')).to_be_hidden()
+        look = lambda selector, name: used.evaluate(f'getComputedStyle(document.querySelector("{selector}")).{name}')
+        accent = used.evaluate('(() => { const probe = document.createElement("i"); probe.style.color = "var(--accent)"; document.body.append(probe); const color = getComputedStyle(probe).color; probe.remove(); return color; })()')
+        assert look('#use', 'backgroundColor') == accent and look('#view-hint', 'backgroundColor') == accent, 'Use mode does not show in the accent colour'
+        assert used.evaluate('getComputedStyle(document.querySelector(".view"), "::after").borderTopColor') == accent, 'the 3D view has no Use mode frame'
+        assert use_hint.evaluate('(hint) => hint.scrollWidth <= hint.clientWidth'), 'the Use mode strip is cut off at 1280'
+        used.reload()
+        expect(use).to_have_attribute('aria-pressed', 'true')
+        expect(use_view).to_have_class(re.compile(r'\busing\b'))
+        use_canvas.focus()
+        used.keyboard.press('u')
+        expect(use).to_have_attribute('aria-pressed', 'false')
+        expect(use_hint).to_have_text(edit_hint)
+        expect(used.locator('#view-note')).to_have_text('Use mode off.')
+        assert use_stored() == 'off'
+
+        pick_on(used, 'Stool')
+        use_canvas.focus()
+        used.keyboard.press('ArrowRight')
+        pick_on(used, 'Side')
+        side_spot = used.evaluate(GRAB_SPOT)
+        assert side_spot, 'the picked side can’t be grabbed outside Use mode'
+        design = use_design()
+        use_canvas.focus()
+        used.keyboard.press('U')
+        expect(use).to_have_attribute('aria-pressed', 'true')
+        assert used.evaluate(GRAB_SPOT) is None, 'a frame piece can be grabbed in Use mode'
+        used.wait_for_timeout(300)
+        before_turn = use_canvas.screenshot()
+        used.mouse.move(*side_spot)
+        used.mouse.down()
+        used.mouse.move(side_spot[0] - 160, side_spot[1] + 40, steps=10)
+        used.mouse.up()
+        used.wait_for_timeout(300)
+        assert use_canvas.screenshot() != before_turn, 'dragging a frame piece in Use mode did not turn the view'
+        assert use_design() == design, 'dragging a frame piece in Use mode changed the project'
+        used.click('.view-tools [data-view=iso]')
+
+        pick_on(used, 'Tray')
+        expect(use_hint).to_have_text('Use mode · editing is off · drag the picked piece to pull it out on its runners · drag anything else to turn the view')
+        expect(used.locator('#use-note')).to_contain_text('Tray still slides on its runners: drag it in the 3D view, or use Pulled out under Joints.')
+        expect(used.locator('#swing-help')).to_have_text('Drag this piece in the 3D view to pull it out on its runners. It stops at the first piece in its way.')
+        for by in [(0, 150), (0, -150)]:
+            use_drag(by)
+            if use_joint('runner'):
+                break
+        slid_out = use_joint('runner')
+        assert slid_out > 0 and slid_out % 10 == 0, f'dragging the tray in Use mode did not pull it out in 10 mm steps: {slid_out}'
+        expect(used.locator('#view-sel')).to_contain_text(f'pulled out {slid_out} mm')
+        expect(used.locator('#undo')).not_to_have_attribute('aria-disabled', 'true')
+        used.keyboard.press('Control+z')
+        assert use_joint('runner') == 0, 'undo did not push the tray back in'
+        assert use_design() == design
+        undo_off = f'{USE_ON}undo a change to the design.'
+        expect(used.locator('#undo')).to_have_attribute('aria-disabled', 'true')
+        expect(used.locator('#undo')).to_have_attribute('title', undo_off)
+        used.keyboard.press('Control+z')
+        expect(used.locator('#bar-note')).to_have_text(undo_off)
+        assert use_design() == design, 'undo in Use mode took back a move made before it was on'
+        used.keyboard.press('Control+Shift+z')
+        assert use_joint('runner') == slid_out, 'redo did not pull the tray out again'
+        expect(used.locator('#bar-note')).to_be_empty()
+        used.click('#undo')
+        assert use_joint('runner') == 0
+
+        pick_on(used, 'TSTAK box')
+        expect(used.locator('#use-note')).to_contain_text('TSTAK box still moves with Tray: drag it in the 3D view.')
+        for by in [(0, 150), (0, -150)]:
+            use_drag(by)
+            if use_joint('runner'):
+                break
+        assert use_joint('runner') > 0, 'dragging the box resting on the tray did not pull the tray out'
+        used.keyboard.press('Control+z')
+
+        pick_on(used, 'Door')
+        expect(use_hint).to_contain_text('drag the picked piece to swing it on its hinge')
+        expect(used.locator('#swing-help')).to_have_text('Drag this piece in the 3D view to swing it. It stops at the first piece in its way.')
+        for by in [(-200, 0), (200, 0), (0, 150), (0, -150)]:
+            use_drag(by)
+            if use_joint('hinge'):
+                break
+        assert use_joint('hinge') > 0, 'dragging the door in Use mode did not swing it'
+        used.keyboard.press('Control+z')
+        assert use_design() == design
+
+        pick_on(used, 'Shelf')
+        change_shelf = f'{USE_ON}change Shelf.'
+        length = used.locator('#editor [name=length]')
+        expect(length).to_have_attribute('aria-disabled', 'true')
+        expect(length).to_have_attribute('title', change_shelf)
+        use_type(length, '600')
+        expect(used.locator('#length-error')).to_have_text(change_shelf)
+        use_type(used.locator('#editor [name=name]'), 'Plank')
+        expect(used.locator('#name-error')).to_have_text(change_shelf)
+        used.locator('#editor [name=species]').focus()
+        used.keyboard.press('ArrowDown')
+        expect(used.locator('#editor-note')).to_have_text(change_shelf)
+        expect(used.locator('#editor [name=species]')).to_have_value('pine')
+        delete_shelf = f'{USE_ON}delete Shelf.'
+        expect(used.locator('#delete')).to_have_attribute('title', delete_shelf)
+        use_press('#delete')
+        expect(used.locator('#editor-note')).to_have_text(delete_shelf)
+        use_canvas.focus()
+        used.keyboard.press('Delete')
+        expect(used.locator('#editor-note')).to_have_text(delete_shelf)
+        used.keyboard.press('ArrowRight')
+        expect(used.locator('#editor-note')).to_have_text(f'{USE_ON}move Shelf.')
+        used.locator('#editor-note').evaluate(WATCH_NOTE)
+        used.keyboard.down('ArrowLeft')
+        used.keyboard.down('ArrowLeft')
+        used.keyboard.down('ArrowLeft')
+        used.keyboard.up('ArrowLeft')
+        used.wait_for_timeout(100)
+        assert used.evaluate('noteSeen.filter(Boolean).length') == 1, 'a held arrow key said why more than once in Use mode'
+        used.keyboard.press('r')
+        expect(used.locator('#editor-note')).to_have_text(f'{USE_ON}turn Shelf.')
+        expect(used.locator('.move-tools [data-rotate=y]')).to_have_attribute('title', f'{USE_ON}turn Shelf.')
+        expect(used.locator('#mode-floor')).to_have_attribute('aria-disabled', 'true')
+        use_press('#lock')
+        expect(used.locator('#editor-note')).to_have_text(f'{USE_ON}lock Shelf.')
+        use_press('#duplicate')
+        expect(used.locator('#editor-note')).to_have_text(f'{USE_ON}duplicate Shelf.')
+        expect(used.locator('#joint-add-open')).to_have_attribute('aria-disabled', 'true')
+        use_press('#joint-add-open')
+        expect(used.locator('#editor-note')).to_have_text(f'{USE_ON}add a joint.')
+        expect(used.locator('#joint-add')).to_be_hidden()
+        add_piece = f'{USE_ON}add a piece.'
+        expect(used.locator('#add')).to_have_attribute('title', add_piece)
+        use_press('#add')
+        expect(used.locator('#parts-note')).to_have_text(add_piece)
+        expect(used.locator('#parts li')).to_have_count(8)
+        use_press('.row.sel .row-acts .danger')
+        expect(used.locator('#parts-note')).to_have_text(delete_shelf)
+
+        use_card = lambda title: used.locator('#joints details.joint').filter(has=used.locator('summary .jn', has_text=title))
+        screws_card = use_card('Screws · to Batten left')
+        if screws_card.get_attribute('open') is None:
+            screws_card.locator('summary').click()
+        change_joint = f'{USE_ON}change this joint.'
+        use_type(screws_card.locator('[data-jf=count]'), '9')
+        expect(screws_card.locator('.joint-error')).to_have_text(change_joint)
+        screws_card.locator('[data-jf=glued]').focus()
+        used.keyboard.press('Space')
+        expect(screws_card.locator('.joint-error')).to_have_text(change_joint)
+        expect(screws_card.locator('[data-jf=glued]')).not_to_be_checked()
+        remove_screws = screws_card.locator('[data-jf-act=remove]')
+        expect(remove_screws).to_have_attribute('title', f'{USE_ON}remove this joint.')
+        remove_screws.focus()
+        used.keyboard.press('Enter')
+        expect(screws_card.locator('.joint-error')).to_have_text(f'{USE_ON}remove this joint.')
+        use_type(screws_card.locator('[data-jf=count]'), '9')
+        suggest_screws = screws_card.locator('[data-jf-act=suggest]')
+        expect(suggest_screws).to_be_visible()
+        expect(suggest_screws).to_have_attribute('title', change_joint)
+        suggest_screws.focus()
+        used.keyboard.press('Enter')
+        expect(screws_card.locator('.joint-error')).to_have_text(change_joint)
+        expect(screws_card.locator('.joint-said')).to_be_empty()
+        expect(screws_card.locator('[data-jf=count]')).to_have_value('9')
+        assert used.evaluate('woodworkingPlanner.project.joints.length') == 4
+
+        runners_card = use_card('Drawer runners · carries Tray')
+        runners_card.locator('summary').click()
+        expect(runners_card.locator('[data-jf=length]')).to_have_attribute('aria-disabled', 'true')
+        for control in ['input[data-jf=open][type=range]', 'input[data-jf=open]:not([type=range])', '[data-jf-act=open-full]', '[data-jf-act=close]']:
+            expect(runners_card.locator(control)).to_be_enabled()
+        runners_card.locator('[data-jf-act=open-full]').click()
+        assert use_joint('runner') == 300, f'Pull out fully did not work in Use mode: {use_joint("runner")}'
+        runners_card.locator('input[data-jf=open]:not([type=range])').fill('120')
+        assert use_joint('runner') == 120
+        runners_card.locator('input[data-jf=open][type=range]').focus()
+        used.keyboard.press('Home')
+        assert use_joint('runner') == 0, 'the Pulled out slider did not work in Use mode'
+        runners_card.locator('[data-jf-act=open-full]').click()
+        runners_card.locator('[data-jf-act=close]').click()
+        assert use_joint('runner') == 0
+
+        used.click('#view-plan')
+        change_plan = f'{USE_ON}change the cutting plan.'
+        use_type(used.locator('#kerf'), '5')
+        expect(used.locator('#kerf-error')).to_have_text(change_plan)
+        stock_add = used.locator('.stock-add').first
+        expect(stock_add).to_have_attribute('title', change_plan)
+        stock_add.focus()
+        used.keyboard.press('Enter')
+        expect(used.locator('.stock-note').first).to_have_text(change_plan)
+        expect(used.locator('.stock-sheet').first).to_be_visible()
+        used.locator('.stock-key button').first.click()
+        expect(used.locator('#parts li.sel')).to_have_count(1)
+        used.click('#view-list')
+        expect(used.locator('#cut-rows tr')).not_to_have_count(0)
+
+        for button, to in [('#new-project', 'start a new project'), ('#starter', 'load the example'), ('#open-file', 'open a file')]:
+            expect(used.locator(button)).to_have_attribute('title', f'{USE_ON}{to}.')
+            use_press(button)
+            expect(used.locator('#bar-note')).to_have_text(f'{USE_ON}{to}.')
+        use_type(used.locator('#project-name'), 'Renamed')
+        used.keyboard.press('Enter')
+        expect(used.locator('#bar-note')).to_have_text(f'{USE_ON}rename the project.')
+        expect(used.locator('#project-name')).to_have_value('Use rack')
+        with used.expect_download() as use_download:
+            used.click('#save-file')
+        assert use_download.value.suggested_filename == 'use-rack.woodplan.json'
+        expect(used.locator('#bar-note')).to_be_empty()
+        assert use_design() == design, 'something changed the project in Use mode'
+        expect(used.locator('#parts li')).to_have_count(8)
+        used.wait_for_timeout(300)
+        used.screenshot(path=str(HERE / 'use-1280.png'))
+
+        use.click()
+        expect(use).to_have_attribute('aria-pressed', 'false')
+        expect(use_view).not_to_have_class(re.compile(r'\busing\b'))
+        expect(use_hint).not_to_contain_text('Use mode')
+        expect(used.locator('#name-error')).to_be_empty()
+        assert use_design() == design, 'turning Use off changed the project'
+        pick_on(used, 'Shelf')
+        expect(used.locator('#use-note')).to_be_hidden()
+        expect(used.locator('#move-help')).to_be_visible()
+        for selector in ['#editor [name=length]', '#delete', '#add', '#joint-add-open', '#new-project', '#mode-floor', '.move-tools [data-rotate=y]']:
+            expect(used.locator(selector)).not_to_have_attribute('aria-disabled', 'true')
+        expect(used.locator('#mode-floor')).to_have_attribute('title', 'Dragging slides the board along the floor (hold Shift to lift instead)')
+        expect(used.locator('#lock')).to_have_attribute('title', 'Stop this board from being moved, rotated, resized or deleted')
+        pick_on(used, 'Stool')
+        used.locator('#editor [name=length]').fill('320')
+        assert used.evaluate('woodworkingPlanner.project.parts.find((part) => part.name === "Stool").length') == 320, 'editing did not come back after Use mode'
+        used.evaluate('localStorage.clear()')
+        used.close()
+
+        for width in (360, 320):
+            handy = use_page(width, use='on')
+            handy_use = handy.locator('#use')
+            expect(handy_use).to_have_attribute('aria-pressed', 'true')
+            expect(handy_use).to_be_in_viewport()
+            expect(handy.locator('#view-hint')).to_be_visible()
+            assert handy.locator('#view-hint').inner_text() == 'Use mode · editing is off', handy.locator('#view-hint').inner_text()
+            overlapping = handy.evaluate('''(() => {
+                const boxes = [...document.querySelectorAll(".view-tools, .move-tools .tool-group, #view-hint")].map((node) => node.getBoundingClientRect());
+                return boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)).length;
+            })()''')
+            assert overlapping == 0, f'at {width} px the Use toggle, the tools or the Use mode strip overlap'
+            assert handy.evaluate('document.documentElement.scrollWidth') <= width, f'at {width} px Use mode scrolls sideways'
+            pick_on(handy, 'Tray')
+            chip_clear = handy.evaluate('document.querySelector("#view-sel").getBoundingClientRect().bottom <= document.querySelector("#view-hint").getBoundingClientRect().top')
+            assert chip_clear, f'at {width} px the picked piece’s chip covers the Use mode strip'
+            handy.focus('#add-phone')
+            handy.keyboard.press('Enter')
+            expect(handy.locator('#parts-note')).to_have_text('Use mode is on. Turn Use off to add a piece.')
+            handy.click('.tabs [data-tab=edit]')
+            expect(handy.locator('#use-note')).to_be_visible()
+            assert handy.evaluate('document.documentElement.scrollWidth') <= width, f'at {width} px the Edit tab scrolls sideways in Use mode'
+            handy.click('#menu-toggle')
+            handy.focus('#new-project')
+            handy.keyboard.press('Enter')
+            bar_note = handy.locator('#bar-note')
+            expect(bar_note).to_have_text('Use mode is on. Turn Use off to start a new project.')
+            expect(bar_note).to_be_in_viewport()
+            assert handy.evaluate('document.documentElement.scrollWidth') <= width, f'at {width} px a refusal in the top bar scrolls sideways'
+            handy.wait_for_timeout(300)
+            handy.screenshot(path=str(HERE / f'use-{width}.png'))
+            handy.click('.tabs [data-tab=cut]')
+            expect(bar_note).to_be_empty()
+            assert handy.evaluate('document.documentElement.scrollWidth') <= width, f'at {width} px the Cut list tab scrolls sideways in Use mode'
+            handy_use.tap()
+            expect(handy_use).to_have_attribute('aria-pressed', 'false')
+            expect(handy.locator('#view-hint')).to_be_hidden()
+            assert handy.evaluate('localStorage.getItem("woodworking-planner:use")') == 'off'
+            handy.evaluate('localStorage.clear()')
+            handy.close()
         browser.close()
 finally:
     server.terminate()
