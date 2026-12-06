@@ -1276,7 +1276,7 @@ function jointTitle(joint, part) {
   if (joint.kind === 'dado') return goesIn ? `Dado · into ${other}` : `Dado · houses ${other}`;
   if (joint.kind === 'tenon') return goesIn ? `Mortise and tenon · into ${other}` : `Mortise and tenon · takes ${other}`;
   if (joint.kind === 'pocketScrews') return goesIn ? `Pocket screws · into ${other}` : `Pocket screws · from ${other}`;
-  if (joint.kind === 'shelfPins') return goesIn ? `Shelf pins · rests on ${other}` : `Shelf pins · carry ${other}`;
+  if (joint.kind === 'shelfPins') return goesIn ? `Shelf pins · rests on ${other}` : `Shelf pins · carries ${other}`;
   return `${JOINT_KINDS[joint.kind]} · to ${other}`;
 }
 
