@@ -917,7 +917,7 @@ function fixedPath(project, from, to, skip) {
     const current = queue.shift();
     if (current === to) break;
     for (const joint of jointsOf(project)) {
-      if (joint === skip || !fixes(joint)) continue;
+      if (joint === skip || joint.kind === 'magnet') continue;
       const other = joint.part === current ? joint.to : joint.to === current ? joint.part : null;
       if (other && !previous.has(other)) {
         previous.set(other, { from: current, joint });
@@ -1273,6 +1273,15 @@ function orderedPair(project, kind, partId, toId) {
   if (!touch) return [partId, toId];
   if (kind === 'rests') return touch.axis === 'y' && touch.sign < 0 ? [toId, partId] : [partId, toId];
   return thicknessAxis(part) === touch.axis && thicknessAxis(to) !== touch.axis ? [toId, partId] : [partId, toId];
+}
+
+export function orderCatches(project) {
+  const joints = jointsOf(project).map((joint) => {
+    if (joint.kind !== 'magnet') return joint;
+    const [part, to] = orderedPair(project, joint.kind, joint.part, joint.to);
+    return { ...joint, part, to };
+  });
+  return { ...project, joints };
 }
 
 export function pocketThicknesses(project, joint) {

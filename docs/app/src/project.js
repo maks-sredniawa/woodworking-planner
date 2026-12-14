@@ -1,5 +1,5 @@
 import { legacyPose, makePart, newId, partFromFile, roundMm } from './model.js';
-import { JOINT_FIELDS, JOINT_FIELD_DEFAULTS, JOINT_KINDS, jointFieldValue, movesOn, openLimit } from './joints.js';
+import { JOINT_FIELDS, JOINT_FIELD_DEFAULTS, JOINT_KINDS, jointFieldValue, movesOn, openLimit, orderCatches } from './joints.js';
 import { cuttingFromFile, cuttingToFile, newCutting } from './cutplan.js';
 import { exactMm } from './format.js';
 
@@ -61,7 +61,7 @@ export function parseProject(text) {
   const joints = Array.isArray(data.joints) ? data.joints.map((raw, index) => jointFromFile(raw, index, parts, earlier)) : [];
   const name = typeof data.name === 'string' && data.name.trim() ? data.name.slice(0, 80) : 'Untitled project';
   const cutting = cuttingFromFile(data.cutting);
-  return { name, parts, joints, cutting };
+  return orderCatches({ name, parts, joints, cutting });
 }
 
 const METRIC_SHELF = { sheet: 18, back: 6, depth: 244, width: 800, height: 1000 };
