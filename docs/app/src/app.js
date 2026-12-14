@@ -325,10 +325,10 @@ function setUse(on, origin) {
   announce($('view-note'), on ? 'Use mode on. Only doors and drawers move, and nothing can be changed.' : 'Use mode off.');
 }
 
-let guide = { project: null, steps: [] };
+let guide = { project: null, units: null, steps: [] };
 
 function guideSteps() {
-  if (guide.project !== project) guide = { project, steps: buildSteps(project) };
+  if (guide.project !== project || guide.units !== units().id) guide = { project, units: units().id, steps: buildSteps(project) };
   return guide.steps;
 }
 
@@ -353,6 +353,7 @@ function setBuild(on, origin) {
     showRefusal(`Finish the drag first to turn Build ${on ? 'on' : 'off'}.`, origin);
     return;
   }
+  const from = document.activeElement;
   buildOn = on;
   if (on) buildAt = 0;
   if (on) {
@@ -363,7 +364,14 @@ function setBuild(on, origin) {
     }
   }
   render();
+  keepFocusThroughBuild(from);
   announce($('view-note'), on ? `Build guide on. Nothing can be changed. ${stepSay(currentStep())}` : 'Build guide off.');
+}
+
+function keepFocusThroughBuild(from) {
+  if (!from || from === document.body || (document.activeElement === from && from.isConnected && visible(from))) return;
+  const place = buildOn ? $('steps').querySelector('.sel button') : rowMain(selectedId);
+  (place && visible(place) ? place : $('build')).focus();
 }
 
 function goStep(index) {
@@ -410,10 +418,11 @@ function renderBuild() {
   $('step-nav').hidden = !buildOn;
   $('build-bar').hidden = !buildOn;
   $('step-card').hidden = !step;
-  for (const id of ['step-prev', 'bar-step-prev']) $(id).disabled = !step || buildAt === 0;
-  for (const id of ['step-next', 'bar-step-next']) $(id).disabled = !step || buildAt === steps.length - 1;
+  for (const id of ['step-prev', 'bar-step-prev']) $(id).setAttribute('aria-disabled', String(!step || buildAt === 0));
+  for (const id of ['step-next', 'bar-step-next']) $(id).setAttribute('aria-disabled', String(!step || buildAt === steps.length - 1));
   $('bar-step-of').textContent = step ? `${step.number} of ${steps.length}` : '';
   if (!buildOn) return;
+  const stepFocused = $('steps').contains(document.activeElement);
   $('steps').replaceChildren(
     ...steps.map((each, index) => {
       const li = element('li', `row${index === buildAt ? ' sel' : ''}`);
@@ -433,6 +442,7 @@ function renderBuild() {
     }),
   );
   $('steps').querySelector('.sel')?.scrollIntoView?.({ block: 'nearest' });
+  if (stepFocused) $('steps').querySelector('.sel button')?.focus();
   if (!step) return;
   const bench = step.bench && `Build this part on its own, away from the rest: ${step.bench} and what joins it.`;
   showText($('step-bench'), bench || '');
@@ -963,8 +973,9 @@ function renderParts() {
   if (focusKey) restoreListFocus(focusKey);
 }
 
+const rowMain = (id) => $(`part-${id}`)?.querySelector('.row-main');
+
 function restoreListFocus(focusKey) {
-  const rowMain = (id) => $(`part-${id}`)?.querySelector('.row-main');
   const [, partId] = focusKey.split(':');
   const target = $('parts').querySelector(`[data-focus="${focusKey}"]`) ?? rowMain(selectedId) ?? rowMain(partId);
   target?.focus();

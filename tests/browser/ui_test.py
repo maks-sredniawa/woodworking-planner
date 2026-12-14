@@ -5940,7 +5940,7 @@ try:
         expect(guide.locator('#part-count')).to_have_text(str(count))
         expect(guide.locator('#editor-title')).to_have_text(f'Step 1 of {count}')
         expect(guide.locator('#step-lines li >> nth=0')).to_have_text(re.compile(r'^Lay .+ on a flat, clean surface\.$'))
-        expect(guide.locator('#step-prev')).to_be_disabled()
+        expect(guide.locator('#step-prev')).to_have_attribute('aria-disabled', 'true')
         first = guide.evaluate('woodworkingPlanner.drawn().pieces')
         assert len(first) == 1 and first[0]['fresh'], f'step 1 does not show only its one highlighted piece: {first}'
         guide.click('#step-next')
@@ -5952,16 +5952,51 @@ try:
         guide.focus('#viewport canvas')
         guide.keyboard.press('End')
         expect(guide.locator('#editor-title')).to_have_text(f'Step {count} of {count}')
-        expect(guide.locator('#step-next')).to_be_disabled()
+        expect(guide.locator('#step-next')).to_have_attribute('aria-disabled', 'true')
         assert len(guide.evaluate('woodworkingPlanner.drawn().pieces')) == 7, 'the last step does not show the whole bookshelf'
         guide.keyboard.press('ArrowLeft')
         expect(guide.locator('#editor-title')).to_have_text(f'Step {count - 1} of {count}')
         guide.keyboard.press('Home')
         expect(guide.locator('#editor-title')).to_have_text(f'Step 1 of {count}')
+        on_current_step = "document.activeElement.closest('#steps li.sel') !== null"
+        guide.focus('#steps li >> nth=1 >> button')
+        guide.keyboard.press('Enter')
+        expect(guide.locator('#editor-title')).to_have_text(f'Step 2 of {count}')
+        assert guide.evaluate(on_current_step), 'Enter on a step row drops focus to the page'
+        guide.keyboard.press('ArrowRight')
+        expect(guide.locator('#editor-title')).to_have_text(f'Step 3 of {count}')
+        assert guide.evaluate(on_current_step), 'an arrow key in the step list drops focus to the page'
+        guide.focus('#step-next')
+        for _ in range(count - 3):
+            guide.keyboard.press('Enter')
+        expect(guide.locator('#editor-title')).to_have_text(f'Step {count} of {count}')
+        expect(guide.locator('#step-next')).to_have_attribute('aria-disabled', 'true')
+        assert guide.evaluate("document.activeElement.id") == 'step-next', 'Next loses focus on the last step'
+        guide.keyboard.press('Enter')
+        expect(guide.locator('#editor-title')).to_have_text(f'Step {count} of {count}')
+        guide.focus('#step-prev')
+        for _ in range(count - 1):
+            guide.keyboard.press('Enter')
+        expect(guide.locator('#editor-title')).to_have_text(f'Step 1 of {count}')
+        assert guide.evaluate("document.activeElement.id") == 'step-prev', 'Prev loses focus on the first step'
+        all_cards = '''() => [...document.querySelectorAll('#steps li button')].map((button) => {
+            button.click();
+            return document.getElementById('step-card').innerText;
+        })'''
+        in_mm = guide.evaluate(all_cards)
+        guide.select_option('#units', 'in16')
+        expect(guide.locator('#build')).to_have_attribute('aria-pressed', 'true')
+        switched = guide.evaluate(all_cards)
+        guide.reload()
+        guide.click('#build')
+        fresh = guide.evaluate(all_cards)
+        assert switched != in_mm and switched == fresh, f'build steps keep the old units after switching to inches: {switched} against {fresh}'
+        guide.select_option('#units', 'mm')
         guide.click(f'#steps li >> nth={count - 1} >> button')
         expect(guide.locator('#steps li.sel')).to_have_count(1)
         expect(guide.locator(f'#steps li >> nth={count - 1}')).to_have_class(re.compile(r'\bsel\b'))
-        guide.click('#new-project')
+        guide.focus('#new-project')
+        guide.keyboard.press('Enter')
         expect(guide.locator('#bar-note')).to_have_text('Build mode is on. Turn Build off to start a new project.')
         expect(guide.locator('#parts li')).to_have_count(7)
         guide.click('#use')
@@ -5976,6 +6011,13 @@ try:
         expect(guide.locator('#editor-title')).to_have_text('Selected piece')
         expect(guide.locator('#parts')).to_be_visible()
         assert len(guide.evaluate('woodworkingPlanner.drawn().pieces')) == 7
+        guide.focus('#parts li >> nth=2 >> .row-main')
+        guide.keyboard.press('b')
+        expect(guide.locator('#build')).to_have_attribute('aria-pressed', 'true')
+        assert guide.evaluate(on_current_step), 'B on a Parts row hides the row and drops focus to the page'
+        guide.keyboard.press('b')
+        expect(guide.locator('#build')).to_have_attribute('aria-pressed', 'false')
+        assert guide.evaluate("document.activeElement !== document.body && document.activeElement.checkVisibility()"), 'B in the step list hides the list and drops focus to the page'
         guide.close()
 
         handy = browser.new_page(locale='en-GB', viewport={'width': 360, 'height': 760}, has_touch=True)
