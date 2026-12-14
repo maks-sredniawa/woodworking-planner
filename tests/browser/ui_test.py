@@ -6025,6 +6025,27 @@ try:
         guide.click('#build-reset')
         expect(guide.locator('#build-reset')).to_be_hidden()
         assert 'buildMoves' not in guide.evaluate('JSON.parse(localStorage.getItem("woodworking-planner:project"))')
+        guide.click('#steps li >> nth=0 >> button')
+        lone = guide.locator('#step-piece-rows button[data-move="1"] >> nth=0').get_attribute('data-piece')
+        guide.locator('#step-piece-rows button[data-move="1"] >> nth=0').click()
+        expect(guide.locator('#steps li')).to_have_count(count - 1)
+        expect(guide.locator('#editor-title')).to_have_text(f'Step 1 of {count - 1}')
+        earlier = guide.locator('#step-piece-rows button[data-move="-1"]')
+        joined = guide.evaluate('(id) => [...document.querySelectorAll(\'#step-piece-rows button[data-move="-1"]\')].map((button) => [button.dataset.piece === id, button.disabled])', lone)
+        assert joined.count([True, False]) == 1 and all(off for own, off in joined if not own), f'Earlier step in the first visible step does not match the steps on screen: {joined}'
+        earlier.and_(guide.locator(f'[data-piece="{lone}"]')).click()
+        expect(guide.locator('#steps li')).to_have_count(count)
+        expect(guide.locator('#editor-title')).to_have_text(f'Step 1 of {count}')
+        expect(guide.locator('#build-reset')).to_be_hidden()
+        guide.evaluate('''async (id) => {
+            const { serialize } = await import('./src/project.js');
+            localStorage.setItem('woodworking-planner:project', serialize({ ...woodworkingPlanner.project, buildMoves: { [id]: -1 } }));
+        }''', lone)
+        guide.reload()
+        guide.click('#build')
+        assert len(guide.evaluate('JSON.parse(localStorage.getItem("woodworking-planner:project")).buildMoves')) == 1
+        expect(guide.locator('#steps li')).to_have_count(count)
+        expect(guide.locator('#build-reset')).to_be_hidden()
         guide.focus('#step-prev')
         guide.click('#steps li >> nth=0 >> button')
         guide.focus('#step-prev')
