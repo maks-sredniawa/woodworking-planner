@@ -1173,7 +1173,7 @@ try:
         pick(framed, 'Rail')
         framed.click('#joint-add-open')
         groups = framed.evaluate('[...document.querySelectorAll("#joint-kind optgroup")].map((g) => [g.label, [...g.children].map((o) => o.textContent)])')
-        assert groups == [['Fixings', ['Screws', 'Nails', 'Pocket screws', 'Shelf pins', 'Glue', 'Rests on (no fixing)']], ['Plates and brackets', ['Angle bracket', 'Mending plate', 'Corner plate']], ['Cut joints', ['Dado', 'Mortise and tenon', 'Dowels']], ['Moving', ['Hinge', 'Drawer runners']]], groups
+        assert groups == [['Fixings', ['Screws', 'Nails', 'Pocket screws', 'Shelf pins', 'Glue', 'Rests on (no fixing)']], ['Plates and brackets', ['Angle bracket', 'Mending plate', 'Corner plate']], ['Cut joints', ['Dado', 'Mortise and tenon', 'Dowels']], ['Moving', ['Hinge', 'Drawer runners', 'Magnetic catch']]], groups
         expect(framed.locator('#joint-kind')).to_have_value('screws')
         framed.select_option('#joint-kind', 'pocketScrews')
         framed.select_option('#joint-other', label='Stile')
@@ -1354,7 +1354,7 @@ try:
             framed.click('#save-file')
         saved = HERE / 'framed.json'
         download.value.save_as(saved)
-        assert json.loads(saved.read_text())['version'] == 12
+        assert json.loads(saved.read_text())['version'] == 13
         framed.click('#new-project')
         framed.set_input_files('#file-input', str(saved))
         saved.unlink()
@@ -1406,12 +1406,18 @@ try:
 
         butt_kinds = ['screws', 'nails', 'pocketScrews', 'shelfPins', 'glue', 'rests', 'bracket', 'dado', 'tenon', 'dowels']
         every_kind = [(f'{kind} rail', kind, f'{kind} leg') for kind in butt_kinds] + [
-            ('Far rail', 'mendingPlate', 'Rail'), ('Top rail', 'cornerPlate', 'Stile'), ('Door', 'hinge', 'Side'), ('Drawer', 'runner', 'Drawer shelf')]
-        every_part = json.dumps({**json.loads(frame), 'name': 'Every joint', 'parts': json.loads(frame)['parts'] + [
+            ('Far rail', 'mendingPlate', 'Rail'), ('Top rail', 'cornerPlate', 'Stile'), ('Door', 'hinge', 'Side'), ('Drawer', 'runner', 'Drawer shelf'),
+            ('Catch post', 'magnet', 'Arm')]
+        every_parts = json.loads(frame)['parts'] + [
             part for at, kind in enumerate(butt_kinds, 5) for part in (
                 piece(f'{kind} leg', 700, 45, '+y+z+x', thickness=45, z=at * 200),
                 piece(f'{kind} rail', 600, 80, '+x+y+z', thickness=24, x=45, y=600, z=at * 200 + 10))] + [
-            piece('Drawer shelf', 508, 340, '+x-z+y', x=2000), piece('Drawer', 446, 330, '+x-z+y', thickness=12, x=2031, y=18)]})
+            piece('Drawer shelf', 508, 340, '+x-z+y', x=2000), piece('Drawer', 446, 330, '+x-z+y', thickness=12, x=2031, y=18),
+            piece('Arm post', 600, 45, '+y+z+x', thickness=45, x=3000), piece('Arm', 300, 45, '+x+y+z', x=3045, y=500),
+            piece('Catch post', 600, 45, '+y+z+x', thickness=45, x=3345)]
+        arm_hinge = {'kind': 'hinge', 'part': len(every_parts) - 2, 'to': len(every_parts) - 3, 'hingeType': 'butt', 'edge': '+z', 'open': 0,
+                     'count': 2, 'size': 50, 'screwsEach': 4, 'screwDiameter': 3.5, 'screwLength': 16, 'opensTo': 180}
+        every_part = json.dumps({**json.loads(frame), 'name': 'Every joint', 'parts': every_parts, 'joints': [arm_hinge]})
         JOIN_EVERY_KIND = f'''Promise.all([import("./src/joints.js"), import("./src/project.js")]).then(([{{ joinParts }}, {{ serialize }}]) => {{
             const id = (name) => woodworkingPlanner.project.parts.find((part) => part.name === name).id;
             let project = woodworkingPlanner.project;
@@ -1455,6 +1461,58 @@ try:
             assert uneven == [], f'at {width} px these joint cards have fields in one row at different heights: {uneven}'
             aligned.evaluate('localStorage.clear()')
             aligned.close()
+
+        catch_cabinet = json.dumps({'format': 'woodworking-planner', 'version': 12, 'name': 'Catch cabinet', 'parts': [
+            piece('Left side', 1000, 244, '+y+z+x'), piece('Right side', 1000, 244, '+y+z+x', x=382), piece('Door', 800, 400, '+y-x+z', z=244)], 'joints': [
+            {'kind': 'hinge', 'part': 2, 'to': 0, 'hingeType': 'butt', 'edge': '-x', 'open': 0, 'count': 2, 'size': 75, 'screwsEach': 6,
+             'screwDiameter': 3.5, 'screwLength': 16, 'opensTo': 180, 'stops': True}]})
+        held = stored_page(1280, catch_cabinet)
+        held_row = lambda name: held.locator('#parts li').filter(has=held.locator('.nm', has_text=re.compile(f'^{name}$')))
+        door_open = lambda: held.evaluate('woodworkingPlanner.project.joints.find((j) => j.kind === "hinge").open')
+        def unfold(card):
+            if card.get_attribute('open') is None:
+                card.locator('summary').click()
+            expect(card).to_have_attribute('open', '')
+        pick(held, 'Door')
+        held.click('#joint-add-open')
+        held.select_option('#joint-kind', 'magnet')
+        held.select_option('#joint-other', label='Right side')
+        expect(held.locator('#joint-add-note')).to_have_text('The magnet goes on Right side and holds Door shut when it closes.')
+        held.click('#joint-add-ok')
+        catch_card = held.locator('#joints details.joint').filter(has=held.locator('summary .jn', has_text='Magnetic catch'))
+        hinge_card = held.locator('#joints details.joint').filter(has=held.locator('summary .jn', has_text='Hinge'))
+        expect(catch_card.locator('summary .jn')).to_have_text('Magnetic catch · on Right side')
+        expect(catch_card.locator('summary .dim')).to_have_text('1 × 3 kg')
+        expect(catch_card.locator('[data-live]')).to_have_text('Holding: Door is closed.')
+        expect(catch_card.locator('[data-jf=force]')).to_have_value('3')
+        catch_rows = held.evaluate('[...document.querySelectorAll("#hardware-rows tr")].map((tr) => [...tr.children].slice(0, 3).map((td) => td.textContent).join(" | "))')
+        assert '1 × | Magnetic catch | 3 kg' in catch_rows and '2 × | Screw | 3 × 12' in catch_rows, catch_rows
+        expect(held.locator('#parts li .warn')).to_have_count(0)
+        expect(held_row('Door').locator('.tag')).to_have_text('Swings on Left side')
+        unfold(hinge_card)
+        hinge_card.locator('input[type=number][data-jf=open]').fill('40')
+        held.wait_for_function('woodworkingPlanner.project.joints.find((j) => j.kind === "hinge").open === 40')
+        expect(catch_card.locator('[data-live]')).to_have_text('Not holding: Door is open 40°.')
+        hinge_card.locator('[data-jf-act=open-full]').click()
+        assert door_open() == 180, f'the catch kept the door from swinging fully open: {door_open()}'
+        expect(hinge_card.locator('.joint-body > .warn')).to_be_empty()
+        expect(held.locator('#view-sel')).to_have_text('Door · open 180°')
+        expect(held.locator('#parts li .warn')).to_have_count(0)
+        hinge_card.locator('[data-jf-act=close]').click()
+        assert door_open() == 0
+        pick(held, 'Right side')
+        expect(held.locator('#joints details.joint summary .jn')).to_have_text(['Magnetic catch · holds Door shut'])
+        held.click('#use')
+        held_force = held.locator('#joints [data-jf=force]')
+        expect(held_force).to_have_attribute('aria-disabled', 'true')
+        expect(held_force).to_have_attribute('title', 'Use mode is on. Turn Use off to change this joint.')
+        held.click('#use')
+        pick(held, 'Door')
+        unfold(hinge_card)
+        hinge_card.locator('[data-jf-act=remove]').click()
+        expect(held.locator('#parts li').filter(has_text='Catch needs a hinged piece').locator('.nm')).to_have_text(['Right side', 'Door'])
+        held.evaluate('localStorage.clear()')
+        held.close()
 
         drawer_slot = json.dumps({'format': 'woodworking-planner', 'version': 9, 'name': 'Drawer slot', 'joints': [], 'parts': [
             piece('Shelf', 508, 340, '+x-z+y'), piece('Tray', 446, 330, '+x-z+y', thickness=12, x=31, y=18, z=10),
@@ -2519,7 +2577,7 @@ try:
         download.value.save_as(planned)
         saved_plan = json.loads(planned.read_text())
         planned.unlink()
-        assert saved_plan['version'] == 12 and saved_plan['cutting']['kerf'] == 0, saved_plan.get('cutting')
+        assert saved_plan['version'] == 13 and saved_plan['cutting']['kerf'] == 0, saved_plan.get('cutting')
         assert all('grain' in part for part in saved_plan['parts'])
         planner.click('#view-list')
         expect(planner.locator('#plan')).to_be_hidden()
@@ -2659,7 +2717,7 @@ try:
         download.value.save_as(listed_file)
         listed = json.loads(listed_file.read_text())
         listed_file.unlink()
-        assert listed['version'] == 12 and listed['cutting']['stock']['pine:18'] == [
+        assert listed['version'] == 13 and listed['cutting']['stock']['pine:18'] == [
             {'length': 3000, 'width': 194, 'own': False}, {'length': 2000, 'width': 400, 'own': False},
             {'length': 2400, 'width': 94, 'own': False}, {'length': 2500, 'width': 194, 'own': True}], listed['cutting']
         stocked.reload()
