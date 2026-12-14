@@ -215,6 +215,24 @@ test('a hinge cannot swing when the door is also fixed to the frame through anot
   assert.deepEqual(worldBounds(state, leaf.id).min, { x: 0, y: 0, z: 244 });
 });
 
+test('a hinge held to its frame through another hinge says held, and names every piece on the way', () => {
+  const left = side({ name: 'Left side' });
+  const right = side({ name: 'Right side', x: 382 });
+  const top = makePart({ name: 'Top', length: 364, width: 244, thickness: 18, pose: legacyPose('xzy'), x: 18, y: 982 });
+  const one = door({ name: 'Door 1', width: 200 });
+  const two = door({ name: 'Door 2', width: 200, x: 200 });
+  let state = project([left, right, top, one, two]);
+  const hinge = (leaf, frame) => {
+    const made = joinParts(state, 'hinge', leaf.id, frame.id);
+    state = made.project;
+    return made.joint;
+  };
+  hinge(one, left);
+  const second = hinge(two, right);
+  for (const [a, b, kind] of [[top, left, 'screws'], [top, right, 'screws'], [one, two, 'glue']]) state = joinParts(state, kind, a.id, b.id).project;
+  assert.equal(jointProblem(state, second.id), 'Can’t swing: Door 2 is also held to Right side through Door 1 and Left side and Top.');
+});
+
 test('turning a piece of an assembly turns the whole assembly about its footprint, hinge and all', () => {
   const { project: closed, joint } = hung();
   const open = updateJoint(closed, joint.id, 'open', 40);

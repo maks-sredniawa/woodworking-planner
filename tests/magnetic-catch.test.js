@@ -199,3 +199,15 @@ test('a catch is saved at format version 13 and opens again, and a bad force is 
   data.joints[1].force = 0;
   assert.throws(() => parseProject(JSON.stringify(data)), /Joint 2 has an invalid force\./);
 });
+
+test('a file with the catch’s pieces swapped opens with the door as the part again', () => {
+  const { project, door, right } = caught();
+  const data = JSON.parse(serialize(project));
+  const saved = data.joints[1];
+  [saved.part, saved.to] = [saved.to, saved.part];
+  const loaded = parseProject(JSON.stringify(data));
+  const index = (id) => project.parts.findIndex((part) => part.id === id);
+  const reopened = loaded.joints.find((each) => each.kind === 'magnet');
+  assert.deepEqual([reopened.part, reopened.to], [loaded.parts[index(door.id)].id, loaded.parts[index(right.id)].id]);
+  assert.equal(jointProblem(loaded, reopened.id), null);
+});
