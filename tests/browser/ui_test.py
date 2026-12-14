@@ -1354,7 +1354,7 @@ try:
             framed.click('#save-file')
         saved = HERE / 'framed.json'
         download.value.save_as(saved)
-        assert json.loads(saved.read_text())['version'] == 13
+        assert json.loads(saved.read_text())['version'] == 14
         framed.click('#new-project')
         framed.set_input_files('#file-input', str(saved))
         saved.unlink()
@@ -2577,7 +2577,7 @@ try:
         download.value.save_as(planned)
         saved_plan = json.loads(planned.read_text())
         planned.unlink()
-        assert saved_plan['version'] == 13 and saved_plan['cutting']['kerf'] == 0, saved_plan.get('cutting')
+        assert saved_plan['version'] == 14 and saved_plan['cutting']['kerf'] == 0, saved_plan.get('cutting')
         assert all('grain' in part for part in saved_plan['parts'])
         planner.click('#view-list')
         expect(planner.locator('#plan')).to_be_hidden()
@@ -2717,7 +2717,7 @@ try:
         download.value.save_as(listed_file)
         listed = json.loads(listed_file.read_text())
         listed_file.unlink()
-        assert listed['version'] == 13 and listed['cutting']['stock']['pine:18'] == [
+        assert listed['version'] == 14 and listed['cutting']['stock']['pine:18'] == [
             {'length': 3000, 'width': 194, 'own': False}, {'length': 2000, 'width': 400, 'own': False},
             {'length': 2400, 'width': 94, 'own': False}, {'length': 2500, 'width': 194, 'own': True}], listed['cutting']
         stocked.reload()
@@ -6007,6 +6007,29 @@ try:
         fresh = guide.evaluate(all_cards)
         assert switched != in_mm and switched == fresh, f'build steps keep the old units after switching to inches: {switched} against {fresh}'
         guide.select_option('#units', 'mm')
+        guide.click('#steps li >> nth=1 >> button')
+        expect(guide.locator('#editor-title')).to_have_text(f'Step 2 of {count}')
+        expect(guide.locator('#build-reset')).to_be_hidden()
+        moving = guide.locator('#step-piece-rows tr >> nth=0 >> td >> nth=0').inner_text().split('\n')[0]
+        expect(guide.locator('#step-piece-rows button[data-move="-1"] >> nth=0')).to_be_enabled()
+        guide.locator('#step-piece-rows button[data-move="1"] >> nth=0').click()
+        expect(guide.locator('#editor-title')).to_have_text(f'Step 3 of {count}')
+        expect(guide.locator('#view-note')).to_have_text(f'{moving} is now in step 3 of {count}.')
+        assert guide.evaluate('document.activeElement.dataset.move') == '1', 'focus does not follow the moved piece'
+        expect(guide.locator('#build-reset')).to_be_visible()
+        assert len(guide.evaluate('JSON.parse(localStorage.getItem("woodworking-planner:project")).buildMoves')) == 1
+        guide.keyboard.press('Control+z')
+        expect(guide.locator('#build-reset')).to_be_hidden()
+        guide.keyboard.press('Control+Shift+z')
+        expect(guide.locator('#build-reset')).to_be_visible()
+        guide.click('#build-reset')
+        expect(guide.locator('#build-reset')).to_be_hidden()
+        assert 'buildMoves' not in guide.evaluate('JSON.parse(localStorage.getItem("woodworking-planner:project"))')
+        guide.focus('#step-prev')
+        guide.click('#steps li >> nth=0 >> button')
+        guide.focus('#step-prev')
+        guide.keyboard.press('Enter')
+        expect(guide.locator('#view-note')).to_have_text('This is the first step.')
         guide.click(f'#steps li >> nth={count - 1} >> button')
         expect(guide.locator('#steps li.sel')).to_have_count(1)
         expect(guide.locator(f'#steps li >> nth={count - 1}')).to_have_class(re.compile(r'\bsel\b'))

@@ -378,7 +378,10 @@ function goStep(index) {
   const steps = guideSteps();
   if (!buildOn || !steps.length) return;
   const next = Math.max(0, Math.min(index, steps.length - 1));
-  if (next === buildAt) return;
+  if (next === buildAt) {
+    if (index !== buildAt) announce($('view-note'), index < buildAt ? 'This is the first step.' : `This is the last step: ${stepOf(currentStep())}.`);
+    return;
+  }
   buildAt = next;
   render();
   announce($('view-note'), stepSay(currentStep()));
