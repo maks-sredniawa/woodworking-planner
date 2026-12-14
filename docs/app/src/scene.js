@@ -16,6 +16,7 @@ const VIEWS = {
 const THEMES = {
   light: { background: 0xe6e9ec, gridMajor: 0xbcc3ca, gridMinor: 0xd3d8dd, select: 0x0f766e },
   dark: { background: 0x16191c, gridMajor: 0x363d44, gridMinor: 0x262b30, select: 0x2dd4bf },
+  print: { background: 0xffffff, gridMajor: 0xffffff, gridMinor: 0xffffff, select: 0x2b1d0e },
 };
 const STEEL = 0xc4cbd2;
 const WOOD_EDGE = 0x3b2a1a;
@@ -478,6 +479,47 @@ export function createScene(container, { onSelect, onDrag, dragKind }) {
     paintSelection();
   }
 
+  function snapshots(shots, { box, width, height }) {
+    const kept = {
+      theme,
+      selectedId,
+      parts: lastParts,
+      extras: lastExtras,
+      ratio: renderer.getPixelRatio(),
+      position: camera.position.clone(),
+      target: controls.target.clone(),
+    };
+    theme = THEMES.print;
+    scene.background = new THREE.Color(theme.background);
+    selectedId = null;
+    renderer.setPixelRatio(1);
+    renderer.setSize(width, height, false);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    frame(box, VIEWS.iso);
+    const images = shots.map(({ parts, extras }) => {
+      setParts(parts, extras);
+      placeGroundAndLight(box);
+      grid.visible = false;
+      renderer.render(scene, camera);
+      return renderer.domElement.toDataURL('image/png');
+    });
+    theme = kept.theme;
+    scene.background = new THREE.Color(theme.background);
+    selectedId = kept.selectedId;
+    scene.remove(grid);
+    grid.geometry.dispose();
+    grid.material.dispose();
+    grid = null;
+    renderer.setPixelRatio(kept.ratio);
+    camera.position.copy(kept.position);
+    controls.target.copy(kept.target);
+    controls.update();
+    setParts(kept.parts, kept.extras);
+    resize();
+    return images;
+  }
+
   function setPotato(on) {
     potato = on;
     renderer.setPixelRatio(on ? 1 : fullPixelRatio());
@@ -743,6 +785,7 @@ export function createScene(container, { onSelect, onDrag, dragKind }) {
   return {
     canvas,
     setParts,
+    snapshots,
     place,
     setSelected,
     setLiftMode: (on) => {
