@@ -33,6 +33,7 @@ import {
   JOINT_KINDS,
   RUNNER_EXTENSIONS,
   SLIDE_DIRECTIONS,
+  catchHold,
   changeJoint,
   changePart,
   changePosition,
@@ -732,6 +733,7 @@ function jointWarnings(part) {
     else if (joint.kind === 'hinge' && /, past .* at \d+°/.test(problem)) words.add('Open past a piece in its way');
     else if (joint.kind === 'hinge') words.add(/thick/.test(problem) ? 'Too thin for concealed hinges' : 'Hinge can’t swing');
     else if (/no longer touches/.test(problem)) words.add('Joint no longer touches');
+    else if (joint.kind === 'magnet') words.add('Catch needs a hinged piece');
     else if (/^Only a board/.test(problem)) words.add('Not a board');
     else if (/no longer meets|no longer offers a face/.test(problem)) words.add('Joint no longer fits');
     else if (joint.kind in CUT_WARNINGS) words.add(CUT_WARNINGS[joint.kind]);
@@ -1325,7 +1327,20 @@ const JOINT_FORMS = {
     { legend: 'Screws for each runner', group: 'trio', fields: [['screwsEach', 'Screws', 'whole'], ['screwDiameter', 'Diameter (mm)', 'gauge'], ['screwLength', 'Length (mm)', 'length']] },
     { check: ['stops', 'Stops at the first piece in its way'] },
   ],
+  magnet: [
+    { group: 'duo', fields: [['count', 'Catches', 'count'], ['force', 'Pull force (kg)', 'mass']] },
+    { live: catchHelp },
+    { legend: 'Screws for each catch', group: 'trio', fields: [['screwsEach', 'Screws', 'whole'], ['screwDiameter', 'Diameter (mm)', 'gauge'], ['screwLength', 'Length (mm)', 'length']] },
+  ],
 };
+
+function catchHelp(joint) {
+  const hold = catchHold(project, joint);
+  if (!hold) return '';
+  const door = partName(joint.part);
+  if (hold.holding) return `Holding: ${door} is closed.`;
+  return hold.open ? `Not holding: ${door} is open ${num(hold.open)}°.` : `Not holding: ${door} is not shut against ${partName(joint.to)}.`;
+}
 
 function loadHelp(joint) {
   const reading = loadReading(project, joint);
@@ -1388,6 +1403,7 @@ function jointTitle(joint, part) {
   if (joint.kind === 'hinge') return joint.part === part.id ? `Hinge · swings on ${other}` : `Hinge · carries ${other}`;
   if (joint.kind === 'runner') return joint.part === part.id ? `Drawer runners · slides in ${other}` : `Drawer runners · carries ${other}`;
   if (joint.kind === 'rests') return joint.part === part.id ? `Rests on ${other}` : `Carries ${other}`;
+  if (joint.kind === 'magnet') return joint.part === part.id ? `Magnetic catch · on ${other}` : `Magnetic catch · holds ${other} shut`;
   const goesIn = joint.part === part.id;
   if (joint.kind === 'dado') return goesIn ? `Dado · into ${other}` : `Dado · houses ${other}`;
   if (joint.kind === 'tenon') return goesIn ? `Mortise and tenon · into ${other}` : `Mortise and tenon · takes ${other}`;
@@ -1408,6 +1424,7 @@ function jointSummary(joint) {
   }
   if (joint.kind === 'dowels') return `${joint.count} × ⌀${chain([joint.diameter, joint.length])}${glued}`;
   if (joint.kind === 'shelfPins') return `${joint.count} × ⌀${chain([joint.diameter, joint.length])} · holes ${len(joint.depth)} deep`;
+  if (joint.kind === 'magnet') return `${joint.count} × ${massText(joint.force)}`;
   const face = faceWord(joint);
   if (joint.kind === 'mendingPlate') return `${joint.count} × ${chain([joint.length, joint.width])}${face ? ` · ${face} face` : ''}${glued}`;
   if (joint.kind === 'cornerPlate') return `${chain([joint.leg, joint.leg, joint.width])}${face ? ` · ${face} face` : ''}${glued}`;
@@ -1777,6 +1794,7 @@ function joinNote(joint, part, other) {
   if (joint.kind === 'pocketScrews') return `Pockets are drilled in ${partName(joint.part)}; the screws go into ${partName(joint.to)}.`;
   if (joint.kind === 'dowels') return 'Holes are drilled in both pieces.';
   if (joint.kind === 'shelfPins') return `${partName(joint.part)} rests on pins in holes drilled in ${partName(joint.to)}.`;
+  if (joint.kind === 'magnet') return `The magnet goes on ${partName(joint.to)} and holds ${partName(joint.part)} shut when it closes.`;
   if (joint.kind === 'tenon') return `${partName(joint.part)} gets the tenon. The mortise is cut in ${partName(joint.to)}.`;
   if (joint.kind === 'dado') return `The ${cutJoint(project, joint)?.side === 'width' ? 'edge' : 'end'} of ${partName(joint.part)} sits in a groove cut across ${partName(joint.to)}.`;
   return '';
@@ -1853,7 +1871,8 @@ function jointSizeError(control) {
   return `Enter a size above 0, up to ${floorLen(most)} ${unitName()}.`;
 }
 
-const loadRatingError = (control) => `Enter a load rating above 0, up to ${massLimitText(jointLimit(jointKind(control), control.dataset.jf))}.`;
+const massFieldError = (control) =>
+  `Enter ${control.dataset.jf === 'force' ? 'a pull force' : 'a load rating'} above 0, up to ${massLimitText(jointLimit(jointKind(control), control.dataset.jf))}.`;
 
 function refusalMessage({ refused, piece, reason }, control) {
   if (refused === 'locked') return lockedMoveMessage(piece);
@@ -1862,7 +1881,7 @@ function refusalMessage({ refused, piece, reason }, control) {
   if (control.dataset.jf === 'open') return jointKind(control) === 'runner' ? JOINT_ERRORS.pulled : JOINT_ERRORS.open;
   if (['count', 'whole'].includes(control.dataset.check)) return jointCountError(control);
   if (control.dataset.check === 'gauge') return gaugeError(jointLimit(jointKind(control), control.dataset.jf));
-  if (control.dataset.check === 'mass') return loadRatingError(control);
+  if (control.dataset.check === 'mass') return massFieldError(control);
   return JOINT_ERRORS[control.dataset.check] ?? jointSizeError(control);
 }
 
@@ -1880,7 +1899,7 @@ $('joints').addEventListener('input', (event) => {
     const read = readField(control);
     if (read.incomplete) return;
     if (read.error) {
-      showJointError(control, 'mass' in control.dataset ? loadRatingError(control) : read.error);
+      showJointError(control, 'mass' in control.dataset ? massFieldError(control) : read.error);
       return;
     }
     raw = parsedRaw(read);
@@ -2020,7 +2039,7 @@ const FASTENERS = { Screw: screwSize, 'Pocket screw': screwSize, Nail: nailSize 
 const PINS = ['Dowel pin', 'Shelf pin'];
 
 function hardwareSize({ item, size, load }) {
-  if (!size) return { values: [], text: '–' };
+  if (!size) return { values: [], text: load === undefined ? '–' : massText(load) };
   const rated = load === undefined ? '' : ` · ${massText(load)}`;
   if (!FASTENERS[item]) return { values: size, text: `${dims(size, PINS.includes(item) ? '⌀' : '')}${rated}` };
   const [diameter, length] = size;

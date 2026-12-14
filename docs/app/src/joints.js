@@ -156,6 +156,7 @@ export const JOINT_KINDS = {
   bracket: 'Angle bracket',
   hinge: 'Hinge',
   runner: 'Drawer runners',
+  magnet: 'Magnetic catch',
   dado: 'Dado',
   tenon: 'Mortise and tenon',
   dowels: 'Dowels',
@@ -169,7 +170,7 @@ export const JOINT_GROUPS = {
   Fixings: ['screws', 'nails', 'pocketScrews', 'shelfPins', 'glue', 'rests'],
   'Plates and brackets': ['bracket', 'mendingPlate', 'cornerPlate'],
   'Cut joints': ['dado', 'tenon', 'dowels'],
-  Moving: ['hinge', 'runner'],
+  Moving: ['hinge', 'runner', 'magnet'],
 };
 
 const CUT_KINDS = ['dado', 'tenon', 'dowels'];
@@ -182,6 +183,8 @@ export const SLIDE_DIRECTIONS = { '+z': 'Front', '-z': 'Back', '+x': 'Right', '-
 export const RUNNER_EXTENSIONS = { full: 'Full extension', threeQuarter: '3/4 extension' };
 const RUNNER_ITEMS = { full: 'Full-extension drawer runner', threeQuarter: '3/4-extension drawer runner' };
 const RUNNER_PLAY_MM = 0.5;
+const CATCH_FORCE_KG = 3;
+const CATCH_MOST_KG = 100;
 
 const CONCEALED_CUP_MM = 35;
 const CONCEALED_DOOR_MM = 16;
@@ -237,6 +240,7 @@ const KITS = {
     runnerHeight: 45,
     runnerScrew: [3.5, 16],
     runnerLoad: 45,
+    catchScrew: [3, 12],
     shelfPin: [5, 16],
     shelfPinInset: 37,
     shelfPinDepthStep: 1,
@@ -286,6 +290,7 @@ const KITS = {
     runnerHeight: inch(1.75),
     runnerScrew: [3.5, inch(5 / 8)],
     runnerLoad: lbToKg(100),
+    catchScrew: [3, inch(1 / 2)],
     shelfPin: inchList([1 / 4, 5 / 8]),
     shelfPinInset: inch(1.5),
     shelfPinDepthStep: inch(1 / 16),
@@ -352,6 +357,7 @@ function defaultEdge(part, to, touch) {
 }
 
 export const movesOn = (joint) => joint?.kind === 'hinge' || joint?.kind === 'runner';
+const fixes = (joint) => !movesOn(joint) && joint?.kind !== 'magnet';
 export const runnerTravel = (joint) => (joint.extension === 'threeQuarter' ? exactMm(joint.length * 0.75) : joint.length);
 export const openLimit = (joint) => (joint.kind === 'runner' ? runnerTravel(joint) : joint.opensTo);
 
@@ -662,6 +668,10 @@ const DEFAULTS = {
   },
   hinge: hingeDefaults,
   runner: runnerDefaults,
+  magnet: (_, part, to) => {
+    const [screwDiameter, screwLength] = kitOf(part, to).catchScrew;
+    return { count: 1, force: CATCH_FORCE_KG, screwsEach: 2, screwDiameter, screwLength };
+  },
   dado: (meet, part, to) => {
     const { dadoStep } = kitOf(part, to);
     return { depth: Math.max(dadoStep, roundTo(woodDepth(to, part) / 3, dadoStep)), glued: true };
@@ -907,7 +917,7 @@ function fixedPath(project, from, to, skip) {
     const current = queue.shift();
     if (current === to) break;
     for (const joint of jointsOf(project)) {
-      if (joint === skip) continue;
+      if (joint === skip || !fixes(joint)) continue;
       const other = joint.part === current ? joint.to : joint.to === current ? joint.part : null;
       if (other && !previous.has(other)) {
         previous.set(other, { from: current, joint });
@@ -938,7 +948,7 @@ const translation = (direction, distance) => ({ m: IDENTITY.m, o: direction.map(
 
 export function mechanism(project) {
   const groups = unionFind();
-  for (const joint of jointsOf(project)) if (!movesOn(joint)) groups.union(joint.part, joint.to);
+  for (const joint of jointsOf(project)) if (fixes(joint)) groups.union(joint.part, joint.to);
   const tree = unionFind();
   const hangsOn = new Map();
   const movers = new Map();
@@ -981,6 +991,7 @@ export function mechanism(project) {
     placement: (id) => placementOf(groups.find(id)),
     hangsOn: (id) => hangsOn.get(groups.find(id))?.joint ?? null,
     frameOf: (info) => placementOf(info.frame),
+    groupOf: (id) => groups.find(id),
   };
 }
 
@@ -1000,6 +1011,32 @@ export function worldBounds(project, id, placement = mechanism(project).placemen
 
 export function movingJoint(project, id) {
   return mechanism(project).hangsOn(id);
+}
+
+const hingeOf = (mech, id) => [...mech.movers.values()].find(({ joint }) => joint.kind === 'hinge' && mech.groupOf(joint.part) === mech.groupOf(id))?.joint ?? null;
+const catchHinge = (mech, doorId, frameId) => (mech.groupOf(doorId) === mech.groupOf(frameId) ? null : hingeOf(mech, doorId));
+
+function catchRefusal(project, part, to) {
+  const mech = mechanism(project);
+  if (catchHinge(mech, part.id, to.id) || catchHinge(mech, to.id, part.id)) return null;
+  if (!hingeOf(mech, part.id) && !hingeOf(mech, to.id)) {
+    return `Neither ${nameOf(part)} nor ${nameOf(to)} swings on a hinge. A magnetic catch holds a hinged door or arm shut: hang one of them on a hinge first.`;
+  }
+  return `${nameOf(part)} and ${nameOf(to)} swing as one, so a catch has nothing to hold shut.`;
+}
+
+function catchProblem(project, part, to) {
+  const mech = mechanism(project);
+  if (catchHinge(mech, part.id, to.id)) return null;
+  if (hingeOf(mech, part.id)) return `${nameOf(part)} now swings as one with ${nameOf(to)}, so the catch has nothing to hold shut. Remove the joint.`;
+  return `${nameOf(part)} no longer swings on a hinge, so the catch has nothing to hold shut. Hang it on a hinge again, or remove the joint.`;
+}
+
+export function catchHold(project, joint) {
+  const mech = mechanism(project);
+  const hinge = joint?.kind === 'magnet' && catchHinge(mech, joint.part, joint.to);
+  if (!hinge) return null;
+  return { holding: samePlacement(mech.placement(joint.part), mech.placement(joint.to)), open: hinge.open };
 }
 
 export function jointProblem(project, jointId) {
@@ -1029,6 +1066,7 @@ export function jointProblem(project, jointId) {
   const meet = meeting(part, to);
   if (!meet) return `${nameOf(part)} no longer touches ${nameOf(to)}. Move them back together, or remove the joint.`;
   if (CUT_KINDS.includes(joint.kind)) return cutProblem(project, joint);
+  if (joint.kind === 'magnet') return catchProblem(project, part, to);
   if (joint.kind === 'screws' || joint.kind === 'nails') return fixingTooLong(joint, part, to, meet);
   if (plateKind(joint.kind)) return plateProblem(joint, part, to, meet);
   if (joint.kind === 'pocketScrews') return pocketProblem(joint, part, to, meet);
@@ -1225,6 +1263,10 @@ function pinProblem(joint, part, to, touch) {
 const PAIRED_KINDS = ['pocketScrews', 'rests', 'shelfPins'];
 
 function orderedPair(project, kind, partId, toId) {
+  if (kind === 'magnet') {
+    const mech = mechanism(project);
+    return !catchHinge(mech, partId, toId) && catchHinge(mech, toId, partId) ? [toId, partId] : [partId, toId];
+  }
   const part = findPart(project, partId);
   const to = findPart(project, toId);
   const touch = PAIRED_KINDS.includes(kind) && part && to && contact(to, part);
@@ -1272,6 +1314,10 @@ export function joinParts(project, kind, pickedId, otherId) {
     if (refusal) return { error: refusal };
   }
   if (kind === 'pocketScrews' && thicknessAxis(part) === meet.axis) return { error: pocketRefusal };
+  if (kind === 'magnet') {
+    const refusal = catchRefusal(project, part, to);
+    if (refusal) return { error: refusal };
+  }
   if (kind === 'shelfPins') {
     const refusal = pinRefusal(part, to, meet) ?? pinsBelowSide(kitOf(part, to).shelfPin[0], part, to);
     if (refusal) return { error: refusal };
@@ -1407,6 +1453,7 @@ export const JOINT_FIELDS = {
   },
   pocketScrews: { count: counted(500), diameter: millimetres(20), length: millimetres(500), face, glued: tick },
   shelfPins: { count: counted(100), diameter: millimetres(20), length: millimetres(100), depth: millimetres(100) },
+  magnet: { count: counted(100), force: kilograms(CATCH_MOST_KG), screwsEach: whole(100), screwDiameter: millimetres(20), screwLength: millimetres(500) },
   cornerPlate: {
     leg: millimetres(1000),
     width: millimetres(1000),
@@ -1437,7 +1484,7 @@ export function suggestedSizes(project, joint) {
     return { ...sizes, open: Math.min(joint.open, runnerTravel({ ...joint, ...sizes })) };
   }
   if (joint.kind !== 'hinge') {
-    const kept = Object.fromEntries(['glued', 'through'].filter((field) => field in joint).map((field) => [field, joint[field]]));
+    const kept = Object.fromEntries(['glued', 'through', 'force'].filter((field) => field in joint).map((field) => [field, joint[field]]));
     return { ...DEFAULTS[joint.kind](meet, part, to, joint), ...kept };
   }
   const edge = hingeEdges(project, joint).includes(joint.edge) ? joint.edge : defaultEdge(part, to, meet);
@@ -1886,8 +1933,8 @@ export function cutAllowances(project) {
   return new Map([...pieces].filter(([id]) => cut.has(id)).map(([id, info]) => [id, allowanceOf(info)]));
 }
 
-const HARDWARE_ORDER = ['Butt hinge', 'Concealed hinge', 'Piano hinge', ...Object.values(RUNNER_ITEMS), 'Angle bracket', 'Mending plate', 'Corner plate', 'Screw', 'Pocket screw', 'Nail', 'Dowel pin', 'Shelf pin', 'Wood glue'];
-const SCREWED_HARDWARE = ['hinge', 'bracket', 'mendingPlate', 'cornerPlate'];
+const HARDWARE_ORDER = ['Butt hinge', 'Concealed hinge', 'Piano hinge', ...Object.values(RUNNER_ITEMS), 'Magnetic catch', 'Angle bracket', 'Mending plate', 'Corner plate', 'Screw', 'Pocket screw', 'Nail', 'Dowel pin', 'Shelf pin', 'Wood glue'];
+const SCREWED_HARDWARE = ['hinge', 'magnet', 'bracket', 'mendingPlate', 'cornerPlate'];
 
 export function hardwareList(project) {
   const rows = new Map();
@@ -1910,6 +1957,7 @@ export function hardwareList(project) {
     if (joint.kind === 'bracket') add('Angle bracket', [joint.leg, joint.leg, joint.width], joint.count, usedOn);
     if (joint.kind === 'mendingPlate') add('Mending plate', [joint.length, joint.width], joint.count, usedOn);
     if (joint.kind === 'cornerPlate') add('Corner plate', [joint.leg, joint.leg, joint.width], 1, usedOn);
+    if (joint.kind === 'magnet') add('Magnetic catch', null, joint.count, usedOn, joint.force);
     if (joint.kind === 'runner') {
       add(RUNNER_ITEMS[joint.extension], [joint.length], 2, usedOn, joint.load);
       if (joint.screwsEach > 0) add('Screw', [joint.screwDiameter, joint.screwLength], 2 * joint.screwsEach, usedOn);
@@ -2185,6 +2233,25 @@ function pinPieces(project, joint) {
   });
 }
 
+const CATCH = { length: 30, width: 12, depth: 10, proud: 1, strike: 1, inset: 50 };
+
+function catchPieces(joint, part, to, touch) {
+  if (!joint.count) return [];
+  const { axis, sign, at: plane, region } = touch;
+  const [long, short] = longAndShort(region);
+  const length = Math.min(CATCH.length, span(region[long]) / 2);
+  const width = Math.min(CATCH.width, span(region[short]) / 2);
+  const middle = middleOf(region[short]);
+  const into = Math.min(CATCH.depth, extents(to)[axis]);
+  return spread(joint.count, ...region[long], CATCH.inset).flatMap((centre) => {
+    const footprint = { [long]: [centre - length / 2, centre + length / 2], [short]: [middle - width / 2, middle + width / 2] };
+    return [
+      { ...boxBetween(to.id, joint, { ...footprint, [axis]: [plane - sign * into, plane + sign * CATCH.proud] }), kind: 'catch' },
+      boxBetween(part.id, joint, { ...footprint, [axis]: [plane, plane - sign * CATCH.strike] }),
+    ];
+  });
+}
+
 function runnerPieces(project, joint, info) {
   if (!info?.slide) return [];
   const { box, along, up, across, run, rise } = runnerFootprint(project, joint, info);
@@ -2206,6 +2273,7 @@ export function hardwarePieces(project) {
     if (joint.kind === 'screws' || joint.kind === 'nails') return headsFor(joint, part, to, touch);
     if (joint.kind === 'hinge') return hingePieces(project, joint, part, mech.movers.get(joint.id));
     if (joint.kind === 'runner') return runnerPieces(project, joint, mech.movers.get(joint.id));
+    if (joint.kind === 'magnet') return catchPieces(joint, part, to, touch);
     if (CUT_KINDS.includes(joint.kind)) return cutPieces(project, joint).wood;
     if (joint.kind === 'bracket') {
       const corner = insideCorner(to, part);
