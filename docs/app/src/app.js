@@ -354,6 +354,7 @@ function setBuild(on, origin) {
     return;
   }
   buildOn = on;
+  if (on) buildAt = 0;
   if (on) {
     addingJoint = false;
     if (useOn) {
@@ -448,7 +449,7 @@ function renderBuild() {
       return tr;
     }),
   );
-  document.querySelector('.step-pieces').hidden = !step.pieces.length;
+  document.querySelector('.step-pieces').closest('.table-wrap').hidden = !step.pieces.length;
   $('step-pieces-none').hidden = step.pieces.length > 0;
   const hardwareLabels = headings('.step-hardware');
   $('step-hardware-rows').replaceChildren(
@@ -459,7 +460,7 @@ function renderBuild() {
       return tr;
     }),
   );
-  document.querySelector('.step-hardware').hidden = !step.hardware.length;
+  document.querySelector('.step-hardware').closest('.table-wrap').hidden = !step.hardware.length;
   $('step-hardware-none').hidden = step.hardware.length > 0;
   $('step-tools').replaceChildren(...step.tools.map((tool) => element('li', '', tool)));
   $('step-tools').hidden = !step.tools.length;
@@ -989,7 +990,7 @@ function describeView() {
   const size = box ? `, ${overallText(box)}` : '';
   const part = selectedPart();
   const picked = part ? `. Picked: ${part.name || 'Unnamed'}, ${sizeText(part)}` : '';
-  const use = buildOn ? `. Build guide, step ${buildAt + 1}` : useOn ? '. Use mode: only doors and drawers move' : '';
+  const use = buildOn ? `. Build guide, ${guideSteps().length ? `step ${buildAt + 1} of ${guideSteps().length}` : 'nothing to build yet'}` : useOn ? '. Use mode: only doors and drawers move' : '';
   view.canvas.setAttribute('aria-label', `${project.name}: ${count}${size}${picked}${use}`);
 }
 
@@ -2738,7 +2739,7 @@ const ARROWS = {
   ArrowDown: (alt) => (alt ? ['z', 1] : ['y', -1]),
 };
 
-const onBoardKeys = (target) => Boolean(target.closest('.view, #parts'));
+const onBoardKeys = (target) => Boolean(target.closest('.view, #parts, #steps'));
 const onPieceKeys = (target) => target === document.body || Boolean(target.closest?.('.view, .parts, .inspector, .add-bar'));
 
 document.addEventListener('keydown', (event) => {

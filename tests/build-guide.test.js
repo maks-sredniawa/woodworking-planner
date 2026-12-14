@@ -48,7 +48,7 @@ test('an empty project has no steps, and a lone piece is one step that lays it d
   const lone = makePart({ name: 'Board' });
   const steps = buildSteps({ name: 'One', parts: [lone], joints: [] });
   assert.equal(steps.length, 1);
-  assert.deepEqual(steps[0].lines, ['Lay Board on a flat, clean surface.']);
+  assert.deepEqual(steps[0].lines, ['Place Board. It is not joined to anything yet: join it to the pieces it touches in the edit panel, and this step says how.']);
   assert.deepEqual(steps[0].tools, []);
   assert.deepEqual(steps[0].hardware, []);
 });
@@ -85,6 +85,24 @@ test('shelves on pins wait until both sides stand, then go in together in one st
   ]);
   assert.ok(steps[3].tools.includes('Drill bit ⌀5 mm with a depth stop at 8 mm'));
   assert.deepEqual(steps[3].hardware.map((row) => [row.item, row.count]), [['Shelf pin', 12]]);
+});
+
+test('pieces joined to nothing come last, identical ones together, and say they are not joined yet', () => {
+  const { project } = carcass({ withBack: false });
+  const spare = (name, x) => makePart({ name, length: 300, width: 200, thickness: 18, pose: legacyPose('xzy'), x, y: 2000 });
+  const loose = { ...project, parts: [...project.parts, spare('Spare 1', 0), makePart({ name: 'Odd', x: 900 }), spare('Spare 2', 500)] };
+  const steps = buildSteps(loose);
+  assert.deepEqual(order(loose).slice(-2), [['Odd'], ['Spare 1', 'Spare 2']]);
+  assert.deepEqual(steps.at(-1).lines, ['Place Spare 1 and Spare 2. They are not joined to anything yet: join them to the pieces they touch in the edit panel, and this step says how.']);
+  assert.deepEqual(order(loose).slice(0, 3), [['Side left'], ['Bottom', 'Top'], ['Side right']]);
+});
+
+test('two pieces with the same name each keep their line', () => {
+  const { project } = carcass();
+  const twins = { ...project, parts: project.parts.map((part) => (part.name.startsWith('Side') ? { ...part, name: 'Side' } : part)) };
+  const steps = buildSteps(twins);
+  assert.equal(steps.at(-1).lines.length, 2);
+  assert.match(steps.at(-1).lines[0], /^Nail Back to Side and Side with \d+ nails/);
 });
 
 test('reference pieces are left out of every step', () => {
