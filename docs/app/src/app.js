@@ -418,7 +418,7 @@ function renderBuild() {
   document.querySelector('.tabs [data-tab="edit"]').textContent = buildOn ? 'Step' : 'Edit';
   $('steps').hidden = !buildOn || !steps.length;
   $('steps-empty').hidden = !buildOn || steps.length > 0;
-  $('build-reset').hidden = !buildOn || !project.buildMoves;
+  $('build-reset').hidden = !steps.some((each) => each.pieces.some((piece) => piece.move.by !== 0));
   $('step-nav').hidden = !buildOn;
   $('build-bar').hidden = !buildOn;
   $('step-card').hidden = !step;
@@ -461,14 +461,17 @@ function renderBuild() {
       cells(tr, [[piece.name], [blankText(part, piece.cut)]], pieceLabels);
       tr.children[0].append(element('span', 'step-wood', SPECIES[part.species].label));
       const acts = element('span', 'step-acts');
-      for (const [label, change, allowed] of [['Earlier step', -1, piece.move.earlier], ['Later step', 1, piece.move.later]]) {
+      for (const [label, change, allowed, by] of [
+        ['Earlier step', -1, piece.move.earlier, piece.move.earlierBy],
+        ['Later step', 1, piece.move.later, piece.move.laterBy],
+      ]) {
         const button = element('button', '', label);
         button.type = 'button';
         button.dataset.move = String(change);
         button.dataset.piece = piece.id;
         button.disabled = !allowed;
         button.setAttribute('aria-label', `${label}: ${piece.name}`);
-        button.addEventListener('click', () => moveInBuild(piece.id, piece.move.by + change, change));
+        button.addEventListener('click', () => moveInBuild(piece.id, by, change));
         acts.append(button);
       }
       tr.children[0].append(acts);

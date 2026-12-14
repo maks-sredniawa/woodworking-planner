@@ -179,8 +179,8 @@ test('a piece moved a step later joins the next step, and moved back it has its 
   const later = moved(project, { Top: 1 });
   assert.deepEqual(order(later), [['Side left'], ['Bottom'], ['Side right', 'Top'], ['Back']]);
   const steps = buildSteps(later);
-  assert.deepEqual(steps[1].pieces.map((piece) => [piece.name, piece.move]), [['Bottom', { by: 0, earlier: true, later: true }]]);
-  assert.deepEqual(steps[2].pieces.find((piece) => piece.name === 'Top').move, { by: 1, earlier: true, later: true });
+  assert.deepEqual(steps[1].pieces.map((piece) => [piece.name, piece.move]), [['Bottom', { by: 0, earlierBy: -1, laterBy: 1, earlier: true, later: true }]]);
+  assert.deepEqual(steps[2].pieces.find((piece) => piece.name === 'Top').move, { by: 1, earlierBy: 0, laterBy: 2, earlier: true, later: true });
   assert.match(steps[2].lines.join(' '), /Screw Side left to Top/);
   assert.deepEqual(order(moved(project, { Top: 0 })), order(project));
 });
@@ -189,10 +189,26 @@ test('a move past the first or last step stops there, and the ends say so', () =
   const { project } = carcass();
   const first = moved(project, { Back: -10 });
   assert.deepEqual(order(first), [['Side left', 'Back'], ['Bottom', 'Top'], ['Side right']]);
-  assert.deepEqual(buildSteps(first)[0].pieces.find((piece) => piece.name === 'Back').move, { by: -3, earlier: false, later: true });
-  assert.deepEqual(buildSteps(project).at(-1).pieces[0].move, { by: 0, earlier: true, later: false });
+  assert.deepEqual(buildSteps(first)[0].pieces.find((piece) => piece.name === 'Back').move, { by: -3, earlierBy: null, laterBy: -2, earlier: false, later: true });
+  assert.deepEqual(buildSteps(project).at(-1).pieces[0].move, { by: 0, earlierBy: -1, laterBy: null, earlier: true, later: false });
   const used = buildSteps(first).flatMap((step) => step.joints);
   assert.deepEqual([...used].sort(), project.joints.map((joint) => joint.id).sort());
+});
+
+test('Earlier and Later step past a step a move emptied, and a piece moved back gets its own step again', () => {
+  const { project } = carcass();
+  const moveOf = (moves, name) => buildSteps(moved(project, moves)).flatMap((step) => step.pieces).find((piece) => piece.name === name).move;
+  const sideLater = { 'Side right': 1 };
+  assert.deepEqual(order(moved(project, sideLater)), [['Side left'], ['Bottom', 'Top'], ['Back', 'Side right']]);
+  const back = moveOf(sideLater, 'Back');
+  assert.equal(back.earlierBy, -2);
+  assert.deepEqual(order(moved(project, { ...sideLater, Back: back.earlierBy })), [['Side left'], ['Bottom', 'Top', 'Back'], ['Side right']]);
+  const leftLater = { 'Side left': 1 };
+  assert.deepEqual(order(moved(project, leftLater)), [['Bottom', 'Top', 'Side left'], ['Side right'], ['Back']]);
+  assert.equal(moveOf(leftLater, 'Bottom').earlier, false);
+  const side = moveOf(sideLater, 'Side right');
+  assert.equal(side.earlierBy, 0);
+  assert.deepEqual(order(moved(project, { 'Side right': side.earlierBy })), order(project));
 });
 
 test('a piece built on its own moves only among the steps of its own assembly', () => {
@@ -217,7 +233,7 @@ test('a piece built on its own moves only among the steps of its own assembly', 
       [['Tray', 'Drawer front'], null],
     ],
   );
-  assert.deepEqual(steps[2].pieces.find((piece) => piece.name === 'Drawer front').move, { by: -1, earlier: false, later: true });
+  assert.deepEqual(steps[2].pieces.find((piece) => piece.name === 'Drawer front').move, { by: -1, earlierBy: null, laterBy: 0, earlier: false, later: true });
 });
 
 test('moves are saved with the project at format version 14, only for pieces that moved, and a bad move is refused', () => {

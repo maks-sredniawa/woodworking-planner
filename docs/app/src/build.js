@@ -210,12 +210,12 @@ function applyMoves(steps, moves) {
   const tracks = new Map();
   steps.forEach((step, index) => tracks.set(trackOf(step), [...(tracks.get(trackOf(step)) ?? []), index]));
   const placed = steps.map((step) => ({ ...step, adds: [...step.adds], fresh: step.fresh && [...step.fresh] }));
-  const shifts = new Map();
+  const targets = new Map();
   for (const [id, at] of home) {
     const line = tracks.get(trackOf(steps[at]));
     const position = line.indexOf(at);
     const target = Math.max(0, Math.min(line.length - 1, position + (moves[id] ?? 0)));
-    shifts.set(id, { by: target - position, earlier: target > 0, later: target < line.length - 1 });
+    targets.set(id, { line, position, target });
     if (target === position) continue;
     const from = placed[at];
     const to = placed[line[target]];
@@ -223,6 +223,19 @@ function applyMoves(steps, moves) {
     if (from.fresh) from.fresh = from.fresh.filter((one) => one !== id);
     to.adds.push(id);
     if (to.fresh) to.fresh.push(id);
+  }
+  const shifts = new Map();
+  for (const [id, { line, position, target }] of targets) {
+    const stops = line.map((_, index) => index).filter((index) => index === position || placed[line[index]].adds.length > 0);
+    const before = stops.filter((index) => index < target).at(-1);
+    const after = stops.find((index) => index > target);
+    shifts.set(id, {
+      by: target - position,
+      earlierBy: before === undefined ? null : before - position,
+      laterBy: after === undefined ? null : after - position,
+      earlier: before !== undefined,
+      later: after !== undefined,
+    });
   }
   const moved = placed.filter((step) => step.adds.length > 0);
   const assembly = [];
