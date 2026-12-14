@@ -67,7 +67,9 @@ anything.
 - **Build guide, step by step.** Turn on Build and the app works out how to put it together, like
   flat-pack instructions: one step at a time, with the pieces built so far, this step's new pieces
   outlined, what to do, their cut sizes, the screws, pins and hinges to have ready, and the tools.
-  Doors and drawers made of several pieces are built on their own first, then fitted.
+  Doors and drawers made of several pieces are built on their own first, then fitted. Move a piece
+  to an earlier or later step if you would rather build it another way, and print the whole guide
+  as a booklet or save it as a PDF.
 - **A bigger 3D view.** On a computer, hide the Parts list, the edit panel or the Cut list to give
   the 3D view their space, and bring each back with the same button.
 - **Undo and redo** with Ctrl+Z and Ctrl+Shift+Z.

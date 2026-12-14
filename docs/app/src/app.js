@@ -419,6 +419,7 @@ function renderBuild() {
   $('steps').hidden = !buildOn || !steps.length;
   $('steps-empty').hidden = !buildOn || steps.length > 0;
   $('build-reset').hidden = !steps.some((each) => each.pieces.some((piece) => piece.move.by !== 0));
+  $('build-print-wrap').hidden = !buildOn || !steps.length;
   $('step-nav').hidden = !buildOn;
   $('build-bar').hidden = !buildOn;
   $('step-card').hidden = !step;
@@ -519,6 +520,127 @@ function resetBuildOrder() {
   $('steps').querySelector('.sel button')?.focus();
   announce($('view-note'), `Build order reset to the one worked out from the joints. ${stepSay(currentStep())}`);
 }
+
+const SHOT = { width: 1600, height: 1000 };
+
+function sheetTable(heads, rows) {
+  const table = document.createElement('table');
+  const head = document.createElement('tr');
+  for (const [text, className] of heads) head.append(element('th', className ?? '', text));
+  table.append(element('thead'), element('tbody'));
+  table.tHead.append(head);
+  for (const row of rows) {
+    const tr = document.createElement('tr');
+    for (const [text, className] of row) tr.append(element('td', className ?? '', text));
+    table.tBodies[0].append(tr);
+  }
+  return table;
+}
+
+function shot(src, alt) {
+  const image = document.createElement('img');
+  image.className = 'shot';
+  image.src = src;
+  image.alt = alt;
+  return image;
+}
+
+const hardwareRows = (rows, tick) =>
+  rows.map((row) => [...(tick ? [['☐', 'tick']] : []), [row.count === null ? '–' : `${row.count}×`, 'num'], [row.item], [hardwareSize(row).text, 'mono']]);
+
+function bookletPictures(steps) {
+  const all = project.parts.filter((part) => !part.reference);
+  const box = projectBounds(all);
+  const placed = placements(project);
+  const shots = [{ parts: all, extras: { placements: placed, hardware: hardwarePieces(project).filter((piece) => all.some((part) => part.id === piece.owner)) } }];
+  steps.forEach((step, index) => {
+    const done = new Set(steps.slice(0, index + 1).flatMap((each) => each.joints));
+    const shown = new Set(step.shown);
+    const fitted = hardwarePieces({ ...project, joints: project.joints.filter((joint) => done.has(joint.id)) }).filter((piece) => shown.has(piece.owner));
+    shots.push({ parts: project.parts.filter((part) => shown.has(part.id)), extras: { placements: placed, hardware: fitted, build: { fresh: step.adds } } });
+  });
+  return view.snapshots(shots, { box, ...SHOT });
+}
+
+function coverSheet(steps, picture) {
+  const sheet = element('section', 'sheet cover');
+  const wood = project.parts.filter((part) => !part.reference);
+  const references = project.parts.filter((part) => part.reference);
+  const box = projectBounds(wood);
+  sheet.append(
+    element('h1', '', project.name),
+    element('p', 'sub', `Build guide · ${steps.length} ${steps.length === 1 ? 'step' : 'steps'} · ${countText(wood)}${box ? ` · ${overallText(box)}` : ''}`),
+    shot(picture, `${project.name}, finished`),
+    element('h2', '', 'Cut list'),
+    sheetTable(
+      [['Qty', 'num'], [`Cut from (${unitName()})`], ['Parts'], ['Wood']],
+      cutList(project.parts, cutAllowances(project)).map((row) => [[`${row.count} ×`, 'num'], [cutFromLine(blankText(row.piece, row), cutNote(row)), 'mono'], [row.names.join(', ')], [SPECIES[row.species].label]]),
+    ),
+  );
+  const hardware = hardwareList(project);
+  if (hardware.length) sheet.append(element('h2', '', 'Hardware'), sheetTable([['Qty', 'num'], ['Item'], [`Size (${unitName()})`]], hardwareRows(hardware, false)));
+  const tools = [...new Set(steps.flatMap((step) => step.tools))];
+  if (tools.length) {
+    const list = element('ul', 'tools-list');
+    list.append(...tools.map((tool) => element('li', '', tool)));
+    sheet.append(element('h2', '', 'Tools'), list);
+  }
+  if (references.length) {
+    const list = element('ul', '');
+    list.append(...references.map((part) => element('li', '', part.name || 'Unnamed')));
+    sheet.append(element('h2', '', 'You already have (not cut)'), list);
+  }
+  return sheet;
+}
+
+function stepSheet(step, count, picture) {
+  const sheet = element('section', 'sheet step');
+  const head = element('header', 'step-head');
+  const lines = element('ul', '');
+  lines.append(...step.lines.map((line) => element('li', '', line)));
+  head.append(element('span', 'big', String(step.number)), lines);
+  sheet.append(head);
+  if (step.bench) sheet.append(element('p', 'bench-note', `Build this part on its own, away from the rest: ${step.bench} and what joins it.`));
+  sheet.append(shot(picture, `Step ${step.number}: ${stepTitle(step)}`));
+  const columns = element('div', 'step-cols');
+  const left = element('div', '');
+  const byId = new Map(project.parts.map((part) => [part.id, part]));
+  if (step.pieces.length) {
+    left.append(
+      element('h2', '', 'New pieces'),
+      sheetTable(
+        [['', 'tick'], ['Piece'], [`Cut from (${unitName()})`], ['Wood']],
+        step.pieces.map((piece) => [['☐', 'tick'], [piece.name], [blankText(byId.get(piece.id), piece.cut), 'mono'], [SPECIES[byId.get(piece.id).species].label]]),
+      ),
+    );
+  }
+  const right = element('div', '');
+  if (step.hardware.length) right.append(element('h2', '', 'Hardware'), sheetTable([['', 'tick'], ['Qty', 'num'], ['Item'], [`Size (${unitName()})`]], hardwareRows(step.hardware, true)));
+  if (step.tools.length) {
+    const list = element('ul', 'tools-list');
+    list.append(...step.tools.map((tool) => element('li', '', tool)));
+    right.append(element('h2', '', 'Tools'), list);
+  }
+  columns.append(left, right);
+  sheet.append(columns, element('footer', '', `${project.name} · Step ${step.number} of ${count}`));
+  return sheet;
+}
+
+function printBooklet() {
+  const steps = guideSteps();
+  if (!steps.length) return;
+  const [finished, ...pictures] = bookletPictures(steps);
+  $('booklet').replaceChildren(coverSheet(steps, finished), ...steps.map((step, index) => stepSheet(step, steps.length, pictures[index])));
+  $('page-size').textContent = `@page { size: ${inInches() ? 'letter' : 'A4'} portrait; margin: 12mm; }`;
+  $('booklet').hidden = false;
+  render();
+  window.print();
+}
+
+window.addEventListener('afterprint', () => {
+  $('booklet').hidden = true;
+  $('booklet').replaceChildren();
+});
 
 function scenePieces() {
   const step = buildOn && currentStep();
@@ -2722,6 +2844,7 @@ $('snap').addEventListener('click', () => setSnap(!snapOn));
 $('use').addEventListener('click', () => setUse(!useOn, $('use')));
 $('build').addEventListener('click', () => setBuild(!buildOn, $('build')));
 $('build-reset').addEventListener('click', resetBuildOrder);
+$('build-print').addEventListener('click', printBooklet);
 for (const [id, change] of [['step-prev', -1], ['step-next', 1], ['bar-step-prev', -1], ['bar-step-next', 1]]) {
   $(id).addEventListener('click', () => goStep(buildAt + change));
 }

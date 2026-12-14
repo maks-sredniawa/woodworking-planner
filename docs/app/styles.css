@@ -682,3 +682,35 @@ body.building :is(.parts .add-shapes, #parts, #parts-note, #parts-empty, #editor
 @media (width <= 340px) {
   .view-tools button, .move-tools .use-tool button { padding: 0 8px; }
 }
+
+.build-print-wrap { padding: 0 16px 16px; }
+.booklet { display: none; }
+
+@media print {
+  html, body { height: auto; overflow: visible; background: #fff; color: #000; }
+  body { display: block; padding: 0; }
+  body > :not(#booklet) { display: none !important; }
+  .booklet { display: block; font: 11pt/1.35 var(--sans); color: #000; }
+  .sheet { break-after: page; }
+  .sheet:last-child { break-after: auto; }
+  .sheet h1 { margin: 0 0 2mm; font-size: 20pt; }
+  .sheet h2 { margin: 6mm 0 2mm; font-size: 12pt; border-bottom: 0.4mm solid #000; padding-bottom: 1mm; }
+  .sheet .sub { margin: 0 0 4mm; color: #333; }
+  .sheet table { width: 100%; border-collapse: collapse; font-size: 10pt; }
+  .sheet th, .sheet td { padding: 1.2mm 2mm 1.2mm 0; border-bottom: 0.2mm solid #999; text-align: left; vertical-align: top; }
+  .sheet th { font-size: 9pt; color: #333; }
+  .sheet .num { text-align: right; white-space: nowrap; }
+  .sheet .mono { font-family: var(--mono); white-space: nowrap; }
+  .sheet .tick { width: 5mm; font-size: 12pt; line-height: 1; }
+  .shot { display: block; width: 100%; height: auto; max-height: 120mm; object-fit: contain; margin: 3mm 0; border: 0.2mm solid #ccc; }
+  .cover .shot { max-height: 95mm; }
+  .step-head { display: grid; grid-template-columns: auto 1fr; gap: 4mm; align-items: start; border-bottom: 0.5mm solid #000; padding-bottom: 2mm; }
+  .step-head .big { font: 700 28pt/1 var(--mono); }
+  .step-head ul { margin: 0; padding: 0; list-style: none; font-weight: 600; font-size: 12pt; }
+  .step-head li + li { margin-top: 1.5mm; }
+  .bench-note { margin: 2mm 0 0; font-style: italic; }
+  .step-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; }
+  .tools-list { margin: 0; padding: 0; list-style: none; }
+  .tools-list li::before { content: "☐ "; }
+  .sheet footer { margin-top: 4mm; padding-top: 1.5mm; border-top: 0.2mm solid #999; font-size: 9pt; color: #333; }
+}

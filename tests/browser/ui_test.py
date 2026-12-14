@@ -6079,6 +6079,40 @@ try:
         assert guide.evaluate("document.activeElement !== document.body && document.activeElement.checkVisibility()"), 'B in the step list hides the list and drops focus to the page'
         guide.close()
 
+        booklet = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 800})
+        booklet.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+        booklet.on('pageerror', lambda e: errors.append(str(e)))
+        booklet.goto(URL)
+        booklet.evaluate('() => { window.print = () => { window.printed = (window.printed ?? 0) + 1; }; }')
+        expect(booklet.locator('#build-print')).to_be_hidden()
+        booklet.click('#build')
+        steps = booklet.locator('#steps li').count()
+        booklet.click('#build-print')
+        booklet.wait_for_function('window.printed === 1')
+        expect(booklet.locator('#booklet .sheet')).to_have_count(steps + 1)
+        expect(booklet.locator('#booklet .cover h1')).to_have_text('Small bookshelf')
+        expect(booklet.locator('#booklet .cover')).to_contain_text(f'Build guide · {steps} steps')
+        expect(booklet.locator('#booklet .step')).to_have_count(steps)
+        expect(booklet.locator('#booklet .step >> nth=0 >> footer')).to_have_text(f'Small bookshelf · Step 1 of {steps}')
+        sizes = booklet.evaluate('[...document.querySelectorAll("#booklet img.shot")].map((image) => [image.naturalWidth, image.naturalHeight])')
+        assert sizes == [[1600, 1000]] * (steps + 1), f'the booklet pictures are not all drawn: {sizes}'
+        assert booklet.evaluate('document.querySelector("#page-size").textContent') == '@page { size: A4 portrait; margin: 12mm; }'
+        booklet.emulate_media(media='print')
+        assert booklet.evaluate('getComputedStyle(document.querySelector("main")).display') == 'none', 'the app shows through the printed booklet'
+        assert booklet.evaluate('getComputedStyle(document.querySelector("#booklet")).display') == 'block', 'the booklet is not printed'
+        booklet.emulate_media(media='screen')
+        booklet.evaluate('window.dispatchEvent(new Event("afterprint"))')
+        expect(booklet.locator('#booklet')).to_be_hidden()
+        expect(booklet.locator('#booklet .sheet')).to_have_count(0)
+        expect(booklet.locator('#editor-title')).to_have_text(f'Step 1 of {steps}')
+        assert len(booklet.evaluate('woodworkingPlanner.drawn().pieces')) >= 1, 'the 3D view is empty after printing'
+        booklet.select_option('#units', 'in16')
+        booklet.click('#build-print')
+        booklet.wait_for_function('window.printed === 2')
+        assert booklet.evaluate('document.querySelector("#page-size").textContent') == '@page { size: letter portrait; margin: 12mm; }'
+        booklet.evaluate('localStorage.clear()')
+        booklet.close()
+
         handy = browser.new_page(locale='en-GB', viewport={'width': 360, 'height': 760}, has_touch=True)
         handy.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         handy.on('pageerror', lambda e: errors.append(str(e)))
