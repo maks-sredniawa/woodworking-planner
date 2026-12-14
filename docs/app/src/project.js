@@ -4,7 +4,8 @@ import { cuttingFromFile, cuttingToFile, newCutting } from './cutplan.js';
 import { exactMm } from './format.js';
 
 export const FORMAT = 'woodworking-planner';
-export const FORMAT_VERSION = 13;
+export const FORMAT_VERSION = 14;
+const MOST_STEPS_MOVED = 1000;
 
 export function serialize(project) {
   const index = new Map(project.parts.map((part, i) => [part.id, i]));
@@ -16,10 +17,33 @@ export function serialize(project) {
       parts: project.parts.map(({ id, ...rest }) => rest),
       joints: (project.joints ?? []).map(({ id, part, to, ...rest }) => ({ ...rest, part: index.get(part), to: index.get(to) })),
       cutting: cuttingToFile(project),
+      ...movesToFile(project, index),
     },
     null,
     2,
   );
+}
+
+function movesToFile(project, index) {
+  const moves = Object.entries(project.buildMoves ?? {})
+    .filter(([id, by]) => index.has(id) && by !== 0)
+    .map(([id, by]) => ({ part: index.get(id), by }));
+  return moves.length ? { buildMoves: moves } : {};
+}
+
+function buildMovesFromFile(raw, parts) {
+  if (raw === undefined) return {};
+  if (!Array.isArray(raw)) throw new Error('This project has an invalid build order.');
+  const moves = {};
+  raw.forEach((move, index) => {
+    const where = `Build order move ${index + 1}`;
+    if (!Number.isInteger(move?.part) || move.part < 0 || move.part >= parts.length) throw new Error(`${where} moves a piece that is not in the project.`);
+    if (!Number.isInteger(move.by) || Math.abs(move.by) > MOST_STEPS_MOVED) throw new Error(`${where} has an invalid number of steps.`);
+    const id = parts[move.part].id;
+    if (Object.hasOwn(moves, id)) throw new Error(`${where} moves the same piece as an earlier move.`);
+    if (move.by !== 0) moves[id] = move.by;
+  });
+  return moves;
 }
 
 function jointFromFile(raw, index, parts, earlier) {
@@ -61,7 +85,8 @@ export function parseProject(text) {
   const joints = Array.isArray(data.joints) ? data.joints.map((raw, index) => jointFromFile(raw, index, parts, earlier)) : [];
   const name = typeof data.name === 'string' && data.name.trim() ? data.name.slice(0, 80) : 'Untitled project';
   const cutting = cuttingFromFile(data.cutting);
-  return orderCatches({ name, parts, joints, cutting });
+  const buildMoves = buildMovesFromFile(data.buildMoves, parts);
+  return orderCatches({ name, parts, joints, cutting, ...(Object.keys(buildMoves).length && { buildMoves }) });
 }
 
 const METRIC_SHELF = { sheet: 18, back: 6, depth: 244, width: 800, height: 1000 };

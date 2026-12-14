@@ -166,7 +166,7 @@ function stepList(project) {
         const name = nameOf(byId.get(batches[0][0]));
         for (const batch of batches) {
           bench.push(...batch);
-          steps.push({ adds: batch, shown: [...bench], bench: name });
+          steps.push({ adds: batch, shown: [...bench], bench: name, track: leaf });
         }
       }
       const adds = together.flatMap((leaf) => members.get(leaf));
@@ -192,13 +192,52 @@ function stepList(project) {
     ids.forEach((id) => assembly.add(id));
     steps.push({ adds: ids, shown: [...assembly], bench: null, loose: true });
   }
+  const { moved, shifts } = applyMoves(steps, project.buildMoves ?? {});
   const used = new Set();
-  for (const step of steps) {
+  for (const step of moved) {
     const present = new Set(step.shown);
     step.joints = joints.filter((joint) => !used.has(joint.id) && present.has(joint.part) && present.has(joint.to));
     step.joints.forEach((joint) => used.add(joint.id));
   }
-  return { steps, byId };
+  return { steps: moved, byId, shifts };
+}
+
+const trackOf = (step) => step.track ?? '';
+
+function applyMoves(steps, moves) {
+  const home = new Map();
+  steps.forEach((step, index) => (step.fresh ?? step.adds).forEach((id) => home.has(id) || home.set(id, index)));
+  const tracks = new Map();
+  steps.forEach((step, index) => tracks.set(trackOf(step), [...(tracks.get(trackOf(step)) ?? []), index]));
+  const placed = steps.map((step) => ({ ...step, adds: [...step.adds], fresh: step.fresh && [...step.fresh] }));
+  const shifts = new Map();
+  for (const [id, at] of home) {
+    const line = tracks.get(trackOf(steps[at]));
+    const position = line.indexOf(at);
+    const target = Math.max(0, Math.min(line.length - 1, position + (moves[id] ?? 0)));
+    shifts.set(id, { by: target - position, earlier: target > 0, later: target < line.length - 1 });
+    if (target === position) continue;
+    const from = placed[at];
+    const to = placed[line[target]];
+    from.adds = from.adds.filter((one) => one !== id);
+    if (from.fresh) from.fresh = from.fresh.filter((one) => one !== id);
+    to.adds.push(id);
+    if (to.fresh) to.fresh.push(id);
+  }
+  const moved = placed.filter((step) => step.adds.length > 0);
+  const assembly = [];
+  const benches = new Map();
+  for (const step of moved) {
+    if (step.bench) {
+      const bench = [...(benches.get(step.track) ?? []), ...step.adds];
+      benches.set(step.track, bench);
+      step.shown = bench;
+    } else {
+      assembly.push(...step.adds.filter((id) => !assembly.includes(id)));
+      step.shown = [...assembly];
+    }
+  }
+  return { moved, shifts };
 }
 
 const listed = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
@@ -317,7 +356,7 @@ function toolsFor(joints) {
 }
 
 export function buildSteps(project) {
-  const { steps, byId } = stepList(project);
+  const { steps, byId, shifts } = stepList(project);
   const allowances = cutAllowances(project);
   return steps.map((step, index) => ({
     number: index + 1,
@@ -327,7 +366,7 @@ export function buildSteps(project) {
     hang: Boolean(step.hang),
     joints: step.joints.map((joint) => joint.id),
     lines: instructions(step, byId),
-    pieces: (step.fresh ?? step.adds).map((id) => ({ id, name: nameOf(byId.get(id)), cut: cutSize(byId.get(id), allowances.get(id)) })),
+    pieces: (step.fresh ?? step.adds).map((id) => ({ id, name: nameOf(byId.get(id)), cut: cutSize(byId.get(id), allowances.get(id)), move: shifts.get(id) })),
     hardware: hardwareList({ ...project, joints: step.joints }),
     tools: toolsFor(step.joints),
   }));

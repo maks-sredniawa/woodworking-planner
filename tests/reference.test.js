@@ -162,14 +162,14 @@ test('reference pieces and Rests on joints are saved at format version 10, and o
   const { project, runner, box: boxed, tray: carrier } = rack();
   const rested = joinParts(project, 'rests', boxed.id, carrier.id).project;
   const text = serialize(rested);
-  assert.match(text, /"version": 13/);
+  assert.match(text, /"version": 14/);
   const loaded = parseProject(text);
   assert.equal(named(loaded, 'TSTAK box').reference, true);
   assert.equal(named(loaded, 'Shelf').reference, false);
   assert.deepEqual(loaded.joints.map((joint) => joint.kind), ['runner', 'rests']);
   assert.deepEqual(swingStop(loaded, loaded.joints[0].id), swingStop(rested, runner.id));
   const data = JSON.parse(text);
-  assert.throws(() => parseProject(JSON.stringify({ ...data, version: 14 })), /newer version/);
+  assert.throws(() => parseProject(JSON.stringify({ ...data, version: 15 })), /newer version/);
   data.parts[4].reference = 'yes';
   assert.throws(() => parseProject(JSON.stringify(data)), /Part 5 has an invalid reference\./);
   const older = JSON.parse(text);

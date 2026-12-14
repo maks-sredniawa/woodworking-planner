@@ -415,6 +415,7 @@ function renderBuild() {
   document.querySelector('.tabs [data-tab="edit"]').textContent = buildOn ? 'Step' : 'Edit';
   $('steps').hidden = !buildOn || !steps.length;
   $('steps-empty').hidden = !buildOn || steps.length > 0;
+  $('build-reset').hidden = !buildOn || !project.buildMoves;
   $('step-nav').hidden = !buildOn;
   $('build-bar').hidden = !buildOn;
   $('step-card').hidden = !step;
@@ -456,6 +457,18 @@ function renderBuild() {
       const part = byId.get(piece.id);
       cells(tr, [[piece.name], [blankText(part, piece.cut)]], pieceLabels);
       tr.children[0].append(element('span', 'step-wood', SPECIES[part.species].label));
+      const acts = element('span', 'step-acts');
+      for (const [label, change, allowed] of [['Earlier step', -1, piece.move.earlier], ['Later step', 1, piece.move.later]]) {
+        const button = element('button', '', label);
+        button.type = 'button';
+        button.dataset.move = String(change);
+        button.dataset.piece = piece.id;
+        button.disabled = !allowed;
+        button.setAttribute('aria-label', `${label}: ${piece.name}`);
+        button.addEventListener('click', () => moveInBuild(piece.id, piece.move.by + change, change));
+        acts.append(button);
+      }
+      tr.children[0].append(acts);
       return tr;
     }),
   );
@@ -475,6 +488,30 @@ function renderBuild() {
   $('step-tools').replaceChildren(...step.tools.map((tool) => element('li', '', tool)));
   $('step-tools').hidden = !step.tools.length;
   $('step-tools-none').hidden = step.tools.length > 0;
+}
+
+function moveInBuild(id, by, change) {
+  const moves = { ...(project.buildMoves ?? {}) };
+  if (by === 0) delete moves[id];
+  else moves[id] = by;
+  const { buildMoves, ...rest } = project;
+  commit(Object.keys(moves).length ? { ...rest, buildMoves: moves } : rest);
+  const landed = guideSteps().findIndex((step) => step.pieces.some((piece) => piece.id === id));
+  if (landed >= 0 && landed !== buildAt) {
+    buildAt = landed;
+    render();
+  }
+  const buttons = [...document.querySelectorAll(`#step-piece-rows button[data-piece="${id}"]`)];
+  (buttons.find((button) => button.dataset.move === String(change) && !button.disabled) ?? buttons.find((button) => !button.disabled))?.focus();
+  announce($('view-note'), `${partName(id)} is now in step ${buildAt + 1} of ${guideSteps().length}.`);
+}
+
+function resetBuildOrder() {
+  const { buildMoves, ...rest } = project;
+  if (!buildMoves) return;
+  commit(rest);
+  $('steps').querySelector('.sel button')?.focus();
+  announce($('view-note'), `Build order reset to the one worked out from the joints. ${stepSay(currentStep())}`);
 }
 
 function scenePieces() {
@@ -2678,6 +2715,7 @@ const ROTATE_KEYS = { r: 'y', t: 'x', l: 'z' };
 $('snap').addEventListener('click', () => setSnap(!snapOn));
 $('use').addEventListener('click', () => setUse(!useOn, $('use')));
 $('build').addEventListener('click', () => setBuild(!buildOn, $('build')));
+$('build-reset').addEventListener('click', resetBuildOrder);
 for (const [id, change] of [['step-prev', -1], ['step-next', 1], ['bar-step-prev', -1], ['bar-step-next', 1]]) {
   $(id).addEventListener('click', () => goStep(buildAt + change));
 }
