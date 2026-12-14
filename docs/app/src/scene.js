@@ -244,7 +244,7 @@ export function createScene(container, { onSelect, onDrag, dragKind }) {
       return mesh;
     }
     const size = piece.max.map((value, i) => value - piece.min[i]);
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), steel());
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), steel(piece.kind === 'catch' ? COUNTERSINK : STEEL));
     mesh.position.set(...piece.min.map((value, i) => value + size[i] / 2));
     return mesh;
   }

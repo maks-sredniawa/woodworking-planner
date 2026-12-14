@@ -152,11 +152,11 @@ test('a reference piece’s weight is optional, kept in kg, and stays out of the
   assert.equal(weighedReferences([shelf({ weight: 30 })]), false);
 });
 
-test('the rating and the weight are saved at format version 12', () => {
+test('the rating and the weight are saved, at format version 13 now', () => {
   const { project, runner } = rack();
   const rated = updateJoint(project, runner.id, 'load', 100);
   const text = serialize(rated);
-  assert.match(text, /"version": 12/);
+  assert.match(text, /"version": 13/);
   const data = JSON.parse(text);
   assert.equal(data.joints[0].load, 100);
   assert.equal(data.parts[4].weight, 30);
