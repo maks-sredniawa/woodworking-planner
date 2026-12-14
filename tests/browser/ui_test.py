@@ -5908,6 +5908,28 @@ try:
         guide.goto(URL)
         expect(guide.locator('#parts li')).to_have_count(7)
         guide.click('#build')
+        expect(guide.locator('#steps li')).to_have_count(3)
+        expect(guide.locator('#step-lines li')).to_have_text('Place Back panel. It is not joined to anything yet: join it to the pieces it touches in the edit panel, and this step says how.')
+        guide.click('#build')
+        guide.evaluate('''async () => {
+            const { joinParts } = await import('./src/joints.js');
+            const { serialize } = await import('./src/project.js');
+            let project = woodworkingPlanner.project;
+            const named = (name) => project.parts.filter((part) => part.name === name);
+            const [left, right] = named('Side');
+            const pairs = [['screws', left, 'Bottom'], ['screws', left, 'Top'], ['screws', right, 'Bottom'], ['screws', right, 'Top'], ['nails', named('Back panel')[0], left], ['nails', named('Back panel')[0], right]];
+            for (const shelf of named('Shelf')) pairs.push(['shelfPins', shelf, left], ['shelfPins', shelf, right]);
+            for (const [kind, piece, other] of pairs) {
+                const to = typeof other === 'string' ? named(other)[0] : other;
+                const result = joinParts(project, kind, piece.id, to.id);
+                if (result.error) throw new Error(`${kind} ${piece.name} to ${to.name}: ${result.error}`);
+                project = result.project;
+            }
+            localStorage.setItem('woodworking-planner:project', serialize(project));
+        }''')
+        guide.reload()
+        expect(guide.locator('#parts li')).to_have_count(7)
+        guide.click('#build')
         expect(guide.locator('#build')).to_have_attribute('aria-pressed', 'true')
         expect(guide.locator('.view')).to_have_class(re.compile(r'\bbuilding\b'))
         expect(guide.locator('#parts')).to_be_hidden()

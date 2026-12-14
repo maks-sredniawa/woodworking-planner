@@ -176,9 +176,21 @@ function stepList(project) {
     }
     hangAll(runs.flatMap((run) => run.leaves).flatMap(children));
   };
-  for (const root of roots) {
+  const touched = new Set(joints.flatMap((joint) => [joint.part, joint.to]));
+  const loose = (group) => members.get(group).length === 1 && !touched.has(members.get(group)[0]);
+  for (const root of roots.filter((group) => !loose(group))) {
     placeGroup(root);
     hangAll(children(root));
+  }
+  const alike = new Map();
+  for (const root of roots.filter(loose)) {
+    const id = members.get(root)[0];
+    const key = sizeKey(byId.get(id), allowances);
+    alike.set(key, [...(alike.get(key) ?? []), id]);
+  }
+  for (const ids of alike.values()) {
+    ids.forEach((id) => assembly.add(id));
+    steps.push({ adds: ids, shown: [...assembly], bench: null, loose: true });
   }
   const used = new Set();
   for (const step of steps) {
@@ -248,7 +260,8 @@ function mergeLines(joints, byId, added) {
     const kept = new Map();
     for (const row of list) {
       const blanked = side === 'parts' ? jointLine(row.joint, [BLANK], row.tos.map(nameIn)) : jointLine(row.joint, row.parts.map(nameIn), [BLANK]);
-      const key = across(row) ? blanked : `${blanked}|${row[side].join()}`;
+      const fixedEnd = side === 'parts' ? row.tos : row.parts;
+      const key = `${blanked}|${fixedEnd.join()}${across(row) ? '' : `|${row[side].join()}`}`;
       const one = kept.get(key);
       if (one) one[side].push(...row[side].filter((id) => !one[side].includes(id)));
       else kept.set(key, { ...row, [side]: [...row[side]] });
@@ -265,6 +278,10 @@ function instructions(step, byId) {
   const lines = mergeLines(step.joints, byId, new Set(step.adds));
   if (lines.length) return lines;
   const names = listed(step.adds.map((id) => nameOf(byId.get(id))));
+  if (step.loose) {
+    const they = step.adds.length > 1 ? ['They are', 'they are'] : ['It is', 'it is'];
+    return [`Place ${names}. ${they[0]} not joined to anything yet: join ${they[1] === 'it is' ? 'it' : 'them'} to the pieces ${they[1] === 'it is' ? 'it touches' : 'they touch'} in the edit panel, and this step says how.`];
+  }
   return [step.bench ? `Take ${names}.` : `Lay ${names} on a flat, clean surface.`];
 }
 
