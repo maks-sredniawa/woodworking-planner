@@ -64,6 +64,7 @@
       </div>
       <div class="tool-group use-tool">
         <button type="button" id="use" aria-pressed="false" title="Try it as built: only doors and drawers move, and nothing can be changed (U)">Use</button>
+        <button type="button" id="build" aria-pressed="false" title="Build guide: how to put it together, step by step, like flat-pack instructions. Nothing can be changed (B)">Build</button>
       </div>
     </div>
     <div id="view-sel" class="view-sel" hidden></div>
@@ -81,7 +82,7 @@
   <section class="parts" aria-labelledby="parts-title">
     <div class="pane-h parts-h">
       <div class="pane-top">
-        <h2 id="parts-title">Parts <span id="part-count" class="count"></span></h2>
+        <h2 id="parts-title"><span id="parts-name">Parts</span> <span id="part-count" class="count"></span></h2>
         <button type="button" class="pane-toggle" data-pane="parts" aria-expanded="true"><svg class="chevron" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg><span class="pane-verb">Hide</span><span class="vh"> the Parts list</span></button>
       </div>
       <div class="add-shapes" role="group" aria-labelledby="add-label">
@@ -97,6 +98,8 @@
     <ul id="parts" class="list"></ul>
     <p id="parts-note" class="field-error parts-note" aria-live="polite"></p>
     <p id="parts-empty" class="empty" hidden>No pieces yet. Press a shape to add one.</p>
+    <ol id="steps" class="list steps" aria-label="Build steps" hidden></ol>
+    <p id="steps-empty" class="empty" hidden>Nothing to build yet. Add a piece that is cut, not only reference pieces, and its steps show here.</p>
   </section>
 
   <section class="cut" aria-labelledby="cut-title">
@@ -147,9 +150,36 @@
   <aside class="inspector" aria-labelledby="editor-title">
     <div class="pane-h">
       <h2 id="editor-title">Selected piece</h2>
+      <div id="step-nav" class="tool-group step-nav" role="group" aria-label="Build step" hidden>
+        <button type="button" id="step-prev" title="Previous step (←)">Prev</button>
+        <button type="button" id="step-next" class="primary" title="Next step (→)">Next</button>
+      </div>
       <button type="button" class="pane-toggle" data-pane="edit" aria-expanded="true"><svg class="chevron" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg><span class="pane-verb">Hide</span><span class="vh"> the edit panel</span></button>
     </div>
     <p id="editor-empty" class="empty">Pick a piece in the list or in the 3D view to change it.</p>
+    <div id="step-card" class="step-card" hidden>
+      <p id="step-bench" class="help step-bench" hidden></p>
+      <ul id="step-lines" class="step-lines"></ul>
+      <h3 class="step-h" id="step-pieces-title">New in this step</h3>
+      <div class="table-wrap">
+        <table class="cut-list step-pieces" role="table" aria-labelledby="step-pieces-title">
+          <thead role="rowgroup"><tr role="row"><th role="columnheader">Piece</th><th role="columnheader">Cut from (<span data-unit>mm</span>)</th></tr></thead>
+          <tbody id="step-piece-rows" role="rowgroup"></tbody>
+        </table>
+      </div>
+      <p id="step-pieces-none" class="help" hidden>No new pieces: the pieces built on their own in the steps before go in now.</p>
+      <h3 class="step-h" id="step-hardware-title">Hardware</h3>
+      <div class="table-wrap">
+        <table class="cut-list hardware-list step-hardware" role="table" aria-labelledby="step-hardware-title">
+          <thead role="rowgroup"><tr role="row"><th class="num" role="columnheader">Qty</th><th role="columnheader">Item</th><th role="columnheader">Size (<span data-unit>mm</span>)</th></tr></thead>
+          <tbody id="step-hardware-rows" role="rowgroup"></tbody>
+        </table>
+      </div>
+      <p id="step-hardware-none" class="help" hidden>No hardware in this step.</p>
+      <h3 class="step-h" id="step-tools-title">Tools</h3>
+      <ul id="step-tools" class="step-tools" aria-labelledby="step-tools-title"></ul>
+      <p id="step-tools-none" class="help" hidden>No tools in this step.</p>
+    </div>
     <form id="editor" class="fields" hidden>
       <p id="use-note" class="help use-note" hidden></p>
       <label>Name <input name="name" autocomplete="off"></label>
@@ -271,6 +301,11 @@
     <button type="button" data-add-shape="triangle" aria-label="Add triangle"><span class="choice-icon" aria-hidden="true">◺</span>Triangle</button>
     <button type="button" data-add-shape="free" aria-label="Add free shape"><svg class="choice-icon pentagon" viewBox="0 0 18 18" aria-hidden="true" focusable="false"><path d="M9 2.5 15.5 7.2 13 15H5L2.5 7.2Z"/></svg>Free</button>
   </div>
+</div>
+<div id="build-bar" class="build-bar" role="group" aria-label="Build step" hidden>
+  <button type="button" id="bar-step-prev">Prev</button>
+  <span id="bar-step-of" class="bar-step-of"></span>
+  <button type="button" id="bar-step-next" class="primary">Next</button>
 </div>
 <dialog id="outline-dialog" class="outline-dialog" aria-labelledby="outline-title">
   <div class="pane-h outline-head"><h2 id="outline-title">Outline</h2></div>
