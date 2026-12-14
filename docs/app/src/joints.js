@@ -2327,6 +2327,6 @@ export function useDragMode(project, id) {
   return mode === 'move' ? 'none' : mode;
 }
 
-const withoutOpens = (project) => JSON.stringify({ ...project, joints: jointsOf(project).map(({ open, ...joint }) => joint) });
+const withoutOpens = ({ buildMoves, ...project }) => JSON.stringify({ ...project, joints: jointsOf(project).map(({ open, ...joint }) => joint) });
 
 export const sameDesign = (before, after) => withoutOpens(before) === withoutOpens(after);

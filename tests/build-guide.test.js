@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { legacyPose, makePart } from '../docs/app/src/model.js';
-import { hardwareList, joinParts } from '../docs/app/src/joints.js';
+import { hardwareList, joinParts, sameDesign } from '../docs/app/src/joints.js';
+import { parseProject, serialize } from '../docs/app/src/project.js';
 import { setUnits } from '../docs/app/src/format.js';
 import { buildSteps } from '../docs/app/src/build.js';
 
@@ -168,4 +169,77 @@ test('each new piece carries its cut size, and instructions follow the units', (
   } finally {
     setUnits('mm');
   }
+});
+
+const idOf = (project, name) => project.parts.find((part) => part.name === name).id;
+const moved = (project, moves) => ({ ...project, buildMoves: Object.fromEntries(Object.entries(moves).map(([name, by]) => [idOf(project, name), by])) });
+
+test('a piece moved a step later joins the next step, and moved back it has its own step again', () => {
+  const { project } = carcass();
+  const later = moved(project, { Top: 1 });
+  assert.deepEqual(order(later), [['Side left'], ['Bottom'], ['Side right', 'Top'], ['Back']]);
+  const steps = buildSteps(later);
+  assert.deepEqual(steps[1].pieces.map((piece) => [piece.name, piece.move]), [['Bottom', { by: 0, earlier: true, later: true }]]);
+  assert.deepEqual(steps[2].pieces.find((piece) => piece.name === 'Top').move, { by: 1, earlier: true, later: true });
+  assert.match(steps[2].lines.join(' '), /Screw Side left to Top/);
+  assert.deepEqual(order(moved(project, { Top: 0 })), order(project));
+});
+
+test('a move past the first or last step stops there, and the ends say so', () => {
+  const { project } = carcass();
+  const first = moved(project, { Back: -10 });
+  assert.deepEqual(order(first), [['Side left', 'Back'], ['Bottom', 'Top'], ['Side right']]);
+  assert.deepEqual(buildSteps(first)[0].pieces.find((piece) => piece.name === 'Back').move, { by: -3, earlier: false, later: true });
+  assert.deepEqual(buildSteps(project).at(-1).pieces[0].move, { by: 0, earlier: true, later: false });
+  const used = buildSteps(first).flatMap((step) => step.joints);
+  assert.deepEqual([...used].sort(), project.joints.map((joint) => joint.id).sort());
+});
+
+test('a piece built on its own moves only among the steps of its own assembly', () => {
+  const shelf = makePart({ name: 'Shelf', length: 508, width: 340, thickness: 18, pose: legacyPose('xzy') });
+  const batten = (name, x) => makePart({ name, length: 340, width: 45, thickness: 18, pose: legacyPose('zyx'), x, y: 18 });
+  const tray = makePart({ name: 'Tray', length: 446, width: 330, thickness: 12, pose: legacyPose('xzy'), x: 31, y: 18, z: 10 });
+  const front = makePart({ name: 'Drawer front', length: 446, width: 100, thickness: 18, pose: legacyPose('xyz'), x: 31, y: 18, z: 340 });
+  const left = batten('Batten left', 0);
+  const right = batten('Batten right', 490);
+  let project = { name: 'Slot', parts: [shelf, tray, front, left, right], joints: [] };
+  project = join(project, 'screws', left, shelf);
+  project = join(project, 'screws', right, shelf);
+  project = join(project, 'glue', front, tray);
+  project = join(project, 'runner', tray, shelf);
+  const steps = buildSteps(moved(project, { 'Drawer front': -5 }));
+  assert.deepEqual(
+    steps.map((step) => [named(project, step.adds), step.bench]),
+    [
+      [['Shelf'], null],
+      [['Batten left', 'Batten right'], null],
+      [['Tray', 'Drawer front'], 'Tray'],
+      [['Tray', 'Drawer front'], null],
+    ],
+  );
+  assert.deepEqual(steps[2].pieces.find((piece) => piece.name === 'Drawer front').move, { by: -1, earlier: false, later: true });
+});
+
+test('moves are saved with the project at format version 14, only for pieces that moved, and a bad move is refused', () => {
+  const { project } = carcass();
+  const later = moved(project, { Top: 1, Bottom: 0 });
+  const text = serialize(later);
+  const data = JSON.parse(text);
+  assert.equal(data.version, 14);
+  assert.deepEqual(data.buildMoves, [{ part: later.parts.findIndex((part) => part.name === 'Top'), by: 1 }]);
+  assert.deepEqual(order(parseProject(text)), order(later));
+  assert.equal('buildMoves' in JSON.parse(serialize(project)), false);
+  assert.equal('buildMoves' in parseProject(serialize(project)), false);
+  const gone = { ...later, parts: later.parts.filter((part) => part.name !== 'Top') };
+  assert.equal('buildMoves' in JSON.parse(serialize(gone)), false);
+  const bad = (buildMoves) => JSON.stringify({ ...data, buildMoves });
+  assert.throws(() => parseProject(bad({})), /invalid build order/);
+  assert.throws(() => parseProject(bad([{ part: 99, by: 1 }])), /Build order move 1 moves a piece that is not in the project/);
+  assert.throws(() => parseProject(bad([{ part: 0, by: 1.5 }])), /Build order move 1 has an invalid number of steps/);
+  assert.throws(() => parseProject(bad([{ part: 0, by: 1 }, { part: 0, by: 2 }])), /Build order move 2 moves the same piece as an earlier move/);
+});
+
+test('moving a piece in the build order is not a change to the design', () => {
+  const { project } = carcass();
+  assert.equal(sameDesign(project, moved(project, { Top: 1 })), true);
 });
