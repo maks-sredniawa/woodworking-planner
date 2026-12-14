@@ -47,7 +47,10 @@ anything.
 - **Drawers that pull out.** Put a drawer or tray on a pair of drawer runners and drag it out. The
   runners are sized from the drawer, and you are told when the gap beside it doesn't suit them.
   Give the runners a load rating and you are warned when the drawer and what rides on it weigh more.
-- **Hardware list.** Hinges, drawer runners, brackets, plates, screws, pocket screws, nails, dowel pins and shelf pins are
+- **Magnetic catches.** Hold a hinged door or arm shut against the piece it closes onto, such as a
+  guitar neck clamp's arm on its second post. The catch is counted by pull force and the door still
+  swings freely.
+- **Hardware list.** Hinges, drawer runners, magnetic catches, brackets, plates, screws, pocket screws, nails, dowel pins and shelf pins are
   counted and sized from the parts they join, ready to take to the shop.
 - **Cut list.** Identical parts of the same wood are grouped, each with the board size to cut it
   from, and totals for count, volume, face area, approximate weight and the overall size.
