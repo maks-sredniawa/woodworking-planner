@@ -64,6 +64,10 @@ anything.
 - **Lock what's finished.** A locked part can't be moved, turned, resized or deleted by mistake.
 - **Try it as built.** Turn on Use and only doors and drawers move: pull a tray out or swing a door
   open without dragging a shelf out of place. Nothing else can be changed until you turn it off.
+- **Build guide, step by step.** Turn on Build and the app works out how to put it together, like
+  flat-pack instructions: one step at a time, with the pieces built so far, this step's new pieces
+  outlined, what to do, their cut sizes, the screws, pins and hinges to have ready, and the tools.
+  Doors and drawers made of several pieces are built on their own first, then fitted.
 - **A bigger 3D view.** On a computer, hide the Parts list, the edit panel or the Cut list to give
   the 3D view their space, and bring each back with the same button.
 - **Undo and redo** with Ctrl+Z and Ctrl+Shift+Z.

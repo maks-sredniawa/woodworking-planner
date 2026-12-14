@@ -357,7 +357,7 @@ function defaultEdge(part, to, touch) {
 }
 
 export const movesOn = (joint) => joint?.kind === 'hinge' || joint?.kind === 'runner';
-const fixes = (joint) => !movesOn(joint) && joint?.kind !== 'magnet';
+export const fixes = (joint) => !movesOn(joint) && joint?.kind !== 'magnet';
 export const runnerTravel = (joint) => (joint.extension === 'threeQuarter' ? exactMm(joint.length * 0.75) : joint.length);
 export const openLimit = (joint) => (joint.kind === 'runner' ? runnerTravel(joint) : joint.opensTo);
 

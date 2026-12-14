@@ -22,6 +22,7 @@ const WOOD_EDGE = 0x3b2a1a;
 const REFERENCE = { color: 0x9aa5b1, opacity: 0.4, edge: 0x4b5563 };
 const COUNTERSINK = 0x2b2f33;
 const HEAD_MM = 1.5;
+const EARLIER_WASH = 0.5;
 const NO_PLACEMENT = { m: [1, 0, 0, 0, 1, 0, 0, 0, 1], o: [0, 0, 0] };
 
 function placementMatrix({ m, o }) {
@@ -69,6 +70,7 @@ export function createScene(container, { onSelect, onDrag, dragKind }) {
   let placementOf = () => NO_PLACEMENT;
   const grain = new Map();
   let selectedId = null;
+  let buildPaint = null;
   let fitted = false;
   let lastBox = null;
   let theme = THEMES.light;
@@ -363,6 +365,7 @@ export function createScene(container, { onSelect, onDrag, dragKind }) {
   function place(parts, extras = {}) {
     lastParts = parts;
     lastExtras = extras;
+    buildPaint = extras.build ? { fresh: new Set(extras.build.fresh) } : null;
     placementOf = (id) => extras.placements?.get(id) ?? NO_PLACEMENT;
     const byId = new Map(parts.map((part) => [part.id, part]));
     for (const mesh of boards.children) {
@@ -374,7 +377,7 @@ export function createScene(container, { onSelect, onDrag, dragKind }) {
     showXray(extras.xray ?? []);
     stopperId = extras.stopper ?? null;
     showStopper();
-    invalidate();
+    paintSelection();
   }
 
   function disposeBoards() {
@@ -393,12 +396,19 @@ export function createScene(container, { onSelect, onDrag, dragKind }) {
   function paintSelection() {
     invalidate();
     for (const mesh of boards.children) {
-      const selected = mesh.userData.partId === selectedId;
+      const id = mesh.userData.partId;
+      const selected = id === selectedId;
+      const fresh = Boolean(buildPaint?.fresh.has(id));
+      const earlier = Boolean(buildPaint) && !fresh;
       const edges = mesh.children[0];
-      mesh.material.emissive.set(selected ? theme.select : 0x000000);
-      mesh.material.emissiveIntensity = selected ? 0.3 : 0;
-      edges.material.color.set(selected ? theme.select : mesh.userData.edge);
-      edges.material.opacity = selected ? 1 : 0.55;
+      mesh.userData.baseColor ??= mesh.material.color.clone();
+      mesh.material.color.copy(mesh.userData.baseColor).multiplyScalar(earlier ? 1 - EARLIER_WASH : 1);
+      mesh.material.emissive.set(selected ? theme.select : earlier ? theme.background : 0x000000);
+      mesh.material.emissiveIntensity = selected ? 0.3 : earlier ? EARLIER_WASH : 0;
+      edges.material.color.set(selected || fresh ? theme.select : mesh.userData.edge);
+      edges.material.opacity = selected || fresh ? 1 : earlier ? 0.3 : 0.55;
+      mesh.userData.fresh = fresh;
+      mesh.userData.earlier = earlier;
     }
   }
 
@@ -444,6 +454,7 @@ export function createScene(container, { onSelect, onDrag, dragKind }) {
   function setParts(parts, extras = {}) {
     lastParts = parts;
     lastExtras = extras;
+    buildPaint = extras.build ? { fresh: new Set(extras.build.fresh) } : null;
     placementOf = (id) => extras.placements?.get(id) ?? NO_PLACEMENT;
     disposeBoards();
     for (const part of parts) boards.add(boardMesh(part));
@@ -746,7 +757,12 @@ export function createScene(container, { onSelect, onDrag, dragKind }) {
       aspect: camera.aspect,
       hardware: hardware.children.flatMap((owner) => owner.children.map((mesh) => ({ owner: owner.userData.ownerId, type: mesh.userData.type }))),
       hingeLine: hingeLine?.material.color.getHexString() ?? null,
-      pieces: boards.children.map((mesh) => ({ id: mesh.userData.partId, seeThrough: mesh.material.transparent, grain: Boolean(mesh.material.map) })),
+      pieces: boards.children.map((mesh) => ({
+        id: mesh.userData.partId,
+        seeThrough: mesh.material.transparent,
+        grain: Boolean(mesh.material.map),
+        ...(buildPaint && { fresh: mesh.userData.fresh, earlier: mesh.userData.earlier }),
+      })),
     }),
     setMeasuring: (on) => {
       measuring = on;

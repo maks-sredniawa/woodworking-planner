@@ -1,0 +1,318 @@
+import { len, lenUnit, massText, nailSize, screwSize } from './format.js';
+import { blank, bounds, cutParts, cutSize, pieceVolume } from './model.js';
+import { HINGE_TYPES, cutAllowances, fixes, hardwareList, movesOn } from './joints.js';
+
+const PLACED_ON = new Set(['shelfPins', 'rests']);
+const SKIN_PARTNERS = 2;
+const SKIN_RATIO = 2;
+const nameOf = (part) => part?.name || 'Unnamed';
+
+function unionFind() {
+  const parent = new Map();
+  const find = (id) => {
+    if (!parent.has(id)) parent.set(id, id);
+    const up = parent.get(id);
+    if (up === id) return id;
+    const root = find(up);
+    parent.set(id, root);
+    return root;
+  };
+  return { find, union: (a, b) => parent.set(find(a), find(b)) };
+}
+
+function lowFirst(byId) {
+  return (a, b) => {
+    const [one, two] = [bounds(byId.get(a)).min, bounds(byId.get(b)).min];
+    return one.y - two.y || one.x - two.x || one.z - two.z;
+  };
+}
+
+function sizeKey(part, allowances) {
+  const size = cutSize(part, allowances.get(part.id));
+  return [part.shape, part.species, size.length, size.width, size.thickness, size.diameter, size.dowelDiameter].join('|');
+}
+
+function groupOrder(ids, joints, byId, allowances) {
+  const members = new Set(ids);
+  const partners = new Map(ids.map((id) => [id, new Map()]));
+  for (const joint of joints) {
+    if (!fixes(joint) || !members.has(joint.part) || !members.has(joint.to) || joint.part === joint.to) continue;
+    partners.get(joint.part).set(joint.to, joint.kind);
+    partners.get(joint.to).set(joint.part, joint.kind);
+  }
+  const low = lowFirst(byId);
+  const thickness = (id) => blank(byId.get(id)).thickness;
+  const structural = (id) => [...partners.get(id).values()].filter((kind) => !PLACED_ON.has(kind)).length;
+  const lastOfAll = (id) => {
+    const links = [...partners.get(id)];
+    if (links.length && links.every(([, kind]) => PLACED_ON.has(kind))) return true;
+    return links.length >= SKIN_PARTNERS && links.every(([other]) => thickness(id) * SKIN_RATIO <= thickness(other));
+  };
+  const start = [...ids].sort((a, b) => lastOfAll(a) - lastOfAll(b) || structural(b) - structural(a) || pieceVolume(byId.get(b)) - pieceVolume(byId.get(a)) || low(a, b))[0];
+  const built = new Set([start]);
+  const batches = [[start]];
+  const reading = (id) => {
+    const links = [...partners.get(id)];
+    const done = links.filter(([other]) => built.has(other));
+    const waiting = links.length - done.length;
+    return { id, done, ready: done.length > 0 && !(waiting > 0 && lastOfAll(id)) };
+  };
+  const signature = ({ id, done }) =>
+    `${sizeKey(byId.get(id), allowances)}#${done
+      .map(([other, kind]) => `${kind}:${sizeKey(byId.get(other), allowances)}`)
+      .sort()
+      .join(',')}`;
+  while (built.size < members.size) {
+    const rest = ids.filter((id) => !built.has(id)).map(reading);
+    let candidates = rest.filter((one) => one.ready);
+    if (!candidates.length) candidates = rest.filter((one) => one.done.length > 0);
+    if (!candidates.length) candidates = rest;
+    candidates.sort(
+      (a, b) =>
+        b.done.length - a.done.length ||
+        structural(b.id) - structural(a.id) ||
+        pieceVolume(byId.get(b.id)) - pieceVolume(byId.get(a.id)) ||
+        low(a.id, b.id),
+    );
+    const key = signature(candidates[0]);
+    const batch = candidates
+      .filter((one) => signature(one) === key)
+      .map((one) => one.id)
+      .sort(low);
+    batch.forEach((id) => built.add(id));
+    batches.push(batch);
+  }
+  return batches;
+}
+
+function structure(project) {
+  const parts = cutParts(project.parts);
+  const byId = new Map(parts.map((part) => [part.id, part]));
+  const joints = (project.joints ?? []).filter((joint) => byId.has(joint.part) && byId.has(joint.to));
+  const groups = unionFind();
+  for (const part of parts) groups.find(part.id);
+  for (const joint of joints) if (fixes(joint)) groups.union(joint.part, joint.to);
+  const members = new Map();
+  for (const part of parts) {
+    const group = groups.find(part.id);
+    if (!members.has(group)) members.set(group, []);
+    members.get(group).push(part.id);
+  }
+  const hangs = new Map();
+  for (const joint of joints) {
+    if (!movesOn(joint)) continue;
+    const [leaf, frame] = [groups.find(joint.part), groups.find(joint.to)];
+    if (leaf === frame || hangs.has(leaf)) continue;
+    hangs.set(leaf, frame);
+  }
+  for (const [leaf] of hangs) {
+    const seen = new Set([leaf]);
+    for (let up = hangs.get(leaf); up !== undefined; up = hangs.get(up)) {
+      if (seen.has(up)) {
+        hangs.delete(leaf);
+        break;
+      }
+      seen.add(up);
+    }
+  }
+  return { parts, byId, joints, groups, members, hangs };
+}
+
+function stepList(project) {
+  const { byId, joints, members, hangs } = structure(project);
+  const allowances = cutAllowances(project);
+  const low = lowFirst(byId);
+  const firstOf = (group) => [...members.get(group)].sort(low)[0];
+  const roots = [...members.keys()]
+    .filter((group) => !hangs.has(group))
+    .sort((a, b) => members.get(b).length - members.get(a).length || low(firstOf(a), firstOf(b)));
+  const children = (frame) =>
+    [...hangs]
+      .filter(([, up]) => up === frame)
+      .map(([leaf]) => leaf)
+      .sort((a, b) => low(firstOf(a), firstOf(b)));
+  const steps = [];
+  const assembly = new Set();
+  const placeGroup = (group) => {
+    for (const batch of groupOrder(members.get(group), joints, byId, allowances)) {
+      batch.forEach((id) => assembly.add(id));
+      steps.push({ adds: batch, shown: [...assembly], bench: null });
+    }
+  };
+  const hangKey = (group) => {
+    const ids = members.get(group);
+    if (ids.length > 1) return null;
+    const kinds = joints
+      .filter((joint) => movesOn(joint) && (joint.part === ids[0] || joint.to === ids[0]))
+      .map((joint) => joint.kind)
+      .sort();
+    return `${sizeKey(byId.get(ids[0]), allowances)}#${kinds.join(',')}`;
+  };
+  const hangAll = (leaves) => {
+    if (!leaves.length) return;
+    const runs = [];
+    for (const leaf of leaves) {
+      const key = hangKey(leaf);
+      const run = key !== null && runs.find((one) => one.key === key);
+      if (run) run.leaves.push(leaf);
+      else runs.push({ key, leaves: [leaf] });
+    }
+    for (const { leaves: together } of runs) {
+      for (const leaf of together) {
+        const ids = members.get(leaf);
+        if (ids.length < 2) continue;
+        const bench = [];
+        const batches = groupOrder(ids, joints, byId, allowances);
+        const name = nameOf(byId.get(batches[0][0]));
+        for (const batch of batches) {
+          bench.push(...batch);
+          steps.push({ adds: batch, shown: [...bench], bench: name });
+        }
+      }
+      const adds = together.flatMap((leaf) => members.get(leaf));
+      adds.forEach((id) => assembly.add(id));
+      const fresh = together.filter((leaf) => members.get(leaf).length === 1).flatMap((leaf) => members.get(leaf));
+      steps.push({ adds, fresh, shown: [...assembly], bench: null, hang: true });
+    }
+    hangAll(runs.flatMap((run) => run.leaves).flatMap(children));
+  };
+  for (const root of roots) {
+    placeGroup(root);
+    hangAll(children(root));
+  }
+  const used = new Set();
+  for (const step of steps) {
+    const present = new Set(step.shown);
+    step.joints = joints.filter((joint) => !used.has(joint.id) && present.has(joint.part) && present.has(joint.to));
+    step.joints.forEach((joint) => used.add(joint.id));
+  }
+  return { steps, byId };
+}
+
+const listed = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+
+function jointLine(joint, parts, tos) {
+  const part = listed(parts);
+  const to = listed(tos);
+  const each = parts.length > 1 || tos.length > 1 ? ' each' : '';
+  const verb = (word) => (joint.glued ? `Glue and ${word}` : word[0].toUpperCase() + word.slice(1));
+  const screwed = (count, noun, diameter, length) => `${plural(count, noun)} ${screwSize(diameter, length)}${each}`;
+  switch (joint.kind) {
+    case 'screws':
+      return `${verb('screw')} ${part} to ${to} with ${screwed(joint.count, 'screw', joint.diameter, joint.length)}.`;
+    case 'pocketScrews':
+      return `${verb('pocket-screw')} ${part} to ${to} with ${screwed(joint.count, 'pocket screw', joint.diameter, joint.length)}.`;
+    case 'nails':
+      return `${verb('nail')} ${part} to ${to} with ${plural(joint.count, 'nail')} ${nailSize(joint.diameter, joint.length)}${each}.`;
+    case 'glue':
+      return `Glue ${part} to ${to} and clamp until the glue sets.`;
+    case 'rests':
+      return `Set ${part} on ${to}. ${parts.length > 1 ? 'They are' : 'It is'} not fixed.`;
+    case 'bracket':
+      return `${verb('fix')} ${part} to ${to} with ${plural(joint.count, 'angle bracket')}${each}, ${screwed(joint.screwsEach, 'screw', joint.screwDiameter, joint.screwLength).replace(/ each$/, '')} in each bracket.`;
+    case 'mendingPlate':
+      return `${verb('join')} ${part} to ${to} with ${plural(joint.count, 'mending plate')}${each}.`;
+    case 'cornerPlate':
+      return `${verb('join')} ${part} to ${to} with a corner plate${each}.`;
+    case 'dado':
+      return `${joint.glued ? 'Glue' : 'Fit'} ${part} into the ${lenUnit(joint.depth)} deep dado in ${to}.`;
+    case 'tenon':
+      return `${joint.glued ? 'Glue' : 'Fit'} the tenon on ${part} into the mortise in ${to}.`;
+    case 'dowels':
+      return `${joint.glued ? 'Glue' : 'Join'} ${part} to ${to} with ${plural(joint.count, 'dowel')} ⌀${len(joint.diameter)} × ${lenUnit(joint.length)}${each}.`;
+    case 'shelfPins': {
+      const pins = `${plural(joint.count, 'shelf pin')} ⌀${lenUnit(joint.diameter)}`;
+      if (parts.length > 1) return `Push ${pins} into ${to} under each of ${part}, then set them on the pins.`;
+      return `Push ${pins} into ${tos.length > 1 ? `each of ${to}` : to}, then set ${part} on them.`;
+    }
+    case 'hinge': {
+      const kind = HINGE_TYPES[joint.hingeType].split(' ')[0].toLowerCase();
+      return `Hang ${part} on ${to} with ${joint.count === 1 ? `a ${kind} hinge` : plural(joint.count, `${kind} hinge`)}${each}.`;
+    }
+    case 'runner':
+      return `Fit a pair of drawer runners ${lenUnit(joint.length)}, rated ${massText(joint.load)}, and slide ${part} into ${to}.`;
+    case 'magnet':
+      return `Fit ${joint.count === 1 ? 'a magnetic catch' : plural(joint.count, 'magnetic catch', 'magnetic catches')} to hold ${part} shut against ${to}${each}.`;
+    default:
+      return `Join ${part} to ${to}.`;
+  }
+}
+
+const BLANK = '\u0000';
+
+function mergeLines(joints, byId, added) {
+  const nameIn = (id) => nameOf(byId.get(id));
+  const rows = joints.map((joint) => ({ joint, parts: [joint.part], tos: [joint.to] }));
+  const merge = (list, side, across) => {
+    const kept = new Map();
+    for (const row of list) {
+      const blanked = side === 'parts' ? jointLine(row.joint, [BLANK], row.tos.map(nameIn)) : jointLine(row.joint, row.parts.map(nameIn), [BLANK]);
+      const key = across(row) ? blanked : `${blanked}|${row[side].join()}`;
+      const one = kept.get(key);
+      if (one) one[side].push(...row[side].filter((id) => !one[side].includes(id)));
+      else kept.set(key, { ...row, [side]: [...row[side]] });
+    }
+    return [...kept.values()];
+  };
+  const fresh = (ids) => ids.every((id) => added.has(id));
+  let merged = merge(rows, 'parts', (row) => fresh(row.parts));
+  merged = merge(merged, 'tos', (row) => fresh(row.tos) || row.parts.length === 1);
+  return merged.map((row) => jointLine(row.joint, row.parts.map(nameIn), row.tos.map(nameIn)));
+}
+
+function instructions(step, byId) {
+  const lines = mergeLines(step.joints, byId, new Set(step.adds));
+  if (lines.length) return lines;
+  const names = listed(step.adds.map((id) => nameOf(byId.get(id))));
+  return [step.bench ? `Take ${names}.` : `Lay ${names} on a flat, clean surface.`];
+}
+
+function toolsFor(joints) {
+  const tools = new Set();
+  const drill = 'Drill/driver';
+  for (const joint of joints) {
+    if (['screws', 'bracket', 'mendingPlate', 'cornerPlate', 'magnet', 'runner', 'hinge'].includes(joint.kind)) tools.add(drill);
+    if (joint.kind === 'screws') tools.add('Countersink bit');
+    if (joint.kind === 'pocketScrews') {
+      tools.add(drill);
+      tools.add('Pocket-hole jig');
+    }
+    if (joint.kind === 'nails') tools.add('Hammer');
+    if (joint.kind === 'dowels') {
+      tools.add(drill);
+      tools.add(`Drill bit ⌀${lenUnit(joint.diameter)} with a depth stop`);
+      tools.add('Dowel jig');
+    }
+    if (joint.kind === 'shelfPins') {
+      tools.add(drill);
+      tools.add(`Drill bit ⌀${lenUnit(joint.diameter)} with a depth stop at ${lenUnit(joint.depth)}`);
+    }
+    if (joint.kind === 'hinge' && joint.hingeType === 'concealed') tools.add('Forstner bit ⌀35 mm');
+    if (joint.kind === 'dado') tools.add('Router or table saw for the dado');
+    if (joint.kind === 'tenon') {
+      tools.add('Tenon saw');
+      tools.add('Chisel');
+    }
+    if (joint.kind === 'glue' || joint.glued) tools.add('Clamps');
+  }
+  return [...tools];
+}
+
+export function buildSteps(project) {
+  const { steps, byId } = stepList(project);
+  const allowances = cutAllowances(project);
+  return steps.map((step, index) => ({
+    number: index + 1,
+    adds: step.adds,
+    shown: step.shown,
+    bench: step.bench,
+    hang: Boolean(step.hang),
+    joints: step.joints.map((joint) => joint.id),
+    lines: instructions(step, byId),
+    pieces: (step.fresh ?? step.adds).map((id) => ({ id, name: nameOf(byId.get(id)), cut: cutSize(byId.get(id), allowances.get(id)) })),
+    hardware: hardwareList({ ...project, joints: step.joints }),
+    tools: toolsFor(step.joints),
+  }));
+}
+
