@@ -5902,6 +5902,19 @@ try:
                 pocket.close()
             assert layouts[0] == layouts[1], f'at {width} px panes hidden on a computer change the phone layout: {layouts}'
 
+        next_look = '''(id) => {
+            const button = document.getElementById(id);
+            let node = button, background = 'rgba(0, 0, 0, 0)';
+            while (node && background === 'rgba(0, 0, 0, 0)') {
+                background = getComputedStyle(node).backgroundColor;
+                node = node.parentElement;
+            }
+            const probe = document.body.appendChild(document.createElement('i'));
+            probe.style.color = 'var(--accent)';
+            const accent = getComputedStyle(probe).color;
+            probe.remove();
+            return { color: getComputedStyle(button).color, background, accent };
+        }'''
         guide = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 800})
         guide.on('console', lambda m: m.type == 'error' and errors.append(m.text))
         guide.on('pageerror', lambda e: errors.append(str(e)))
@@ -5954,6 +5967,8 @@ try:
         expect(guide.locator('#editor-title')).to_have_text(f'Step {count} of {count}')
         expect(guide.locator('#step-next')).to_have_attribute('aria-disabled', 'true')
         assert len(guide.evaluate('woodworkingPlanner.drawn().pieces')) == 7, 'the last step does not show the whole bookshelf'
+        off_next = guide.evaluate(next_look, 'step-next')
+        assert off_next['color'] != off_next['background'] and off_next['background'] != off_next['accent'], f'Next on the last step is unreadable or still looks live: {off_next}'
         guide.keyboard.press('ArrowLeft')
         expect(guide.locator('#editor-title')).to_have_text(f'Step {count - 1} of {count}')
         guide.keyboard.press('Home')
@@ -6031,6 +6046,10 @@ try:
         expect(handy.locator('.tabs [data-tab=edit]')).to_have_text('Step')
         handy.locator('#bar-step-next').tap()
         expect(handy.locator('#bar-step-of')).to_have_text(re.compile(r'^2 of \d+$'))
+        handy.locator('#bar-step-next').tap()
+        expect(handy.locator('#bar-step-next')).to_have_attribute('aria-disabled', 'true')
+        off_bar_next = handy.evaluate(next_look, 'bar-step-next')
+        assert off_bar_next['color'] != off_bar_next['background'] and off_bar_next['background'] != off_bar_next['accent'], f'Next in the phone bar on the last step is unreadable or still looks live: {off_bar_next}'
         handy.locator('.tabs [data-tab=edit]').tap()
         expect(handy.locator('#step-card')).to_be_visible()
         assert handy.evaluate('document.documentElement.scrollWidth') <= 360, 'at 360 px the build step scrolls sideways'

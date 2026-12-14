@@ -59,6 +59,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 button[aria-disabled="true"], button.danger[aria-disabled="true"] { color: var(--muted); border-style: dashed; background: transparent; cursor: not-allowed; }
 select[aria-disabled="true"] { color: var(--muted); border-style: dashed; cursor: not-allowed; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+button.primary[aria-disabled="true"] { background: transparent; border-color: var(--line); color: var(--muted); font-weight: 400; }
 button.danger { color: var(--danger); }
 button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
