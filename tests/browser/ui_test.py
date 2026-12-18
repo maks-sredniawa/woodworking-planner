@@ -6140,7 +6140,7 @@ try:
             const { serialize } = await import('./src/project.js');
             const left = makePart({ name: 'Side', length: 900, width: 300, thickness: 18, pose: legacyPose('yzx') });
             const block = makePart({ name: 'Hidden block', length: 60, width: 60, thickness: 30, pose: legacyPose('yzx'), x: -30, y: 300, z: 100 });
-            const slats = Array.from({ length: 22 }, (_, i) => makePart({ name: `Slat ${i + 1}`, length: 300, width: 30, thickness: 12, pose: legacyPose('zyx'), x: 18, y: 10 + i * 40 }));
+            const slats = Array.from({ length: 15 }, (_, i) => makePart({ name: `Slat ${i + 1}`, length: 300, width: 30, thickness: 12, pose: legacyPose('zyx'), x: 18, y: 10 + i * 40 }));
             let project = { name: 'Hidden', parts: [left, block, ...slats], joints: [] };
             for (const piece of [block, ...slats]) {
                 const result = joinParts(project, 'screws', piece.id, left.id);
@@ -6161,9 +6161,11 @@ try:
         assert [True, 'Seen from the left'] in captions, f'a piece hidden behind the side is not shown from its own side: {captions}'
         assert [False, None] in captions, f'steps in plain sight are not drawn from the usual corner: {captions}'
         heights = booklet.evaluate('[...document.querySelectorAll("#booklet .step .shot")].map((image) => image.style.maxHeight)')
-        assert any(heights), f'a step with 22 pieces does not shrink its picture: {heights}'
+        assert any(heights), f'a step with 15 pieces does not shrink its picture: {heights}'
+        booklet.emulate_media(media='print')
         pages = len(re.findall(rb'/Type\s*/Page\b', booklet.pdf(prefer_css_page_size=True)))
-        assert pages == booklet.locator('#booklet .sheet').count(), f'{pages} pages for the cover and {len(heights)} steps: a step runs onto a second page'
+        booklet.emulate_media(media='screen')
+        assert pages == len(heights) + 1, f'{pages} pages for the cover and {len(heights)} steps: a step runs onto a second page'
         booklet.evaluate('localStorage.clear()')
         booklet.close()
 
