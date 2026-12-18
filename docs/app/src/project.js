@@ -4,7 +4,7 @@ import { cuttingFromFile, cuttingToFile, newCutting } from './cutplan.js';
 import { exactMm } from './format.js';
 
 export const FORMAT = 'woodworking-planner';
-export const FORMAT_VERSION = 14;
+export const FORMAT_VERSION = 15;
 const MOST_STEPS_MOVED = 1000;
 
 export function serialize(project) {

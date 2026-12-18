@@ -37,6 +37,7 @@ import {
   changeJoint,
   changePart,
   changePosition,
+  SHELF_GAP_MOST_MM,
   assemblyOverlaps,
   cutAllowances,
   cutJoint,
@@ -1110,6 +1111,8 @@ const RUNNER_WARNINGS = [
 ];
 const PIN_WARNINGS = [
   [/below the bottom/, 'No room for the pins'],
+  [/would not reach them/, 'Gap too big for the pins'],
+  [/^Only a board/, 'Gap needs a board'],
   [/^The pins/, 'Shelf pins too thick'],
   [/^The holes/, 'Pin holes too deep'],
   [/./, 'Joint doesn’t suit how the pieces meet'],
@@ -1637,6 +1640,8 @@ function shoulderPair([smaller, larger], side) {
   return len(smaller) === len(larger) ? `${len(smaller)} on each ${side}` : `${len(smaller)} and ${len(larger)} on the ${side}s`;
 }
 
+const gapHelp = (joint) => (joint.gap ? `${partName(joint.part)} is cut ${lenUnit(joint.gap)} shorter here so it goes in between the sides. It is drawn without the gap.` : '');
+
 function tenonHelp(joint) {
   const cut = cutJoint(project, joint);
   const shoulders = shoulderSizes(project, joint);
@@ -1684,7 +1689,8 @@ const JOINT_FORMS = {
   ],
   shelfPins: [
     { group: 'trio', fields: [['count', 'Pins', 'count'], ['diameter', 'Diameter (mm)', 'length'], ['length', 'Length (mm)', 'length']] },
-    { group: 'duo', fields: [['depth', 'Hole depth (mm)', 'length']] },
+    { group: 'duo', fields: [['depth', 'Hole depth (mm)', 'length'], ['gap', 'Gap at this end (mm)', 'length']] },
+    { live: gapHelp },
   ],
   mendingPlate: [
     { group: 'trio', fields: [['count', 'Plates', 'count'], ['length', 'Length (mm)', 'length'], ['width', 'Width (mm)', 'length']] },
@@ -1816,7 +1822,7 @@ function jointSummary(joint) {
     return `${chain([length, joint.thickness, joint.width])} ${joint.through ? 'through tenon' : 'tenon'}${glued}`;
   }
   if (joint.kind === 'dowels') return `${joint.count} × ⌀${chain([joint.diameter, joint.length])}${glued}`;
-  if (joint.kind === 'shelfPins') return `${joint.count} × ⌀${chain([joint.diameter, joint.length])} · holes ${len(joint.depth)} deep`;
+  if (joint.kind === 'shelfPins') return `${joint.count} × ⌀${chain([joint.diameter, joint.length])} · holes ${len(joint.depth)} deep${joint.gap ? ` · gap ${len(joint.gap)}` : ''}`;
   if (joint.kind === 'magnet') return `${joint.count} × ${massText(joint.force)}`;
   const face = faceWord(joint);
   if (joint.kind === 'mendingPlate') return `${joint.count} × ${chain([joint.length, joint.width])}${face ? ` · ${face} face` : ''}${glued}`;
@@ -2271,6 +2277,7 @@ function refusalMessage({ refused, piece, reason }, control) {
   if (refused === 'locked') return lockedMoveMessage(piece);
   if (refused === 'apart') return JOINT_ERRORS.apart;
   if (reason) return reason;
+  if (control.dataset.jf === 'gap') return `Enter a gap from 0 to ${floorLen(SHELF_GAP_MOST_MM)} ${unitName()}.`;
   if (control.dataset.jf === 'open') return jointKind(control) === 'runner' ? JOINT_ERRORS.pulled : JOINT_ERRORS.open;
   if (['count', 'whole'].includes(control.dataset.check)) return jointCountError(control);
   if (control.dataset.check === 'gauge') return gaugeError(jointLimit(jointKind(control), control.dataset.jf));
