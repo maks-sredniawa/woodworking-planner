@@ -88,6 +88,21 @@ test('shelves on pins wait until both sides stand, then go in together in one st
   assert.deepEqual(steps[3].hardware.map((row) => [row.item, row.count]), [['Shelf pin', 12]]);
 });
 
+test('the gap at a shelf’s pins changes its cut size but not the steps', () => {
+  const batten = (name, y) => makePart({ name, length: DEPTH, width: 30, thickness: 20, pose: legacyPose('zyx'), x: SHEET, y: y + SHEET });
+  const battens = [batten('Batten 1', 0), batten('Batten 2', 250), batten('Batten 3', 500)];
+  const built = carcass({ shelves: 2, withBack: false, extra: battens });
+  let project = built.project;
+  [built.bottom, ...built.loose].forEach((under, index) => {
+    project = join(project, 'screws', battens[index], under);
+  });
+  const gapped = (gap) => ({ ...project, joints: project.joints.map((joint) => (joint.kind === 'shelfPins' ? { ...joint, gap } : joint)) });
+  assert.deepEqual(order(gapped(1)), order(gapped(0)));
+  assert.deepEqual(order(gapped(1)).at(-1), ['Batten 1', 'Batten 2', 'Batten 3']);
+  const cut = (gap) => buildSteps(gapped(gap)).flatMap((step) => step.pieces).find((piece) => piece.name === 'Shelf 1').cut.length;
+  assert.deepEqual([cut(0), cut(1)], [WIDTH - 2 * SHEET, WIDTH - 2 * SHEET - 2]);
+});
+
 test('pieces joined to nothing come last, identical ones together, and say they are not joined yet', () => {
   const { project } = carcass({ withBack: false });
   const spare = (name, x) => makePart({ name, length: 300, width: 200, thickness: 18, pose: legacyPose('xzy'), x, y: 2000 });

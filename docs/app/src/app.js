@@ -532,7 +532,11 @@ function sheetTable(heads, rows) {
   table.tHead.append(head);
   for (const row of rows) {
     const tr = document.createElement('tr');
-    for (const [text, className] of row) tr.append(element('td', className ?? '', text));
+    for (const [text, className, note] of row) {
+      const cell = element('td', className ?? '', text);
+      if (note) cell.append(element('span', 'cell-note', note));
+      tr.append(cell);
+    }
     table.tBodies[0].append(tr);
   }
   return table;
@@ -568,7 +572,7 @@ function coverSheet(steps, picture) {
     element('h2', '', 'Cut list'),
     sheetTable(
       [['Qty', 'num'], [`Cut from (${unitName()})`], ['Parts'], ['Wood']],
-      cutList(project.parts, cutAllowances(project)).map((row) => [[`${row.count} ×`, 'num'], [cutFromLine(blankText(row.piece, row), cutNote(row)), 'mono'], [row.names.join(', ')], [SPECIES[row.species].label]]),
+      cutList(project.parts, cutAllowances(project)).map((row) => [[`${row.count} ×`, 'num'], [blankText(row.piece, row), 'mono', cutNote(row)], [row.names.join(', ')], [SPECIES[row.species].label]]),
     ),
   );
   const hardware = hardwareList(project);

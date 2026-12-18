@@ -698,6 +698,8 @@ body.building :is(.parts .add-shapes, #parts, #parts-note, #parts-empty, #editor
 .sheet th { font-size: 9pt; color: #333; }
 .sheet .num { text-align: right; white-space: nowrap; }
 .sheet .mono { font-family: var(--mono); white-space: nowrap; }
+.sheet .cell-note { display: block; font: 9pt/1.3 var(--sans); color: #333; white-space: normal; }
+.sheet tr { break-inside: avoid; }
 .sheet .tick { width: 5mm; font-size: 12pt; line-height: 1; }
 .counted-from { margin: 0; font-size: 9pt; color: #333; }
 .sheet.compact table { font-size: 9pt; }
