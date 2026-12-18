@@ -100,7 +100,7 @@ function lowFirst(byId) {
 }
 
 function sizeKey(part, allowances) {
-  const size = cutSize(part, allowances.get(part.id));
+  const size = cutSize(part, allowances?.get(part.id));
   return [part.shape, part.species, size.length, size.width, size.thickness, size.diameter, size.dowelDiameter].join('|');
 }
 
@@ -131,7 +131,7 @@ function groupOrder(ids, joints, byId, allowances) {
   };
   const signature = ({ id, done }) =>
     `${sizeKey(byId.get(id), allowances)}#${done
-      .map(([other, kind]) => `${kind}:${sizeKey(byId.get(other), allowances)}`)
+      .map(([other, kind]) => `${kind}:${sizeKey(byId.get(other))}`)
       .sort()
       .join(',')}`;
   while (built.size < members.size) {
