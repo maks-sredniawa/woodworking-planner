@@ -6087,6 +6087,10 @@ try:
         expect(booklet.locator('#build-print')).to_be_hidden()
         booklet.click('#build')
         steps = booklet.locator('#steps li').count()
+        booklet.emulate_media(media='print')
+        assert booklet.evaluate('getComputedStyle(document.querySelector("main")).display') != 'none', 'a plain print with no booklet shown hides the app'
+        assert booklet.evaluate('getComputedStyle(document.querySelector("#booklet")).display') == 'none', 'an empty booklet shows in a plain print'
+        booklet.emulate_media(media='screen')
         booklet.click('#build-print')
         booklet.wait_for_function('window.printed === 1')
         expect(booklet.locator('#booklet .sheet')).to_have_count(steps + 1)
@@ -6094,12 +6098,18 @@ try:
         expect(booklet.locator('#booklet .cover')).to_contain_text(f'Build guide · {steps} steps')
         expect(booklet.locator('#booklet .step')).to_have_count(steps)
         expect(booklet.locator('#booklet .step >> nth=0 >> footer')).to_have_text(f'Small bookshelf · Step 1 of {steps}')
+        expect(booklet.locator('#booklet .step h2')).to_have_count(steps)
+        expect(booklet.locator('#booklet .step >> nth=0 >> h2.big')).to_have_text('Step 1')
+        assert booklet.locator('#booklet .step h3').count() > 0, 'the step sections are not headings under the step'
         sizes = booklet.evaluate('[...document.querySelectorAll("#booklet img.shot")].map((image) => [image.naturalWidth, image.naturalHeight])')
         assert sizes == [[1600, 1000]] * (steps + 1), f'the booklet pictures are not all drawn: {sizes}'
         assert booklet.evaluate('document.querySelector("#page-size").textContent') == '@page { size: A4 portrait; margin: 12mm; }'
         booklet.emulate_media(media='print')
         assert booklet.evaluate('getComputedStyle(document.querySelector("main")).display') == 'none', 'the app shows through the printed booklet'
         assert booklet.evaluate('getComputedStyle(document.querySelector("#booklet")).display') == 'block', 'the booklet is not printed'
+        expect(booklet.get_by_role('heading', level=2, name='Step 1', exact=True)).to_be_visible()
+        assert booklet.evaluate('parseFloat(getComputedStyle(document.querySelector("#booklet .step h2.big")).fontSize)') > 30, 'the printed step number is no longer big'
+        assert booklet.evaluate('document.querySelector("#booklet .step h2.big .vh").getBoundingClientRect().width') <= 1, 'the printed step number shows the word Step'
         booklet.emulate_media(media='screen')
         booklet.evaluate('window.dispatchEvent(new Event("afterprint"))')
         expect(booklet.locator('#booklet')).to_be_hidden()
