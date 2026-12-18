@@ -489,35 +489,39 @@ export function createScene(container, { onSelect, onDrag, dragKind }) {
       position: camera.position.clone(),
       target: controls.target.clone(),
     };
-    theme = THEMES.print;
-    scene.background = new THREE.Color(theme.background);
-    selectedId = null;
-    renderer.setPixelRatio(1);
-    renderer.setSize(width, height, false);
-    camera.aspect = width / height;
-    camera.updateProjectionMatrix();
-    frame(box, VIEWS.iso);
-    const images = shots.map(({ parts, extras }) => {
-      setParts(parts, extras);
-      placeGroundAndLight(box);
-      grid.visible = false;
-      renderer.render(scene, camera);
-      return renderer.domElement.toDataURL('image/png');
-    });
-    theme = kept.theme;
-    scene.background = new THREE.Color(theme.background);
-    selectedId = kept.selectedId;
-    scene.remove(grid);
-    grid.geometry.dispose();
-    grid.material.dispose();
-    grid = null;
-    renderer.setPixelRatio(kept.ratio);
-    camera.position.copy(kept.position);
-    controls.target.copy(kept.target);
-    controls.update();
-    setParts(kept.parts, kept.extras);
-    resize();
-    return images;
+    try {
+      theme = THEMES.print;
+      scene.background = new THREE.Color(theme.background);
+      selectedId = null;
+      renderer.setPixelRatio(1);
+      renderer.setSize(width, height, false);
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+      frame(box, VIEWS.iso);
+      return shots.map(({ parts, extras }) => {
+        setParts(parts, extras);
+        placeGroundAndLight(box);
+        grid.visible = false;
+        renderer.render(scene, camera);
+        return renderer.domElement.toDataURL('image/png');
+      });
+    } finally {
+      theme = kept.theme;
+      scene.background = new THREE.Color(theme.background);
+      selectedId = kept.selectedId;
+      if (grid) {
+        scene.remove(grid);
+        grid.geometry.dispose();
+        grid.material.dispose();
+        grid = null;
+      }
+      renderer.setPixelRatio(kept.ratio);
+      camera.position.copy(kept.position);
+      controls.target.copy(kept.target);
+      controls.update();
+      setParts(kept.parts, kept.extras);
+      resize();
+    }
   }
 
   function setPotato(on) {

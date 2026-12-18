@@ -449,8 +449,7 @@ function renderBuild() {
   $('steps').querySelector('.sel')?.scrollIntoView?.({ block: 'nearest' });
   if (stepFocused) $('steps').querySelector('.sel button')?.focus();
   if (!step) return;
-  const bench = step.bench && `Build this part on its own, away from the rest: ${step.bench} and what joins it.`;
-  showText($('step-bench'), bench || '');
+  showText($('step-bench'), benchNote(step));
   $('step-lines').replaceChildren(...step.lines.map((line) => element('li', '', line)));
   const byId = new Map(project.parts.map((part) => [part.id, part]));
   const pieceLabels = headings('.step-pieces');
@@ -550,16 +549,8 @@ const hardwareRows = (rows, tick) =>
 
 function bookletPictures(steps) {
   const all = project.parts.filter((part) => !part.reference);
-  const box = projectBounds(all);
-  const placed = placements(project);
-  const shots = [{ parts: all, extras: { placements: placed, hardware: hardwarePieces(project).filter((piece) => all.some((part) => part.id === piece.owner)) } }];
-  steps.forEach((step, index) => {
-    const done = new Set(steps.slice(0, index + 1).flatMap((each) => each.joints));
-    const shown = new Set(step.shown);
-    const fitted = hardwarePieces({ ...project, joints: project.joints.filter((joint) => done.has(joint.id)) }).filter((piece) => shown.has(piece.owner));
-    shots.push({ parts: project.parts.filter((part) => shown.has(part.id)), extras: { placements: placed, hardware: fitted, build: { fresh: step.adds } } });
-  });
-  return view.snapshots(shots, { box, ...SHOT });
+  const finished = { parts: all, extras: { placements: placements(project), hardware: hardwarePieces(project).filter((piece) => all.some((part) => part.id === piece.owner)) } };
+  return view.snapshots([finished, ...steps.map((_, index) => stepScene(steps, index))], { box: projectBounds(all), ...SHOT });
 }
 
 function coverSheet(steps, picture) {
@@ -596,18 +587,20 @@ function coverSheet(steps, picture) {
 function stepSheet(step, count, picture) {
   const sheet = element('section', 'sheet step');
   const head = element('header', 'step-head');
+  const number = element('h2', 'big');
+  number.append(element('span', 'vh', 'Step '), String(step.number));
   const lines = element('ul', '');
   lines.append(...step.lines.map((line) => element('li', '', line)));
-  head.append(element('span', 'big', String(step.number)), lines);
+  head.append(number, lines);
   sheet.append(head);
-  if (step.bench) sheet.append(element('p', 'bench-note', `Build this part on its own, away from the rest: ${step.bench} and what joins it.`));
+  if (step.bench) sheet.append(element('p', 'bench-note', benchNote(step)));
   sheet.append(shot(picture, `Step ${step.number}: ${stepTitle(step)}`));
   const columns = element('div', 'step-cols');
   const left = element('div', '');
   const byId = new Map(project.parts.map((part) => [part.id, part]));
   if (step.pieces.length) {
     left.append(
-      element('h2', '', 'New pieces'),
+      element('h3', '', 'New pieces'),
       sheetTable(
         [['', 'tick'], ['Piece'], [`Cut from (${unitName()})`], ['Wood']],
         step.pieces.map((piece) => [['☐', 'tick'], [piece.name], [blankText(byId.get(piece.id), piece.cut), 'mono'], [SPECIES[byId.get(piece.id).species].label]]),
@@ -615,11 +608,11 @@ function stepSheet(step, count, picture) {
     );
   }
   const right = element('div', '');
-  if (step.hardware.length) right.append(element('h2', '', 'Hardware'), sheetTable([['', 'tick'], ['Qty', 'num'], ['Item'], [`Size (${unitName()})`]], hardwareRows(step.hardware, true)));
+  if (step.hardware.length) right.append(element('h3', '', 'Hardware'), sheetTable([['', 'tick'], ['Qty', 'num'], ['Item'], [`Size (${unitName()})`]], hardwareRows(step.hardware, true)));
   if (step.tools.length) {
     const list = element('ul', 'tools-list');
     list.append(...step.tools.map((tool) => element('li', '', tool)));
-    right.append(element('h2', '', 'Tools'), list);
+    right.append(element('h3', '', 'Tools'), list);
   }
   columns.append(left, right);
   sheet.append(columns, element('footer', '', `${project.name} · Step ${step.number} of ${count}`));
@@ -642,20 +635,29 @@ window.addEventListener('afterprint', () => {
   $('booklet').replaceChildren();
 });
 
+function stepScene(steps, index) {
+  const step = steps[index];
+  const done = new Set(steps.slice(0, index + 1).flatMap((each) => each.joints));
+  const shown = new Set(step.shown);
+  const fitted = hardwarePieces({ ...project, joints: project.joints.filter((joint) => done.has(joint.id)) });
+  return {
+    parts: project.parts.filter((part) => shown.has(part.id)),
+    extras: { placements: placements(project), hardware: fitted.filter((piece) => shown.has(piece.owner)), build: { fresh: step.adds } },
+  };
+}
+
+function benchNote(step) {
+  return step.bench ? `Build this part on its own, away from the rest: ${step.bench} and what joins it.` : '';
+}
+
 function scenePieces() {
-  const step = buildOn && currentStep();
   if (!buildOn) return project.parts;
-  const shown = new Set(step ? step.shown : []);
-  return project.parts.filter((part) => shown.has(part.id));
+  return currentStep() ? stepScene(guideSteps(), buildAt).parts : [];
 }
 
 function buildExtras() {
-  const step = currentStep();
-  if (!step) return { placements: placements(project), hardware: [], build: { fresh: [] } };
-  const done = new Set(guideSteps().slice(0, buildAt + 1).flatMap((each) => each.joints));
-  const shown = new Set(step.shown);
-  const fitted = hardwarePieces({ ...project, joints: project.joints.filter((joint) => done.has(joint.id)) });
-  return { placements: placements(project), hardware: fitted.filter((piece) => shown.has(piece.owner)), build: { fresh: step.adds } };
+  if (!currentStep()) return { placements: placements(project), hardware: [], build: { fresh: [] } };
+  return stepScene(guideSteps(), buildAt).extras;
 }
 
 function setLift(on) {
