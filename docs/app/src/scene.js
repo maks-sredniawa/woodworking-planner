@@ -24,6 +24,14 @@ const REFERENCE = { color: 0x9aa5b1, opacity: 0.4, edge: 0x4b5563 };
 const COUNTERSINK = 0x2b2f33;
 const HEAD_MM = 1.5;
 const EARLIER_WASH = 0.5;
+const SHOT_VIEWS = {
+  right: VIEWS.iso,
+  left: new THREE.Vector3(-0.62, 0.45, 0.85),
+  'back right': new THREE.Vector3(0.62, 0.45, -0.85),
+  'back left': new THREE.Vector3(-0.62, 0.45, -0.85),
+};
+const PROBE = { width: 320, height: 200 };
+const SEEN_SHARE = 0.25;
 const NO_PLACEMENT = { m: [1, 0, 0, 0, 1, 0, 0, 0, 1], o: [0, 0, 0] };
 
 function placementMatrix({ m, o }) {
@@ -479,6 +487,56 @@ export function createScene(container, { onSelect, onDrag, dragKind }) {
     paintSelection();
   }
 
+  function pixelsOf(ids, target) {
+    const colours = new Map(ids.map((id, index) => [id, index + 1]));
+    const swapped = boards.children.map((mesh) => ({ mesh, material: mesh.material }));
+    const background = scene.background;
+    const hidden = [floor, grid, hardware, ...boards.children.flatMap((mesh) => mesh.children)].filter((node) => node?.visible);
+    const pixels = new Uint8Array(PROBE.width * PROBE.height * 4);
+    try {
+      scene.background = new THREE.Color(0);
+      for (const node of hidden) node.visible = false;
+      for (const { mesh } of swapped) {
+        const number = colours.get(mesh.userData.partId) ?? 0;
+        mesh.material = new THREE.ShaderMaterial({
+          uniforms: { tag: { value: new THREE.Vector2((number % 256) / 255, Math.floor(number / 256) / 255) } },
+          vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+          fragmentShader: 'uniform vec2 tag; void main() { gl_FragColor = vec4(tag, 0.0, 1.0); }',
+          side: THREE.DoubleSide,
+        });
+      }
+      renderer.setRenderTarget(target);
+      renderer.render(scene, camera);
+      renderer.readRenderTargetPixels(target, 0, 0, PROBE.width, PROBE.height, pixels);
+    } finally {
+      renderer.setRenderTarget(null);
+      for (const { mesh, material } of swapped) {
+        if (mesh.material !== material) mesh.material.dispose();
+        mesh.material = material;
+      }
+      for (const node of hidden) node.visible = true;
+      scene.background = background;
+    }
+    const counts = new Array(ids.length).fill(0);
+    for (let at = 0; at < pixels.length; at += 4) {
+      const number = pixels[at] + pixels[at + 1] * 256;
+      if (number) counts[number - 1] += 1;
+    }
+    return counts;
+  }
+
+  function clearestView(ids, box, target) {
+    const views = Object.keys(SHOT_VIEWS);
+    if (!ids.length) return views[0];
+    const seen = views.map((name) => {
+      frame(box, SHOT_VIEWS[name]);
+      return pixelsOf(ids, target);
+    });
+    const best = ids.map((_, piece) => Math.max(...seen.map((counts) => counts[piece])));
+    const shown = seen.map((counts) => counts.filter((count, piece) => count > 0 && count >= best[piece] * SEEN_SHARE).length);
+    return views[shown.indexOf(Math.max(...shown))];
+  }
+
   function snapshots(shots, { box, width, height }) {
     const kept = {
       theme,
@@ -489,6 +547,7 @@ export function createScene(container, { onSelect, onDrag, dragKind }) {
       position: camera.position.clone(),
       target: controls.target.clone(),
     };
+    const probe = new THREE.WebGLRenderTarget(PROBE.width, PROBE.height);
     try {
       theme = THEMES.print;
       scene.background = new THREE.Color(theme.background);
@@ -497,15 +556,18 @@ export function createScene(container, { onSelect, onDrag, dragKind }) {
       renderer.setSize(width, height, false);
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
-      frame(box, VIEWS.iso);
       return shots.map(({ parts, extras }) => {
         setParts(parts, extras);
         placeGroundAndLight(box);
         grid.visible = false;
+        const from = clearestView(extras.build?.fresh ?? [], box, probe);
+        frame(box, SHOT_VIEWS[from]);
         renderer.render(scene, camera);
-        return renderer.domElement.toDataURL('image/png');
+        if (renderer.getContext().isContextLost()) throw new Error('The graphics context was lost.');
+        return { src: renderer.domElement.toDataURL('image/png'), from };
       });
     } finally {
+      probe.dispose();
       theme = kept.theme;
       scene.background = new THREE.Color(theme.background);
       selectedId = kept.selectedId;

@@ -98,12 +98,21 @@ test('pieces joined to nothing come last, identical ones together, and say they 
   assert.deepEqual(order(loose).slice(0, 3), [['Side left'], ['Bottom', 'Top'], ['Side right']]);
 });
 
-test('two pieces with the same name each keep their line', () => {
-  const { project } = carcass();
-  const twins = { ...project, parts: project.parts.map((part) => (part.name.startsWith('Side') ? { ...part, name: 'Side' } : part)) };
-  const steps = buildSteps(twins);
-  assert.equal(steps.at(-1).lines.length, 2);
-  assert.match(steps.at(-1).lines[0], /^Nail Back to Side and Side with \d+ nails/);
+test('pieces with the same name are told apart by where they are', () => {
+  const same = (project, start, name) => ({ ...project, parts: project.parts.map((part) => (part.name.startsWith(start) ? { ...part, name } : part)) });
+  const twins = buildSteps(same(carcass().project, 'Side', 'Side'));
+  assert.match(twins.at(-1).lines[0], /^Nail Back to Side \(left\) and Side \(right\) with \d+ nails/);
+  assert.equal(twins.at(-1).lines.length, 2);
+  assert.deepEqual(twins[0].names, ['Side (left)']);
+  assert.deepEqual(twins[0].pieces.map((piece) => piece.name), ['Side (left)']);
+  const shelved = (shelves) => buildSteps(same(carcass({ shelves, withBack: false }).project, 'Shelf', 'Shelf')).at(-1).names;
+  assert.deepEqual(shelved(2), ['Shelf (lower)', 'Shelf (upper)']);
+  assert.deepEqual(shelved(3), ['Shelf (1 of 3 from the bottom)', 'Shelf (2 of 3 from the bottom)', 'Shelf (3 of 3 from the bottom)']);
+  const leg = (x, z) => makePart({ name: 'Leg', length: 700, width: 40, thickness: 40, pose: legacyPose('yzx'), x, z });
+  const legs = { name: 'Table', parts: [leg(0, 0), leg(500, 0), leg(0, 300), leg(500, 300)], joints: [] };
+  assert.deepEqual(buildSteps(legs)[0].names, ['Leg (back left)', 'Leg (front left)', 'Leg (back right)', 'Leg (front right)']);
+  const stacked = { ...legs, parts: [leg(0, 0), leg(0, 0)] };
+  assert.deepEqual(buildSteps(stacked)[0].names, ['Leg (1 of 2)', 'Leg (2 of 2)']);
 });
 
 test('reference pieces are left out of every step', () => {
