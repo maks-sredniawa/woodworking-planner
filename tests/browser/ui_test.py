@@ -6114,12 +6114,56 @@ try:
         booklet.evaluate('window.dispatchEvent(new Event("afterprint"))')
         expect(booklet.locator('#booklet')).to_be_hidden()
         expect(booklet.locator('#booklet .sheet')).to_have_count(0)
+        assert booklet.evaluate('document.querySelector("#page-size").textContent') == '', 'the booklet paper size stays for later prints'
         expect(booklet.locator('#editor-title')).to_have_text(f'Step 1 of {steps}')
         assert len(booklet.evaluate('woodworkingPlanner.drawn().pieces')) >= 1, 'the 3D view is empty after printing'
         booklet.select_option('#units', 'in16')
         booklet.click('#build-print')
         booklet.wait_for_function('window.printed === 2')
         assert booklet.evaluate('document.querySelector("#page-size").textContent') == '@page { size: letter portrait; margin: 12mm; }'
+        booklet.evaluate('window.dispatchEvent(new Event("afterprint"))')
+
+        booklet.evaluate('''() => {
+            window.keptToDataURL = HTMLCanvasElement.prototype.toDataURL;
+            HTMLCanvasElement.prototype.toDataURL = () => { throw new Error('no picture'); };
+        }''')
+        booklet.click('#build-print')
+        expect(booklet.locator('#print-error')).to_have_text('The pictures could not be drawn, so nothing was printed. Reload the page and try again.')
+        expect(booklet.locator('#print-error')).to_be_visible()
+        expect(booklet.locator('#booklet')).to_be_hidden()
+        assert booklet.evaluate('window.printed') == 2, 'a booklet whose pictures failed is printed anyway'
+        booklet.evaluate('() => { HTMLCanvasElement.prototype.toDataURL = window.keptToDataURL; }')
+
+        booklet.evaluate('''async () => {
+            const { makePart, legacyPose } = await import('./src/model.js');
+            const { joinParts } = await import('./src/joints.js');
+            const { serialize } = await import('./src/project.js');
+            const left = makePart({ name: 'Side', length: 900, width: 300, thickness: 18, pose: legacyPose('yzx') });
+            const block = makePart({ name: 'Hidden block', length: 60, width: 60, thickness: 30, pose: legacyPose('yzx'), x: -30, y: 300, z: 100 });
+            const slats = Array.from({ length: 22 }, (_, i) => makePart({ name: `Slat ${i + 1}`, length: 300, width: 30, thickness: 12, pose: legacyPose('zyx'), x: 18, y: 10 + i * 40 }));
+            let project = { name: 'Hidden', parts: [left, block, ...slats], joints: [] };
+            for (const piece of [block, ...slats]) {
+                const result = joinParts(project, 'screws', piece.id, left.id);
+                if (result.error) throw new Error(result.error);
+                project = result.project;
+            }
+            localStorage.setItem('woodworking-planner:project', serialize(project));
+        }''')
+        booklet.reload()
+        booklet.select_option('#units', 'mm')
+        booklet.evaluate('() => { window.print = () => { window.printed = (window.printed ?? 0) + 1; }; }')
+        booklet.click('#build')
+        before = booklet.evaluate('woodworkingPlanner.drawn()')
+        booklet.click('#build-print')
+        booklet.wait_for_function('window.printed === 1')
+        assert booklet.evaluate('woodworkingPlanner.drawn()') == before, 'drawing the booklet changes the 3D view'
+        captions = booklet.evaluate('[...document.querySelectorAll("#booklet .step")].map((sheet) => [sheet.querySelector(".step-head").innerText.includes("Hidden block"), sheet.querySelector("figcaption")?.textContent ?? null])')
+        assert [True, 'Seen from the left'] in captions, f'a piece hidden behind the side is not shown from its own side: {captions}'
+        assert [False, None] in captions, f'steps in plain sight are not drawn from the usual corner: {captions}'
+        heights = booklet.evaluate('[...document.querySelectorAll("#booklet .step .shot")].map((image) => image.style.maxHeight)')
+        assert any(heights), f'a step with 22 pieces does not shrink its picture: {heights}'
+        pages = len(re.findall(rb'/Type\s*/Page\b', booklet.pdf(prefer_css_page_size=True)))
+        assert pages == booklet.locator('#booklet .sheet').count(), f'{pages} pages for the cover and {len(heights)} steps: a step runs onto a second page'
         booklet.evaluate('localStorage.clear()')
         booklet.close()
 

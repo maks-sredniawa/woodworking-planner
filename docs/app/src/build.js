@@ -6,6 +6,42 @@ const PLACED_ON = new Set(['shelfPins', 'rests']);
 const SKIN_PARTNERS = 2;
 const SKIN_RATIO = 2;
 const nameOf = (part) => part?.name || 'Unnamed';
+const SAME_PLACE_MM = 1;
+const SIDES = { x: ['left', 'right'], y: ['lower', 'upper'], z: ['back', 'front'] };
+const COUNTED_FROM = { x: 'left', y: 'bottom', z: 'back' };
+const TELLING_AXES = [['x'], ['y'], ['z'], ['y', 'x'], ['z', 'x'], ['y', 'z'], ['y', 'z', 'x']];
+
+function placeWords(parts) {
+  const middles = new Map(parts.map((part) => [part.id, bounds(part)]));
+  const middle = (part, axis) => (middles.get(part.id).min[axis] + middles.get(part.id).max[axis]) / 2;
+  const words = {};
+  for (const axis of ['x', 'y', 'z']) {
+    const levels = [];
+    for (const at of parts.map((part) => middle(part, axis)).sort((a, b) => a - b)) if (!levels.length || at - levels.at(-1) > SAME_PLACE_MM) levels.push(at);
+    words[axis] = (part) => {
+      const level = levels.findLastIndex((at) => at <= middle(part, axis));
+      if (levels.length === 1) return '';
+      return levels.length === 2 ? SIDES[axis][level] : `${level + 1} of ${levels.length} from the ${COUNTED_FROM[axis]}`;
+    };
+  }
+  const describe = (axes) => {
+    const said = parts.map((part) => axes.map((axis) => words[axis](part)).filter(Boolean));
+    return said.map((each) => each.join(each.some((word) => word.includes(' of ')) ? ', ' : ' '));
+  };
+  const telling = TELLING_AXES.map(describe).find((said) => said.every(Boolean) && new Set(said).size === parts.length);
+  return telling ?? parts.map((_, index) => `${index + 1} of ${parts.length}`);
+}
+
+function toldApart(parts) {
+  const alike = new Map();
+  for (const part of parts) alike.set(nameOf(part), [...(alike.get(nameOf(part)) ?? []), part]);
+  const names = new Map();
+  for (const [name, group] of alike) {
+    const places = group.length > 1 ? placeWords(group) : [];
+    group.forEach((part, index) => names.set(part.id, places.length ? `${name} (${places[index]})` : name));
+  }
+  return parts.map((part) => ({ ...part, name: names.get(part.id) }));
+}
 
 function unionFind() {
   const parent = new Map();
@@ -87,7 +123,7 @@ function groupOrder(ids, joints, byId, allowances) {
 
 function structure(project) {
   const parts = cutParts(project.parts);
-  const byId = new Map(parts.map((part) => [part.id, part]));
+  const byId = new Map(toldApart(parts).map((part) => [part.id, part]));
   const joints = (project.joints ?? []).filter((joint) => byId.has(joint.part) && byId.has(joint.to));
   const groups = unionFind();
   for (const part of parts) groups.find(part.id);
@@ -374,6 +410,7 @@ export function buildSteps(project) {
   return steps.map((step, index) => ({
     number: index + 1,
     adds: step.adds,
+    names: step.adds.map((id) => nameOf(byId.get(id))),
     shown: step.shown,
     bench: step.bench,
     hang: Boolean(step.hang),

@@ -342,7 +342,7 @@ const stepOf = (step) => `Step ${step.number} of ${guideSteps().length}`;
 const stepSay = (step) => (step ? `${stepOf(step)}. ${step.lines.join(' ')}` : 'Nothing to build yet.');
 
 function stepTitle(step) {
-  const names = step.adds.map(partName);
+  const names = step.names;
   const shown = names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.join(', ');
   if (step.hang) return `Fit ${shown}`;
   return step.bench ? `${step.bench}: ${shown}` : shown;
@@ -509,7 +509,8 @@ function moveInBuild(id, by, change) {
   }
   const buttons = [...document.querySelectorAll(`#step-piece-rows button[data-piece="${id}"]`)];
   (buttons.find((button) => button.dataset.move === String(change) && !button.disabled) ?? buttons.find((button) => !button.disabled))?.focus();
-  announce($('view-note'), `${partName(id)} is now in step ${buildAt + 1} of ${guideSteps().length}.`);
+  const name = currentStep().pieces.find((piece) => piece.id === id)?.name ?? partName(id);
+  announce($('view-note'), `${name} is now in step ${buildAt + 1} of ${guideSteps().length}.`);
 }
 
 function resetBuildOrder() {
@@ -536,12 +537,13 @@ function sheetTable(heads, rows) {
   return table;
 }
 
-function shot(src, alt) {
+function shot({ src, from }, alt) {
+  const figure = element('figure', 'shot-box');
   const image = document.createElement('img');
-  image.className = 'shot';
-  image.src = src;
-  image.alt = alt;
-  return image;
+  Object.assign(image, { className: 'shot', src, alt, ...SHOT });
+  figure.append(image);
+  if (from !== 'right') figure.append(element('figcaption', '', `Seen from the ${from}`));
+  return figure;
 }
 
 const hardwareRows = (rows, tick) =>
@@ -619,21 +621,54 @@ function stepSheet(step, count, picture) {
   return sheet;
 }
 
+const MM_PX = 96 / 25.4;
+const PAGE_MARGIN_MM = 12;
+const PAGES = { A4: [210, 297], letter: [215.9, 279.4] };
+const SHOT_LEAST_MM = 55;
+const PAGE_SLACK_MM = 2;
+
+function fitPictures(paper) {
+  const [wide, high] = PAGES[paper].map((size) => size - 2 * PAGE_MARGIN_MM);
+  const booklet = $('booklet');
+  booklet.classList.add('measuring');
+  booklet.style.width = `${wide}mm`;
+  for (const sheet of booklet.querySelectorAll('.step')) {
+    const image = sheet.querySelector('.shot');
+    const over = sheet.getBoundingClientRect().height / MM_PX - (high - PAGE_SLACK_MM);
+    if (over > 0) image.style.maxHeight = `${Math.max(SHOT_LEAST_MM, image.getBoundingClientRect().height / MM_PX - over)}mm`;
+  }
+  booklet.classList.remove('measuring');
+  booklet.style.width = '';
+}
+
+function clearBooklet() {
+  $('booklet').hidden = true;
+  $('booklet').replaceChildren();
+  $('page-size').textContent = '';
+}
+
 function printBooklet() {
   const steps = guideSteps();
   if (!steps.length) return;
-  const [finished, ...pictures] = bookletPictures(steps);
-  $('booklet').replaceChildren(coverSheet(steps, finished), ...steps.map((step, index) => stepSheet(step, steps.length, pictures[index])));
-  $('page-size').textContent = `@page { size: ${inInches() ? 'letter' : 'A4'} portrait; margin: 12mm; }`;
+  const paper = inInches() ? 'letter' : 'A4';
+  announce($('print-error'), '');
+  try {
+    const [finished, ...pictures] = bookletPictures(steps);
+    $('booklet').replaceChildren(coverSheet(steps, finished), ...steps.map((step, index) => stepSheet(step, steps.length, pictures[index])));
+  } catch (error) {
+    console.warn('The booklet could not be drawn:', error);
+    clearBooklet();
+    announce($('print-error'), 'The pictures could not be drawn, so nothing was printed. Reload the page and try again.');
+    return;
+  }
+  $('page-size').textContent = `@page { size: ${paper} portrait; margin: ${PAGE_MARGIN_MM}mm; }`;
   $('booklet').hidden = false;
+  fitPictures(paper);
   render();
   window.print();
 }
 
-window.addEventListener('afterprint', () => {
-  $('booklet').hidden = true;
-  $('booklet').replaceChildren();
-});
+window.addEventListener('afterprint', clearBooklet);
 
 function stepScene(steps, index) {
   const step = steps[index];
