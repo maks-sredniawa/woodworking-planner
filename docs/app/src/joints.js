@@ -185,6 +185,7 @@ const RUNNER_ITEMS = { full: 'Full-extension drawer runner', threeQuarter: '3/4-
 const RUNNER_PLAY_MM = 0.5;
 const CATCH_FORCE_KG = 3;
 const CATCH_MOST_KG = 100;
+export const SHELF_GAP_MOST_MM = 10;
 
 const CONCEALED_CUP_MM = 35;
 const CONCEALED_DOOR_MM = 16;
@@ -244,6 +245,7 @@ const KITS = {
     shelfPin: [5, 16],
     shelfPinInset: 37,
     shelfPinDepthStep: 1,
+    shelfPinGap: 1,
   },
   in: {
     screwLengths: inchList([3 / 8, 1 / 2, 5 / 8, 3 / 4, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4]),
@@ -294,6 +296,7 @@ const KITS = {
     shelfPin: inchList([1 / 4, 5 / 8]),
     shelfPinInset: inch(1.5),
     shelfPinDepthStep: inch(1 / 16),
+    shelfPinGap: inch(1 / 32),
   },
 };
 
@@ -717,7 +720,7 @@ const DEFAULTS = {
     const kit = kitOf(part, to);
     const [diameter, length] = kit.shelfPin;
     const depth = Math.max(kit.shelfPinDepthStep, floorTo(Math.min(length, extents(to)[meet.axis]) / 2, kit.shelfPinDepthStep));
-    return { count: 2, diameter, length, depth };
+    return { count: 2, diameter, length, depth, gap: part.shape === 'board' ? kit.shelfPinGap : 0 };
   },
 };
 
@@ -1257,6 +1260,10 @@ function pinProblem(joint, part, to, touch) {
     const deep = joint.depth > joint.length ? 'deeper than' : 'as deep as';
     return `The holes (${len(joint.depth)}) are ${deep} the pins are long (${len(joint.length)}), so nothing is left to hold ${nameOf(part)}. Make them shallower.`;
   }
+  if (joint.gap > 0 && part.shape !== 'board') return `Only a board can be cut shorter for a gap. Set the gap to 0 and shape ${nameOf(part)} to fit.`;
+  if (joint.gap > 0 && mmSteps(joint.gap) >= mmSteps(joint.length - joint.depth)) {
+    return `The pins stand out ${len(joint.length - joint.depth)} and the gap is ${len(joint.gap)}, so ${nameOf(part)} would not reach them. Make the gap smaller.`;
+  }
   return null;
 }
 
@@ -1461,7 +1468,7 @@ export const JOINT_FIELDS = {
     glued: tick,
   },
   pocketScrews: { count: counted(500), diameter: millimetres(20), length: millimetres(500), face, glued: tick },
-  shelfPins: { count: counted(100), diameter: millimetres(20), length: millimetres(100), depth: millimetres(100) },
+  shelfPins: { count: counted(100), diameter: millimetres(20), length: millimetres(100), depth: millimetres(100), gap: distance(SHELF_GAP_MOST_MM) },
   magnet: { count: counted(100), force: kilograms(CATCH_MOST_KG), screwsEach: whole(100), screwDiameter: millimetres(20), screwLength: millimetres(500) },
   cornerPlate: {
     leg: millimetres(1000),
@@ -1474,7 +1481,7 @@ export const JOINT_FIELDS = {
   },
 };
 
-export const JOINT_FIELD_DEFAULTS = { hinge: { stops: true }, runner: { stops: true, load: (part, to) => kitOf(part, to).runnerLoad } };
+export const JOINT_FIELD_DEFAULTS = { hinge: { stops: true }, runner: { stops: true, load: (part, to) => kitOf(part, to).runnerLoad }, shelfPins: { gap: 0 } };
 
 export function jointFieldValue(kind, field, raw) {
   return JOINT_FIELDS[kind]?.[field]?.(raw);
@@ -1493,7 +1500,7 @@ export function suggestedSizes(project, joint) {
     return { ...sizes, open: Math.min(joint.open, runnerTravel({ ...joint, ...sizes })) };
   }
   if (joint.kind !== 'hinge') {
-    const kept = Object.fromEntries(['glued', 'through', 'force'].filter((field) => field in joint).map((field) => [field, joint[field]]));
+    const kept = Object.fromEntries(['glued', 'through', 'force', 'gap'].filter((field) => field in joint).map((field) => [field, joint[field]]));
     return { ...DEFAULTS[joint.kind](meet, part, to, joint), ...kept };
   }
   const edge = hingeEdges(project, joint).includes(joint.edge) ? joint.edge : defaultEdge(part, to, meet);
@@ -1878,7 +1885,7 @@ function drilledHoles(holes) {
   return [...drilled];
 }
 
-function cutText({ mortises, grooves, holes, pinHoles }) {
+function cutText({ mortises, grooves, holes, pinHoles, gaps }) {
   const notes = mortises.map(([depth, count]) => {
     if (depth === 'through') return count === 1 ? 'Through mortise' : `${count} through mortises`;
     return count === 1 ? `Mortise ${len(depth)} deep` : `${count} mortises ${len(depth)} deep`;
@@ -1891,6 +1898,8 @@ function cutText({ mortises, grooves, holes, pinHoles }) {
   );
   notes.push(...holes.map(([diameter, count]) => (count === 1 ? `Dowel hole ⌀${len(diameter)}` : `${count} dowel holes ⌀${len(diameter)}`)));
   notes.push(...pinHoles.map(([diameter, count]) => (count === 1 ? `Shelf pin hole ⌀${len(diameter)}` : `${count} shelf pin holes ⌀${len(diameter)}`)));
+  if (gaps?.length) notes.push(`${len(gaps.length)} shorter than drawn, to fit on its shelf pins`);
+  if (gaps?.width) notes.push(`${len(gaps.width)} narrower than drawn, to fit on its shelf pins`);
   return notes.join(' · ');
 }
 
@@ -1902,10 +1911,11 @@ function allowanceOf(info) {
     grooves: tally(info.grooves),
     holes: drilledHoles(info.holes),
     pinHoles: drilledHoles(info.pinHoles),
+    ...((info.gaps.length || info.gaps.width) && { gaps: { length: exactMm(info.gaps.length), width: exactMm(info.gaps.width) } }),
   };
   return {
-    length: exactMm(info.length),
-    width: exactMm(info.width),
+    length: exactMm(info.length - info.gaps.length),
+    width: exactMm(info.width - info.gaps.width),
     lengthItems: addedText(tallied.length),
     widthItems: addedText(tallied.width),
     cuts: cutText(tallied),
@@ -1916,12 +1926,16 @@ function allowanceOf(info) {
 export function cutAllowances(project) {
   const pieces = new Map();
   const entry = (id) => {
-    if (!pieces.has(id)) pieces.set(id, { length: 0, width: 0, adds: { length: [], width: [] }, mortises: [], grooves: [], holes: [], pinHoles: [] });
+    if (!pieces.has(id)) pieces.set(id, { length: 0, width: 0, adds: { length: [], width: [] }, mortises: [], grooves: [], holes: [], pinHoles: [], gaps: { length: 0, width: 0 } });
     return pieces.get(id);
   };
   for (const joint of jointsOf(project)) {
     if (joint.kind === 'shelfPins') {
-      if (pinsPlaced(project, joint)) entry(joint.to).pinHoles.push([exactMm(joint.diameter), joint.count]);
+      const placed = pinsPlaced(project, joint);
+      if (!placed) continue;
+      entry(joint.to).pinHoles.push([exactMm(joint.diameter), joint.count]);
+      const side = sideOf(placed.part, placed.touch.axis);
+      if (joint.gap > 0 && placed.part.shape === 'board') entry(joint.part).gaps[side] += joint.gap;
       continue;
     }
     const cut = cutJoint(project, joint);

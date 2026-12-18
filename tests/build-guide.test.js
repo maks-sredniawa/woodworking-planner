@@ -308,12 +308,12 @@ test('a piece built on its own moves only among the steps of its own assembly', 
   assert.deepEqual(steps[2].pieces.find((piece) => piece.name === 'Drawer front').move, { by: -1, earlierBy: null, laterBy: 0, earlier: false, later: true });
 });
 
-test('moves are saved with the project at format version 14, only for pieces that moved, and a bad move is refused', () => {
+test('moves are saved with the project at the current format version, only for pieces that moved, and a bad move is refused', () => {
   const { project } = carcass();
   const later = moved(project, { Top: 1, Bottom: 0 });
   const text = serialize(later);
   const data = JSON.parse(text);
-  assert.equal(data.version, 14);
+  assert.equal(data.version, 15);
   assert.deepEqual(data.buildMoves, [{ part: later.parts.findIndex((part) => part.name === 'Top'), by: 1 }]);
   assert.deepEqual(order(parseProject(text)), order(later));
   assert.equal('buildMoves' in JSON.parse(serialize(project)), false);

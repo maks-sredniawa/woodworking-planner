@@ -1354,7 +1354,7 @@ try:
             framed.click('#save-file')
         saved = HERE / 'framed.json'
         download.value.save_as(saved)
-        assert json.loads(saved.read_text())['version'] == 14
+        assert json.loads(saved.read_text())['version'] == 15
         framed.click('#new-project')
         framed.set_input_files('#file-input', str(saved))
         saved.unlink()
@@ -1775,13 +1775,28 @@ try:
         pinned.click('#joint-add-ok')
         pin_card = pinned.locator('details.joint[open]')
         expect(pin_card.locator('.jn')).to_have_text('Shelf pins · carries Shelf')
-        expect(pin_card.locator('summary .dim')).to_have_text('2 × ⌀5 × 16 · holes 8 deep')
+        expect(pin_card.locator('summary .dim')).to_have_text('2 × ⌀5 × 16 · holes 8 deep · gap 1')
         pin_pair = pinned.evaluate('(({ part, to }) => [part, to].map((id) => woodworkingPlanner.project.parts.find((p) => p.id === id).name))(woodworkingPlanner.project.joints[0])')
         assert pin_pair == ['Shelf', 'Side'], pin_pair
         hardware_rows = lambda: pinned.evaluate('[...document.querySelectorAll("#hardware-rows tr")].map((tr) => [...tr.children].map((td) => td.textContent).join(" | "))')
         assert hardware_rows() == ['2 × | Shelf pin | ⌀5 × 16 | Shelf – Side'], hardware_rows()
         expect(pinned.locator('#cut-rows tr', has_text='Side').locator('.shape-note')).to_have_text('2 shelf pin holes ⌀5')
-        expect(pinned.locator('#cut-rows tr').filter(has_text='Shelf', has_not_text='Side').locator('.shape-note')).to_have_count(0)
+        shelf_row = pinned.locator('#cut-rows tr').filter(has_text='Shelf', has_not_text='Side')
+        expect(shelf_row.locator('.shape-note')).to_have_text('1 shorter than drawn, to fit on its shelf pins')
+        expect(shelf_row).to_contain_text('763 × 300 × 18')
+        pin_gap = pin_card.locator('[data-jf=gap]')
+        expect(pin_gap).to_have_value('1')
+        expect(pin_card).to_contain_text('Shelf is cut 1 mm shorter here so it goes in between the sides. It is drawn without the gap.')
+        pin_gap.fill('11')
+        expect(pin_card).to_contain_text('Enter a gap from 0 to 10 mm.')
+        pin_gap.fill('9')
+        expect(pin_card.locator('.joint-body > .warn')).to_have_text('The pins stand out 8 and the gap is 9, so Shelf would not reach them. Make the gap smaller.')
+        expect(pinned.locator('#parts li').filter(has=pinned.locator('.nm', has_text=re.compile('^Side$'))).locator('.warn')).to_have_text('Gap too big for the pins')
+        pin_gap.fill('0')
+        expect(shelf_row.locator('.shape-note')).to_have_count(0)
+        expect(shelf_row).to_contain_text('764 × 300 × 18')
+        pin_gap.fill('1')
+        expect(shelf_row).to_contain_text('763 × 300 × 18')
         expect(pinned.locator('#cut-from')).to_contain_text('2 shelf pin holes ⌀5')
         pin_card.locator('[data-jf=count]').fill('4')
         expect(pinned.locator('#cut-rows tr', has_text='Side').locator('.shape-note')).to_have_text('4 shelf pin holes ⌀5')
@@ -1790,7 +1805,7 @@ try:
         expect(pin_card.locator('.joint-body > .warn')).to_have_text('The holes (18) go right through Side (18 thick). Make them shallower.')
         expect(pinned.locator('#parts li').filter(has=pinned.locator('.nm', has_text=re.compile('^Side$'))).locator('.warn')).to_have_text('Pin holes too deep')
         pin_card.locator('[data-jf-act=suggest]').click()
-        expect(pin_card.locator('summary .dim')).to_have_text('2 × ⌀5 × 16 · holes 8 deep')
+        expect(pin_card.locator('summary .dim')).to_have_text('2 × ⌀5 × 16 · holes 8 deep · gap 1')
         expect(pin_card.locator('.joint-body > .warn')).to_be_empty()
         pin_card.locator('[data-jf=diameter]').fill('18')
         expect(pinned.locator('#parts li').filter(has=pinned.locator('.nm', has_text=re.compile('^Side$'))).locator('.warn')).to_have_text('Shelf pins too thick')
@@ -2577,7 +2592,7 @@ try:
         download.value.save_as(planned)
         saved_plan = json.loads(planned.read_text())
         planned.unlink()
-        assert saved_plan['version'] == 14 and saved_plan['cutting']['kerf'] == 0, saved_plan.get('cutting')
+        assert saved_plan['version'] == 15 and saved_plan['cutting']['kerf'] == 0, saved_plan.get('cutting')
         assert all('grain' in part for part in saved_plan['parts'])
         planner.click('#view-list')
         expect(planner.locator('#plan')).to_be_hidden()
@@ -2717,7 +2732,7 @@ try:
         download.value.save_as(listed_file)
         listed = json.loads(listed_file.read_text())
         listed_file.unlink()
-        assert listed['version'] == 14 and listed['cutting']['stock']['pine:18'] == [
+        assert listed['version'] == 15 and listed['cutting']['stock']['pine:18'] == [
             {'length': 3000, 'width': 194, 'own': False}, {'length': 2000, 'width': 400, 'own': False},
             {'length': 2400, 'width': 94, 'own': False}, {'length': 2500, 'width': 194, 'own': True}], listed['cutting']
         stocked.reload()

@@ -190,7 +190,7 @@ test('the force must be above 0 and up to 100 kg, and changing it changes the de
 test('a catch is saved at the current format version and opens again, and a bad force is refused', () => {
   const { project, joint } = caught();
   const text = serialize(project);
-  assert.match(text, /"version": 14/);
+  assert.match(text, /"version": 15/);
   const loaded = parseProject(text);
   const saved = loaded.joints.find((each) => each.kind === 'magnet');
   assert.deepEqual({ ...saved, id: 0, part: 0, to: 0 }, { ...joint, id: 0, part: 0, to: 0 });
