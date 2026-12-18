@@ -487,14 +487,28 @@ export function createScene(container, { onSelect, onDrag, dragKind }) {
     paintSelection();
   }
 
-  function pixelsOf(ids, target) {
+  function probe(ids, target, look) {
     const colours = new Map(ids.map((id, index) => [id, index + 1]));
-    const swapped = boards.children.map((mesh) => ({ mesh, material: mesh.material }));
+    const swapped = boards.children.map((mesh) => ({ mesh, material: mesh.material, visible: mesh.visible }));
+    const earlier = boards.children.filter((mesh) => !colours.has(mesh.userData.partId));
     const background = scene.background;
+    const shadowsUpdate = renderer.shadowMap.autoUpdate;
     const hidden = [floor, grid, hardware, ...boards.children.flatMap((mesh) => mesh.children)].filter((node) => node?.visible);
     const pixels = new Uint8Array(PROBE.width * PROBE.height * 4);
+    const countPixels = ({ alone }) => {
+      for (const mesh of earlier) mesh.visible = !alone;
+      renderer.render(scene, camera);
+      renderer.readRenderTargetPixels(target, 0, 0, PROBE.width, PROBE.height, pixels);
+      const counts = new Array(ids.length).fill(0);
+      for (let at = 0; at < pixels.length; at += 4) {
+        const number = pixels[at] + pixels[at + 1] * 256;
+        if (number) counts[number - 1] += 1;
+      }
+      return counts;
+    };
     try {
       scene.background = new THREE.Color(0);
+      renderer.shadowMap.autoUpdate = false;
       for (const node of hidden) node.visible = false;
       for (const { mesh } of swapped) {
         const number = colours.get(mesh.userData.partId) ?? 0;
@@ -506,35 +520,34 @@ export function createScene(container, { onSelect, onDrag, dragKind }) {
         });
       }
       renderer.setRenderTarget(target);
-      renderer.render(scene, camera);
-      renderer.readRenderTargetPixels(target, 0, 0, PROBE.width, PROBE.height, pixels);
+      return look(countPixels);
     } finally {
       renderer.setRenderTarget(null);
-      for (const { mesh, material } of swapped) {
+      renderer.shadowMap.autoUpdate = shadowsUpdate;
+      for (const { mesh, material, visible } of swapped) {
         if (mesh.material !== material) mesh.material.dispose();
         mesh.material = material;
+        mesh.visible = visible;
       }
       for (const node of hidden) node.visible = true;
       scene.background = background;
     }
-    const counts = new Array(ids.length).fill(0);
-    for (let at = 0; at < pixels.length; at += 4) {
-      const number = pixels[at] + pixels[at + 1] * 256;
-      if (number) counts[number - 1] += 1;
-    }
-    return counts;
   }
 
   function clearestView(ids, box, target) {
     const views = Object.keys(SHOT_VIEWS);
     if (!ids.length) return views[0];
-    const seen = views.map((name) => {
-      frame(box, SHOT_VIEWS[name]);
-      return pixelsOf(ids, target);
+    return probe(ids, target, (countPixels) => {
+      const shown = [];
+      for (const name of views) {
+        frame(box, SHOT_VIEWS[name]);
+        const inPlace = countPixels({ alone: false });
+        const alone = countPixels({ alone: true });
+        shown.push(inPlace.filter((count, piece) => count > 0 && count >= alone[piece] * SEEN_SHARE).length);
+        if (shown.at(-1) === ids.length) return name;
+      }
+      return views[shown.indexOf(Math.max(...shown))];
     });
-    const best = ids.map((_, piece) => Math.max(...seen.map((counts) => counts[piece])));
-    const shown = seen.map((counts) => counts.filter((count, piece) => count > 0 && count >= best[piece] * SEEN_SHARE).length);
-    return views[shown.indexOf(Math.max(...shown))];
   }
 
   function snapshots(shots, { box, width, height }) {
@@ -547,7 +560,7 @@ export function createScene(container, { onSelect, onDrag, dragKind }) {
       position: camera.position.clone(),
       target: controls.target.clone(),
     };
-    const probe = new THREE.WebGLRenderTarget(PROBE.width, PROBE.height);
+    const probeTarget = new THREE.WebGLRenderTarget(PROBE.width, PROBE.height);
     try {
       theme = THEMES.print;
       scene.background = new THREE.Color(theme.background);
@@ -560,14 +573,14 @@ export function createScene(container, { onSelect, onDrag, dragKind }) {
         setParts(parts, extras);
         placeGroundAndLight(box);
         grid.visible = false;
-        const from = clearestView(extras.build?.fresh ?? [], box, probe);
+        const from = clearestView(extras.build?.fresh ?? [], box, probeTarget);
         frame(box, SHOT_VIEWS[from]);
         renderer.render(scene, camera);
         if (renderer.getContext().isContextLost()) throw new Error('The graphics context was lost.');
         return { src: renderer.domElement.toDataURL('image/png'), from };
       });
     } finally {
-      probe.dispose();
+      probeTarget.dispose();
       theme = kept.theme;
       scene.background = new THREE.Color(theme.background);
       selectedId = kept.selectedId;

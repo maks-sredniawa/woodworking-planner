@@ -108,11 +108,40 @@ test('pieces with the same name are told apart by where they are', () => {
   const shelved = (shelves) => buildSteps(same(carcass({ shelves, withBack: false }).project, 'Shelf', 'Shelf')).at(-1).names;
   assert.deepEqual(shelved(2), ['Shelf (lower)', 'Shelf (upper)']);
   assert.deepEqual(shelved(3), ['Shelf (1 of 3 from the bottom)', 'Shelf (2 of 3 from the bottom)', 'Shelf (3 of 3 from the bottom)']);
+  const uneven = (...lengths) => buildSteps({ name: 'Uneven', parts: lengths.map((length, i) => makePart({ name: 'Shelf', length, width: 200, thickness: 18, pose: legacyPose('xzy'), y: 300 * (i + 1) })), joints: [] }).flatMap((step) => step.names).sort();
+  assert.deepEqual(uneven(800, 790), ['Shelf (lower)', 'Shelf (upper)']);
+  assert.deepEqual(uneven(800, 790, 780), ['Shelf (1 of 3 from the bottom)', 'Shelf (2 of 3 from the bottom)', 'Shelf (3 of 3 from the bottom)']);
   const leg = (x, z) => makePart({ name: 'Leg', length: 700, width: 40, thickness: 40, pose: legacyPose('yzx'), x, z });
   const legs = { name: 'Table', parts: [leg(0, 0), leg(500, 0), leg(0, 300), leg(500, 300)], joints: [] };
   assert.deepEqual(buildSteps(legs)[0].names, ['Leg (back left)', 'Leg (front left)', 'Leg (back right)', 'Leg (front right)']);
   const stacked = { ...legs, parts: [leg(0, 0), leg(0, 0)] };
   assert.deepEqual(buildSteps(stacked)[0].names, ['Leg (1 of 2)', 'Leg (2 of 2)']);
+});
+
+test('an instruction for all of three or more pieces with one name says them once', () => {
+  const slatted = (count, rename = () => 'Slat') => {
+    const upright = side('Side', 0);
+    const slats = Array.from({ length: count }, (_, i) => makePart({ name: rename(i), length: 300, width: 30, thickness: 12, pose: legacyPose('zyx'), x: SHEET, y: 10 + i * 40 }));
+    return slats.reduce((project, slat) => join(project, 'screws', slat, upright), { name: 'Rack', parts: [upright, ...slats], joints: [] });
+  };
+  const last = (project) => buildSteps(project).at(-1);
+  const twelve = last(slatted(12));
+  assert.equal(twelve.lines.length, 1);
+  assert.match(twelve.lines[0], /^Screw the 12 Slat pieces to Side with \d+ screws? .+ each\.$/);
+  assert.equal(twelve.pieces[1].name, 'Slat (2 of 12 from the bottom)');
+  assert.match(last(slatted(2)).lines[0], /^Screw Slat \(lower\) and Slat \(upper\) to Side with/);
+  assert.match(last(slatted(4, (i) => (i < 3 ? 'Slat' : 'Rail'))).lines[0], /^Screw the 3 Slat pieces and Rail to Side with/);
+  const oneElsewhere = slatted(4);
+  oneElsewhere.parts.push(makePart({ name: 'Slat', length: 500, width: 30, thickness: 12, x: 2000 }));
+  assert.match(buildSteps(oneElsewhere)[1].lines[0], /^Screw Slat \(.+\), Slat \(.+\), Slat \(.+\) and Slat \(.+\) to Side with/);
+
+  const { project } = carcass({ shelves: 3, withBack: false });
+  const shelved = { ...project, parts: project.parts.map((part) => (part.name.startsWith('Shelf') ? { ...part, name: 'Shelf' } : part)) };
+  assert.match(last(shelved).lines[0], /^Push \d+ shelf pins .+ into Side left under each of the 3 Shelf pieces, then set them on the pins\.$/);
+
+  const leg = (x, z) => makePart({ name: 'Leg', length: 700, width: 40, thickness: 40, pose: legacyPose('yzx'), x, z });
+  const legs = { name: 'Table', parts: [leg(0, 0), leg(500, 0), leg(0, 300), leg(500, 300)], joints: [] };
+  assert.match(buildSteps(legs)[0].lines[0], /^Place the 4 Leg pieces\. They are not joined/);
 });
 
 test('reference pieces are left out of every step', () => {

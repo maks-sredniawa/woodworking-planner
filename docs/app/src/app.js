@@ -630,15 +630,18 @@ const PAGE_SLACK_MM = 2;
 function fitPictures(paper) {
   const [wide, high] = PAGES[paper].map((size) => size - 2 * PAGE_MARGIN_MM);
   const booklet = $('booklet');
-  booklet.classList.add('measuring');
-  booklet.style.width = `${wide}mm`;
-  for (const sheet of booklet.querySelectorAll('.step')) {
-    const image = sheet.querySelector('.shot');
-    const over = sheet.getBoundingClientRect().height / MM_PX - (high - PAGE_SLACK_MM);
-    if (over > 0) image.style.maxHeight = `${Math.max(SHOT_LEAST_MM, image.getBoundingClientRect().height / MM_PX - over)}mm`;
+  try {
+    booklet.classList.add('measuring');
+    booklet.style.width = `${wide}mm`;
+    for (const sheet of booklet.querySelectorAll('.step')) {
+      const image = sheet.querySelector('.shot');
+      const over = sheet.getBoundingClientRect().height / MM_PX - (high - PAGE_SLACK_MM);
+      if (over > 0) image.style.maxHeight = `${Math.max(SHOT_LEAST_MM, image.getBoundingClientRect().height / MM_PX - over)}mm`;
+    }
+  } finally {
+    booklet.classList.remove('measuring');
+    booklet.style.width = '';
   }
-  booklet.classList.remove('measuring');
-  booklet.style.width = '';
 }
 
 function clearBooklet() {

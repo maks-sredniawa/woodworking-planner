@@ -7,6 +7,7 @@ const SKIN_PARTNERS = 2;
 const SKIN_RATIO = 2;
 const nameOf = (part) => part?.name || 'Unnamed';
 const SAME_PLACE_MM = 1;
+const SAID_ONCE_FROM = 3;
 const SIDES = { x: ['left', 'right'], y: ['lower', 'upper'], z: ['back', 'front'] };
 const COUNTED_FROM = { x: 'left', y: 'bottom', z: 'back' };
 const TELLING_AXES = [['x'], ['y'], ['z'], ['y', 'x'], ['z', 'x'], ['y', 'z'], ['y', 'z', 'x']];
@@ -15,9 +16,11 @@ function placeWords(parts) {
   const middles = new Map(parts.map((part) => [part.id, bounds(part)]));
   const middle = (part, axis) => (middles.get(part.id).min[axis] + middles.get(part.id).max[axis]) / 2;
   const words = {};
+  const spread = {};
   for (const axis of ['x', 'y', 'z']) {
     const levels = [];
     for (const at of parts.map((part) => middle(part, axis)).sort((a, b) => a - b)) if (!levels.length || at - levels.at(-1) > SAME_PLACE_MM) levels.push(at);
+    spread[axis] = Math.round(levels.at(-1) - levels[0]);
     words[axis] = (part) => {
       const level = levels.findLastIndex((at) => at <= middle(part, axis));
       if (levels.length === 1) return '';
@@ -28,7 +31,11 @@ function placeWords(parts) {
     const said = parts.map((part) => axes.map((axis) => words[axis](part)).filter(Boolean));
     return said.map((each) => each.join(each.some((word) => word.includes(' of ')) ? ', ' : ' '));
   };
-  const telling = TELLING_AXES.map(describe).find((said) => said.every(Boolean) && new Set(said).size === parts.length);
+  const reach = (axes) => axes.reduce((sum, axis) => sum + spread[axis], 0);
+  const telling = [...TELLING_AXES]
+    .sort((a, b) => a.length - b.length || reach(b) - reach(a))
+    .map(describe)
+    .find((said) => said.every(Boolean) && new Set(said).size === parts.length);
   return telling ?? parts.map((_, index) => `${index + 1} of ${parts.length}`);
 }
 
@@ -40,7 +47,7 @@ function toldApart(parts) {
     const places = group.length > 1 ? placeWords(group) : [];
     group.forEach((part, index) => names.set(part.id, places.length ? `${name} (${places[index]})` : name));
   }
-  return parts.map((part) => ({ ...part, name: names.get(part.id) }));
+  return parts.map((part) => ({ ...part, name: names.get(part.id), sharedName: nameOf(part), alike: alike.get(nameOf(part)).length }));
 }
 
 function unionFind() {
@@ -292,10 +299,17 @@ function applyMoves(steps, moves) {
 const listed = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
 const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
-function jointLine(joint, parts, tos) {
-  const part = listed(parts);
-  const to = listed(tos);
-  const each = parts.length > 1 || tos.length > 1 ? ' each' : '';
+function sayPieces(ids, byId) {
+  const pieces = ids.map((id) => byId.get(id));
+  const said = pieces.map((piece) => {
+    const together = pieces.filter((other) => other.sharedName === piece.sharedName).length;
+    return together >= SAID_ONCE_FROM && together === piece.alike ? `the ${together} ${piece.sharedName} pieces` : nameOf(piece);
+  });
+  return { said: listed([...new Set(said)]), many: ids.length > 1 };
+}
+
+function jointLine(joint, { said: part, many: manyParts }, { said: to, many: manyTos }) {
+  const each = manyParts || manyTos ? ' each' : '';
   const verb = (word) => (joint.glued ? `Glue and ${word}` : word[0].toUpperCase() + word.slice(1));
   const screwed = (count, noun, diameter, length) => `${plural(count, noun)} ${screwSize(diameter, length)}${each}`;
   switch (joint.kind) {
@@ -308,7 +322,7 @@ function jointLine(joint, parts, tos) {
     case 'glue':
       return `Glue ${part} to ${to} and clamp until the glue sets.`;
     case 'rests':
-      return `Set ${part} on ${to}. ${parts.length > 1 ? 'They are' : 'It is'} not fixed.`;
+      return `Set ${part} on ${to}. ${manyParts ? 'They are' : 'It is'} not fixed.`;
     case 'bracket':
       return `${verb('fix')} ${part} to ${to} with ${plural(joint.count, 'angle bracket')}${each}, ${screwed(joint.screwsEach, 'screw', joint.screwDiameter, joint.screwLength).replace(/ each$/, '')} in each bracket.`;
     case 'mendingPlate':
@@ -323,8 +337,8 @@ function jointLine(joint, parts, tos) {
       return `${joint.glued ? 'Glue' : 'Join'} ${part} to ${to} with ${plural(joint.count, 'dowel')} ⌀${len(joint.diameter)} × ${lenUnit(joint.length)}${each}.`;
     case 'shelfPins': {
       const pins = `${plural(joint.count, 'shelf pin')} ⌀${lenUnit(joint.diameter)}`;
-      if (parts.length > 1) return `Push ${pins} into ${to} under each of ${part}, then set them on the pins.`;
-      return `Push ${pins} into ${tos.length > 1 ? `each of ${to}` : to}, then set ${part} on them.`;
+      if (manyParts) return `Push ${pins} into ${to} under each of ${part}, then set them on the pins.`;
+      return `Push ${pins} into ${manyTos ? `each of ${to}` : to}, then set ${part} on them.`;
     }
     case 'hinge': {
       const kind = HINGE_TYPES[joint.hingeType].split(' ')[0].toLowerCase();
@@ -339,15 +353,15 @@ function jointLine(joint, parts, tos) {
   }
 }
 
-const BLANK = '\u0000';
+const BLANK = { said: '\u0000', many: false };
 
 function mergeLines(joints, byId, added) {
-  const nameIn = (id) => nameOf(byId.get(id));
+  const say = (ids) => sayPieces(ids, byId);
   const rows = joints.map((joint) => ({ joint, parts: [joint.part], tos: [joint.to] }));
   const merge = (list, side, across) => {
     const kept = new Map();
     for (const row of list) {
-      const blanked = side === 'parts' ? jointLine(row.joint, [BLANK], row.tos.map(nameIn)) : jointLine(row.joint, row.parts.map(nameIn), [BLANK]);
+      const blanked = side === 'parts' ? jointLine(row.joint, BLANK, say(row.tos)) : jointLine(row.joint, say(row.parts), BLANK);
       const fixedEnd = side === 'parts' ? row.tos : row.parts;
       const key = `${blanked}|${fixedEnd.join()}${across(row) ? '' : `|${row[side].join()}`}`;
       const one = kept.get(key);
@@ -359,13 +373,13 @@ function mergeLines(joints, byId, added) {
   const fresh = (ids) => ids.every((id) => added.has(id));
   let merged = merge(rows, 'parts', (row) => fresh(row.parts));
   merged = merge(merged, 'tos', (row) => fresh(row.tos) || row.parts.length === 1);
-  return merged.map((row) => jointLine(row.joint, row.parts.map(nameIn), row.tos.map(nameIn)));
+  return merged.map((row) => jointLine(row.joint, say(row.parts), say(row.tos)));
 }
 
 function instructions(step, byId) {
   const lines = mergeLines(step.joints, byId, new Set(step.adds));
   if (lines.length) return lines;
-  const names = listed(step.adds.map((id) => nameOf(byId.get(id))));
+  const names = sayPieces(step.adds, byId).said;
   if (step.loose) {
     const they = step.adds.length > 1 ? ['They are', 'they are'] : ['It is', 'it is'];
     return [`Place ${names}. ${they[0]} not joined to anything yet: join ${they[1] === 'it is' ? 'it' : 'them'} to the pieces ${they[1] === 'it is' ? 'it touches' : 'they touch'} in the edit panel, and this step says how.`];

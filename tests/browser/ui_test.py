@@ -6166,6 +6166,35 @@ try:
         pages = len(re.findall(rb'/Type\s*/Page\b', booklet.pdf(prefer_css_page_size=True)))
         booklet.emulate_media(media='screen')
         assert pages == len(heights) + 1, f'{pages} pages for the cover and {len(heights)} steps: a step runs onto a second page'
+
+        booklet.evaluate('''async () => {
+            const { makePart, legacyPose } = await import('./src/model.js');
+            const { joinParts } = await import('./src/joints.js');
+            const { serialize } = await import('./src/project.js');
+            const side = makePart({ name: 'Side', length: 900, width: 300, thickness: 18, pose: legacyPose('yzx') });
+            const slats = Array.from({ length: 12 }, (_, i) => makePart({ name: 'Slat', length: 300, width: 30, thickness: 12, pose: legacyPose('zyx'), x: 18, y: 10 + i * 40 }));
+            let project = { name: 'Slatted', parts: [side, ...slats], joints: [] };
+            for (const slat of slats) {
+                const result = joinParts(project, 'screws', slat.id, side.id);
+                if (result.error) throw new Error(result.error);
+                project = result.project;
+            }
+            localStorage.setItem('woodworking-planner:project', serialize(project));
+        }''')
+        booklet.reload()
+        booklet.evaluate('() => { window.print = () => { window.printed = (window.printed ?? 0) + 1; }; }')
+        booklet.click('#build')
+        booklet.click('#build-print')
+        booklet.wait_for_function('window.printed === 1')
+        slatted = booklet.locator('#booklet .step').last
+        expect(slatted.locator('.step-head li')).to_have_count(1)
+        expect(slatted.locator('.step-head li')).to_contain_text('Screw the 12 Slat pieces to Side with')
+        expect(slatted).to_contain_text('Slat (12 of 12 from the bottom)')
+        sheets = booklet.locator('#booklet .sheet').count()
+        booklet.emulate_media(media='print')
+        pages = len(re.findall(rb'/Type\s*/Page\b', booklet.pdf(prefer_css_page_size=True)))
+        booklet.emulate_media(media='screen')
+        assert pages == sheets, f'{pages} pages for {sheets} sheets: a step with 12 pieces of one name runs onto a second page'
         booklet.evaluate('localStorage.clear()')
         booklet.close()
 
