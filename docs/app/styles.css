@@ -709,7 +709,7 @@ body.building :is(.parts .add-shapes, #parts, #parts-note, #parts-empty, #editor
 .step-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; }
 .tools-list { margin: 0; padding: 0; list-style: none; }
 .tools-list li::before { content: "☐ "; }
-.sheet footer { margin-top: 4mm; padding-top: 1.5mm; border-top: 0.2mm solid #999; font-size: 9pt; color: #333;  }
+.sheet footer { margin-top: 4mm; padding-top: 1.5mm; border-top: 0.2mm solid #999; font-size: 9pt; color: #333; }
 
 @media print {
   html:has(#booklet:not([hidden])), body:has(#booklet:not([hidden])) { height: auto; overflow: visible; background: #fff; color: #000; }
