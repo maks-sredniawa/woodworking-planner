@@ -245,6 +245,7 @@ export function createScene(container, { onSelect, onDrag, dragKind }) {
       group.add(disc(piece.radius, piece.kind === 'cup' ? 1 : HEAD_MM, piece.centre, piece.normal));
       return group;
     }
+    if (piece.type === 'hole') return disc(piece.radius, 0.4, piece.centre, piece.normal, COUNTERSINK);
     if (piece.type === 'pocket') return pocketMesh(piece);
     if (piece.type === 'knuckle' || piece.type === 'pin') {
       const from = new THREE.Vector3(...piece.from);

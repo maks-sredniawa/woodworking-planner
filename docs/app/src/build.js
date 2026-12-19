@@ -1,6 +1,7 @@
-import { len, lenUnit, massText, nailSize, screwSize } from './format.js';
+import { approx, dims, len, lenUnit, massText, nailSize, screwSize, unitName } from './format.js';
 import { blank, bounds, cutParts, cutSize, pieceVolume } from './model.js';
-import { FACES, HINGE_TYPES, cutAllowances, drivenFrom, fixes, hardwareList, movesOn, piecesInTheWay } from './joints.js';
+import { FACES, HINGE_TYPES, cutAllowances, drivenFrom, fixes, hardwareList, movesOn, piecesInTheWay, pinHoleDepth } from './joints.js';
+import { preparation } from './prepare.js';
 
 const PLACED_ON = new Set(['shelfPins', 'rests']);
 const SKIN_PARTNERS = 2;
@@ -467,9 +468,9 @@ function jointLine(joint, driven, parts, tos) {
     case 'tenon':
       return `${joint.glued ? 'Glue' : 'Fit'} the tenon on ${part} into the mortise in ${to}.`;
     case 'dowels':
-      return `${joint.glued ? 'Glue' : 'Join'} ${part} to ${to} with ${plural(joint.count, 'dowel')} ⌀${len(joint.diameter)} × ${lenUnit(joint.length)}${each}.`;
+      return `${joint.glued ? 'Glue' : 'Join'} ${part} to ${to} with ${plural(joint.count, 'dowel')} ${dims([joint.diameter, joint.length], '⌀')} ${unitName()}${each}.`;
     case 'shelfPins': {
-      const pins = `${plural(joint.count, 'shelf pin')} ⌀${lenUnit(joint.diameter)}`;
+      const pins = `${plural(joint.count, 'shelf pin')} ${dims([joint.diameter], '⌀')} ${unitName()}`;
       if (manyParts) return `Push ${pins} into ${to} under each of ${part}, then set them on the pins.`;
       return `Push ${pins} into ${manyTos ? `each of ${to}` : to}, then set ${part} on them.`;
     }
@@ -528,44 +529,61 @@ function instructions(step, byId) {
   return [step.bench ? `Take ${names}.` : `Lay ${names} on a flat, clean surface.`];
 }
 
-function toolsFor(joints) {
-  const tools = new Set();
-  const drill = 'Drill/driver';
-  for (const joint of joints) {
-    if (['screws', 'bracket', 'mendingPlate', 'cornerPlate', 'magnet', 'runner', 'hinge'].includes(joint.kind)) tools.add(drill);
-    if (joint.kind === 'screws') tools.add('Countersink bit');
-    if (joint.kind === 'pocketScrews') {
-      tools.add(drill);
-      tools.add('Pocket-hole jig');
-    }
-    if (joint.kind === 'nails') tools.add('Hammer');
-    if (joint.kind === 'dowels') {
-      tools.add(drill);
-      tools.add(`Drill bit ⌀${lenUnit(joint.diameter)} with a depth stop`);
-      tools.add('Dowel jig');
-    }
-    if (joint.kind === 'shelfPins') {
-      tools.add(drill);
-      tools.add(`Drill bit ⌀${lenUnit(joint.diameter)} with a depth stop at ${lenUnit(joint.depth)}`);
-    }
-    if (joint.kind === 'hinge' && joint.hingeType === 'concealed') tools.add('Forstner bit ⌀35 mm');
-    if (joint.kind === 'dado') tools.add('Router or table saw for the dado');
-    if (joint.kind === 'tenon') {
-      tools.add('Tenon saw');
-      tools.add('Chisel');
-    }
-    if (joint.kind === 'glue' || joint.glued) tools.add('Clamps');
+const DRILL = 'Drill/driver';
+const SCREWED = ['screws', 'pocketScrews', 'bracket', 'mendingPlate', 'cornerPlate', 'magnet', 'runner', 'hinge'];
+
+function preparingTools(project, joint) {
+  const bit = `Drill bit ${dims([joint.diameter], '⌀')} ${unitName()} with a depth stop`;
+  if (joint.kind === 'shelfPins') {
+    const depth = pinHoleDepth(project, joint);
+    return [DRILL, `${bit} at ${approx([depth])}${lenUnit(depth)}`];
   }
-  return [...tools];
+  if (joint.kind === 'dowels') return [DRILL, bit, 'Dowel jig'];
+  if (joint.kind === 'pocketScrews') return [DRILL, 'Pocket-hole jig'];
+  if (joint.kind === 'dado') return ['Router or table saw for the dado'];
+  if (joint.kind === 'tenon') return ['Tenon saw', 'Chisel'];
+  return [];
+}
+
+function fittingTools(joint) {
+  const tools = [];
+  if (SCREWED.includes(joint.kind)) tools.push(DRILL);
+  if (joint.kind === 'screws') tools.push('Countersink bit');
+  if (joint.kind === 'nails') tools.push('Hammer');
+  if (joint.kind === 'hinge' && joint.hingeType === 'concealed') tools.push('Forstner bit ⌀35 mm');
+  if (joint.kind === 'glue' || joint.glued) tools.push('Clamps');
+  return tools;
+}
+
+function toolsFor(project, joints, prepared) {
+  return [...new Set(joints.flatMap((joint) => [...(prepared.has(joint.id) ? [] : preparingTools(project, joint)), ...fittingTools(joint)]))];
+}
+
+function preparationStep(project, { entries, intro, tally, pieces, used }) {
+  const byId = new Map(project.joints.map((joint) => [joint.id, joint]));
+  return {
+    prep: { entries, tally },
+    adds: [],
+    names: [],
+    shown: pieces,
+    bench: null,
+    hang: false,
+    joints: [],
+    lines: [intro],
+    pieces: [],
+    countedFrom: '',
+    hardware: [],
+    tools: [...new Set([...used].flatMap((id) => preparingTools(project, byId.get(id))))],
+  };
 }
 
 export function buildSteps(project) {
   const { steps, byId, shifts } = stepList(project);
   const allowances = cutAllowances(project);
-  return steps.map((step, index) => {
+  const prepared = preparation(project, lowFirst(byId), (ids) => sayPieces(ids, byId));
+  const assembly = steps.map((step) => {
     const pieces = (step.fresh ?? step.adds).map((id) => byId.get(id));
     return {
-      number: index + 1,
       adds: step.adds,
       names: step.adds.map((id) => nameOf(byId.get(id))),
       shown: step.shown,
@@ -576,8 +594,9 @@ export function buildSteps(project) {
       pieces: pieces.map((piece) => ({ id: piece.id, name: piece.name, shortName: piece.shortName, cut: cutSize(piece, allowances.get(piece.id)), move: shifts.get(piece.id) })),
       countedFrom: countedFrom(pieces),
       hardware: hardwareList({ ...project, joints: step.joints }),
-      tools: toolsFor(step.joints),
+      tools: toolsFor(project, step.joints, prepared.joints),
     };
   });
+  const first = prepared.entries.length ? [preparationStep(project, prepared)] : [];
+  return [...first, ...assembly].map((step, index) => ({ number: index + 1, ...step }));
 }
-
