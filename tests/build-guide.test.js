@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { legacyPose, makePart } from '../docs/app/src/model.js';
-import { drivenFrom, hardwareList, hardwarePieces, joinParts, sameDesign } from '../docs/app/src/joints.js';
+import { drivenFrom, hardwareList, hardwarePieces, joinParts, piecesInTheWay, sameDesign } from '../docs/app/src/joints.js';
 import { parseProject, serialize } from '../docs/app/src/project.js';
 import { setUnits } from '../docs/app/src/format.js';
 import { buildSteps, withBuildMoves } from '../docs/app/src/build.js';
@@ -334,7 +334,7 @@ test('moves are saved with the project at the current format version, only for p
   const later = moved(project, { Top: 1, Bottom: 0 });
   const text = serialize(later);
   const data = JSON.parse(text);
-  assert.equal(data.version, 15);
+  assert.equal(data.version, 16);
   assert.deepEqual(data.buildMoves, [{ part: later.parts.findIndex((part) => part.name === 'Top'), by: 1 }]);
   assert.deepEqual(order(parseProject(text)), order(later));
   assert.equal('buildMoves' in JSON.parse(serialize(project)), false);
@@ -444,6 +444,11 @@ test('moves saved before the order went round the screws keep the order they wer
   assert.deepEqual(order(before), [['Side left'], ['Bottom', 'Top'], ['Side right'], ['Shelf 1', 'Post']]);
   assert.deepEqual(order(parseProject(serialize(before))), order(before));
   assert.equal('aroundScrews' in JSON.parse(serialize(before)), false);
+  for (const version of [14, 15]) {
+    const opened = parseProject(JSON.stringify({ ...JSON.parse(serialize(before)), version }));
+    assert.equal(opened.aroundScrews, undefined);
+    assert.deepEqual(order(opened), order(before));
+  }
   const more = withBuildMoves(before, { ...before.buildMoves, [idOf(project, 'Top')]: 1 });
   assert.equal('aroundScrews' in more, false);
   const now = withBuildMoves(project, { [idOf(project, 'Top')]: 1 });
@@ -497,4 +502,53 @@ test('an assembly whose screws another one would cover is built before it', () =
   };
   assert.deepEqual([near(20, 'screws'), near(50, 'screws'), near(70, 'screws')], [true, true, false]);
   assert.deepEqual([near(20, 'nails'), near(50, 'nails')], [true, false]);
+});
+
+test('a cleat a pocket screw driver would run into is in the way, on the side the pockets open to', () => {
+  const left = side('Side left', 0);
+  const shelf = across('Shelf', 500);
+  const cleat = (name, y) => board(name, DEPTH, 30, 12, 'zyx', { x: SHEET + 50, y });
+  const under = cleat('Cleat under', 470);
+  const over = cleat('Cleat over', 500 + SHEET);
+  const pocketed = (face) => {
+    const project = join(projectOf(left, shelf, under, over), 'pocketScrews', shelf, left);
+    return { ...project, joints: project.joints.map((joint) => ({ ...joint, face })) };
+  };
+  const inTheWay = (project) => named(project, piecesInTheWay(project).get(project.joints[0].id) ?? []);
+  assert.deepEqual(inTheWay(pocketed('-y')), ['Cleat under']);
+  assert.deepEqual(inTheWay(pocketed('+y')), ['Cleat over']);
+});
+
+test('of two like pieces screwed on in one step, only the one that is covered is said to be', () => {
+  const panel = board('Panel', 400, 300, 18, 'yzx', {});
+  const posts = [40, 300].map((y, i) => board(`Post ${i + 1}`, 60, 40, 30, 'yzx', { x: -30, y, z: 100 }));
+  const cover = board('Cover', 100, 300, 18, 'yzx', { x: 38, y: 20 });
+  let project = projectOf(panel, ...posts, cover);
+  for (const post of posts) project = join(project, 'screws', post, panel);
+  const steps = buildSteps(project);
+  assert.deepEqual(order(project)[1], ['Post 1', 'Post 2']);
+  const covered = { ...project, aroundScrews: true, buildMoves: { [cover.id]: -5 } };
+  const { lines } = buildSteps(covered).find((step) => step.adds.includes(posts[0].id));
+  assert.equal(steps[1].lines.length, 1);
+  assert.equal(lines.length, 3, lines.join(' '));
+  assert.match(lines[0], /^Screw Post 1 to Panel with /);
+  assert.equal(lines[1], 'Cover is in the way of these screws. Fit them before Cover.');
+  assert.match(lines[2], /^Screw Post 2 to Panel with /);
+});
+
+test('a saved move whose piece was deleted changes nothing', () => {
+  const { project } = clampedCabinet();
+  const shelf = idOf(project, 'Shelf 1');
+  const without = { ...project, parts: project.parts.filter((part) => part.id !== shelf), joints: project.joints.filter((joint) => joint.part !== shelf && joint.to !== shelf) };
+  for (const flag of [{}, { aroundScrews: true }]) {
+    const left = { ...without, buildMoves: { [shelf]: 1 }, ...flag };
+    assert.deepEqual(order(left), order(without));
+    assert.deepEqual(order(parseProject(serialize(left))), order(without));
+    assert.equal('buildMoves' in JSON.parse(serialize(left)), false);
+    assert.equal('aroundScrews' in JSON.parse(serialize(left)), false);
+    const top = idOf(project, 'Top');
+    const more = withBuildMoves(left, { ...left.buildMoves, [top]: 1 });
+    assert.equal(more.aroundScrews, true);
+    assert.deepEqual(order(more), order(withBuildMoves(without, { [top]: 1 })));
+  }
 });

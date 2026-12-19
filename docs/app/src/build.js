@@ -105,78 +105,103 @@ function sizeKey(part, allowances) {
   return [part.shape, part.species, size.length, size.width, size.thickness, size.diameter, size.dowelDiameter].join('|');
 }
 
-function coveredIn(batches, joints, inTheWay) {
+function coveredIn(batches, screwed, inTheWay) {
   const at = new Map(batches.flatMap((batch, index) => batch.map((id) => [id, index])));
-  return joints.filter((joint) => at.has(joint.part) && at.has(joint.to) && inTheWay.get(joint.id)?.some((id) => at.get(id) <= Math.max(at.get(joint.part), at.get(joint.to))));
+  return screwed.filter((joint) => inTheWay.get(joint.id).some((id) => at.get(id) <= Math.max(at.get(joint.part), at.get(joint.to))));
 }
 
 function clearOrder(ids, joints, byId, allowances, inTheWay) {
+  const facts = groupFacts(ids, joints, byId, allowances, inTheWay);
   const orderFrom = (start) => {
-    const batches = groupOrder(ids, joints, byId, allowances, inTheWay, start);
-    return { batches, covered: coveredIn(batches, joints, inTheWay) };
+    const batches = groupOrder(facts, start);
+    return { batches, covered: coveredIn(batches, facts.screwed, inTheWay) };
   };
-  const usual = orderFrom();
-  const starts = new Set(usual.covered.flatMap((joint) => [joint.part, joint.to]));
-  return [...starts].map(orderFrom).reduce((best, one) => (one.covered.length < best.covered.length ? one : best), usual).batches;
+  const usual = orderFrom(facts.ranked.find((id) => !facts.last.has(id)) ?? facts.ranked[0]);
+  let best = usual;
+  for (const start of new Set(usual.covered.flatMap((joint) => [joint.part, joint.to]))) {
+    if (!best.covered.length) break;
+    const one = orderFrom(start);
+    if (one.covered.length < best.covered.length) best = one;
+  }
+  return best.batches;
 }
 
-function groupOrder(ids, joints, byId, allowances, inTheWay, from) {
-  const members = new Set(ids);
+function sidesWithout(left, partners) {
+  const sides = new Map();
+  for (const first of partners.keys()) {
+    if (first === left || sides.has(first)) continue;
+    const reached = new Set([first]);
+    for (const id of reached) for (const other of partners.get(id).keys()) if (other !== left) reached.add(other);
+    for (const id of reached) sides.set(id, first);
+  }
+  return sides;
+}
+
+function groupFacts(ids, joints, byId, allowances, inTheWay) {
   const partners = new Map(ids.map((id) => [id, new Map()]));
-  for (const joint of joints) {
-    if (!fixes(joint) || !members.has(joint.part) || !members.has(joint.to) || joint.part === joint.to) continue;
+  const inside = joints.filter((joint) => partners.has(joint.part) && partners.has(joint.to) && joint.part !== joint.to);
+  for (const joint of inside.filter(fixes)) {
     partners.get(joint.part).set(joint.to, joint.kind);
     partners.get(joint.to).set(joint.part, joint.kind);
   }
-  const low = lowFirst(byId);
-  const thickness = (id) => blank(byId.get(id)).thickness;
-  const structural = (id) => [...partners.get(id).values()].filter((kind) => !PLACED_ON.has(kind)).length;
+  const each = (read) => new Map(ids.map((id) => [id, read(id)]));
+  const thickness = each((id) => blank(byId.get(id)).thickness);
+  const volume = each((id) => pieceVolume(byId.get(id)));
+  const structural = each((id) => [...partners.get(id).values()].filter((kind) => !PLACED_ON.has(kind)).length);
   const lastOfAll = (id) => {
     const links = [...partners.get(id)];
     if (links.length && links.every(([, kind]) => PLACED_ON.has(kind))) return true;
-    return links.length >= SKIN_PARTNERS && links.every(([other]) => thickness(id) * SKIN_RATIO <= thickness(other));
+    return links.length >= SKIN_PARTNERS && links.every(([other]) => thickness.get(id) * SKIN_RATIO <= thickness.get(other));
   };
-  const start = from ?? [...ids].sort((a, b) => lastOfAll(a) - lastOfAll(b) || structural(b) - structural(a) || pieceVolume(byId.get(b)) - pieceVolume(byId.get(a)) || low(a, b))[0];
-  const built = new Set([start]);
+  const low = lowFirst(byId);
+  const screwed = inside.filter((joint) => inTheWay.has(joint.id));
+  const covers = new Map();
+  for (const joint of screwed) for (const id of inTheWay.get(joint.id)) if (partners.has(id)) covers.set(id, [...(covers.get(id) ?? []), joint]);
+  return {
+    partners,
+    low,
+    screwed,
+    covers,
+    sides: new Map([...covers.keys()].map((id) => [id, sidesWithout(id, partners)])),
+    sizes: each((id) => sizeKey(byId.get(id), allowances)),
+    last: new Set(ids.filter(lastOfAll)),
+    ranked: [...ids].sort((a, b) => structural.get(b) - structural.get(a) || volume.get(b) - volume.get(a) || low(a, b)),
+  };
+}
+
+function groupOrder({ partners, low, covers, sides, sizes, last, ranked }, start) {
+  const built = new Set();
+  const done = new Map(ranked.map((id) => [id, []]));
+  const signatures = new Map();
+  const build = (id) => {
+    built.add(id);
+    for (const [other, kind] of partners.get(id)) {
+      done.get(other).push(`${kind}:${sizes.get(id)}`);
+      signatures.delete(other);
+    }
+  };
+  const signature = (id) => {
+    if (!signatures.has(id)) signatures.set(id, `${sizes.get(id)}#${done.get(id).sort().join(',')}`);
+    return signatures.get(id);
+  };
+  const reachable = new Map(
+    [...covers].map(([id, joints]) => {
+      const side = sides.get(id);
+      return [id, joints.filter((joint) => side.get(joint.part) === side.get(start) && side.get(joint.to) === side.get(start))];
+    }),
+  );
+  const closesOff = (id) => (reachable.get(id) ?? []).filter((joint) => !(built.has(joint.part) && built.has(joint.to))).length;
+  build(start);
   const batches = [[start]];
-  const reading = (id) => {
-    const links = [...partners.get(id)];
-    const done = links.filter(([other]) => built.has(other));
-    const waiting = links.length - done.length;
-    return { id, done, ready: done.length > 0 && !(waiting > 0 && lastOfAll(id)) };
-  };
-  const screwedLater = joints.filter((joint) => inTheWay.has(joint.id) && members.has(joint.part) && members.has(joint.to));
-  const reachedWithout = (left) => {
-    const reached = new Set(built);
-    for (const id of reached) for (const other of partners.get(id).keys()) if (other !== left) reached.add(other);
-    return reached;
-  };
-  const closesOff = (id) => {
-    const waiting = screwedLater.filter((joint) => inTheWay.get(joint.id).includes(id) && !(built.has(joint.part) && built.has(joint.to)));
-    if (!waiting.length) return 0;
-    const reached = reachedWithout(id);
-    return waiting.filter((joint) => reached.has(joint.part) && reached.has(joint.to)).length;
-  };
-  const signature = ({ id, done }) =>
-    `${sizeKey(byId.get(id), allowances)}#${done
-      .map(([other, kind]) => `${kind}:${sizeKey(byId.get(other), allowances)}`)
-      .sort()
-      .join(',')}`;
-  while (built.size < members.size) {
-    const rest = ids.filter((id) => !built.has(id)).map(reading);
-    let candidates = rest.filter((one) => one.ready);
-    if (!candidates.length) candidates = rest.filter((one) => one.done.length > 0);
-    if (!candidates.length) candidates = rest;
-    candidates.sort(
-      (a, b) =>
-        b.done.length - a.done.length ||
-        structural(b.id) - structural(a.id) ||
-        pieceVolume(byId.get(b.id)) - pieceVolume(byId.get(a.id)) ||
-        low(a.id, b.id),
-    );
+  while (built.size < ranked.length) {
+    const begun = ranked.filter((id) => !built.has(id) && done.get(id).length > 0);
+    const ready = begun.filter((id) => !last.has(id) || done.get(id).length === partners.get(id).size);
+    const candidates = (ready.length ? ready : begun).sort((a, b) => done.get(b).length - done.get(a).length);
     const alike = new Map();
-    for (const { id, key, closes } of candidates.map((one) => ({ id: one.id, key: signature(one), closes: closesOff(one.id) }))) {
-      alike.set(key, [...(alike.get(key) ?? []), { id, closes }]);
+    for (const id of candidates) {
+      const key = signature(id);
+      if (!alike.has(key)) alike.set(key, []);
+      alike.get(key).push({ id, closes: closesOff(id) });
     }
     const sets = [...alike.values()];
     const least = Math.min(...sets.flat().map((one) => one.closes));
@@ -185,7 +210,7 @@ function groupOrder(ids, joints, byId, allowances, inTheWay, from) {
       .filter((one) => one.closes === least)
       .map((one) => one.id)
       .sort(low);
-    batch.forEach((id) => built.add(id));
+    batch.forEach(build);
     batches.push(batch);
   }
   return batches;
@@ -193,15 +218,23 @@ function groupOrder(ids, joints, byId, allowances, inTheWay, from) {
 
 function clearRoots(roots, piecesOf, joints, inTheWay) {
   if (!inTheWay.size) return roots;
-  const left = roots.map((group) => ({ group, pieces: new Set(piecesOf(group)) }));
-  const closesOff = (one) =>
-    joints.filter((joint) => inTheWay.get(joint.id)?.some((id) => one.pieces.has(id)) && left.some((other) => other !== one && other.pieces.has(joint.part))).length;
-  const order = [];
-  while (left.length) {
-    const closes = left.map(closesOff);
-    order.push(...left.splice(closes.indexOf(Math.min(...closes)), 1));
+  const rootOf = new Map(roots.flatMap((root) => piecesOf(root).map((id) => [id, root])));
+  const covers = new Map(roots.map((root) => [root, []]));
+  for (const joint of joints) {
+    const own = rootOf.get(joint.part);
+    if (own === undefined) continue;
+    for (const root of new Set(inTheWay.get(joint.id)?.map((id) => rootOf.get(id)))) if (root !== undefined && root !== own) covers.get(root).push(own);
   }
-  return order.map(({ group }) => group);
+  const left = new Set(roots);
+  const order = [];
+  while (left.size) {
+    const waiting = [...left];
+    const closes = waiting.map((root) => covers.get(root).filter((own) => left.has(own)).length);
+    const next = waiting[closes.indexOf(Math.min(...closes))];
+    left.delete(next);
+    order.push(next);
+  }
+  return order;
 }
 
 function structure(project) {
