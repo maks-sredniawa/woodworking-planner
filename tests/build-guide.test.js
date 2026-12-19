@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { legacyPose, makePart } from '../docs/app/src/model.js';
-import { hardwareList, joinParts, sameDesign } from '../docs/app/src/joints.js';
+import { drivenFrom, hardwareList, hardwarePieces, joinParts, sameDesign } from '../docs/app/src/joints.js';
 import { parseProject, serialize } from '../docs/app/src/project.js';
 import { setUnits } from '../docs/app/src/format.js';
-import { buildSteps } from '../docs/app/src/build.js';
+import { buildSteps, withBuildMoves } from '../docs/app/src/build.js';
 
 const HEIGHT = 1000;
 const WIDTH = 400;
@@ -59,7 +59,7 @@ test('a cabinet starts from a side, adds top and bottom together, closes with th
   assert.deepEqual(order(project), [['Side left'], ['Bottom', 'Top'], ['Side right'], ['Back']]);
   const steps = buildSteps(project);
   assert.equal(steps[1].lines.length, 1);
-  assert.match(steps[1].lines[0], /^Screw Side left to Bottom and Top with \d+ screws [\d.]+ × \d+ each\.$/);
+  assert.match(steps[1].lines[0], /^Screw Side left to Bottom and Top with \d+ screws [\d.]+ × \d+ each, from the left through Side left\.$/);
   assert.match(steps[3].lines.join(' '), /^Nail Back to /);
   assert.deepEqual(steps[3].tools, ['Hammer']);
   assert.ok(steps[1].tools.includes('Drill/driver'));
@@ -182,7 +182,7 @@ test('an instruction for all of three or more pieces with one name says them onc
   const last = (project) => buildSteps(project).at(-1);
   const twelve = last(slatted(12));
   assert.equal(twelve.lines.length, 1);
-  assert.match(twelve.lines[0], /^Screw the 12 Slat pieces to Side with \d+ screws? .+ each\.$/);
+  assert.match(twelve.lines[0], /^Screw the 12 Slat pieces to Side with \d+ screws? .+ each, from the right through each of them into Side\.$/);
   assert.equal(twelve.pieces[1].name, 'Slat (2 of 12 from the bottom)');
   assert.match(last(slatted(2)).lines[0], /^Screw Slat \(lower\) and Slat \(upper\) to Side with/);
   assert.match(last(slatted(4, (i) => (i < 3 ? 'Slat' : 'Rail'))).lines[0], /^Screw the 3 Slat pieces and Rail to Side with/);
@@ -258,7 +258,7 @@ test('each new piece carries its cut size, and instructions follow the units', (
   assert.deepEqual(steps[0].pieces.map((piece) => [piece.name, piece.cut.length, piece.cut.width, piece.cut.thickness]), [['Side left', HEIGHT, DEPTH, SHEET]]);
   setUnits('in16');
   try {
-    assert.match(buildSteps(project)[1].lines[0], /^Screw Side left to Bottom and Top with \d+ screws #\d+ × \S+\s\S+ each\.$/);
+    assert.match(buildSteps(project)[1].lines[0], /^Screw Side left to Bottom and Top with \d+ screws #\d+ × \S+\s\S+ each, from the left through Side left\.$/);
   } finally {
     setUnits('mm');
   }
@@ -351,4 +351,150 @@ test('moves are saved with the project at the current format version, only for p
 test('moving a piece in the build order is not a change to the design', () => {
   const { project } = carcass();
   assert.equal(sameDesign(project, moved(project, { Top: 1 })), true);
+});
+
+const board = (name, length, width, thickness, pose, at) => makePart({ name, length, width, thickness, pose: legacyPose(pose), ...at });
+const linesOf = (project) => buildSteps(project).flatMap((step) => step.lines);
+const projectOf = (...parts) => ({ name: 'Screws', parts, joints: [] });
+
+test('a screw sentence says which side the screws go in from and through which piece, on every side', () => {
+  const said = {
+    'from above through Thin': ['xzy', { y: 50 }],
+    'from below through Thin': ['xzy', { y: -10 }],
+    'from the left through Thin': ['zyx', { x: -10 }],
+    'from the right through Thin': ['zyx', { x: 50 }],
+    'from the back through Thin': ['xyz', { z: -10 }],
+    'from the front through Thin': ['xyz', { z: 50 }],
+  };
+  for (const [words, [pose, at]] of Object.entries(said)) {
+    const block = board('Block', 50, 50, 50, 'xzy', {});
+    const thin = board('Thin', 50, 50, 10, pose, at);
+    for (const [first, second] of [[thin, block], [block, thin]]) {
+      for (const kind of ['screws', 'nails']) {
+        const project = join(projectOf(first, second), kind, first, second);
+        const lines = linesOf(project).filter((line) => line.includes(words));
+        assert.equal(lines.length, 1, `${kind}: ${linesOf(project).join(' ')}`);
+        const [head] = hardwarePieces(project);
+        const { through, face } = drivenFrom(project, project.joints[0]);
+        assert.equal(through, head.owner);
+        assert.equal(face, ['x', 'y', 'z'].flatMap((axis, i) => (head.normal[i] ? [`${head.normal[i] < 0 ? '-' : '+'}${axis}`] : [])).join());
+      }
+    }
+  }
+});
+
+test('battens screwed from below through their shelf are said together, and one screwed from above apart', () => {
+  const shelf = board('Shelf 2', 400, 200, 18, 'xzy', { y: 18 });
+  const batten = (name, at) => board(name, 200, 40, 30, 'zxy', at);
+  const left = batten('Batten left', { y: 36 });
+  const right = batten('Batten right', { x: 360, y: 36 });
+  const under = batten('Batten under', { x: 180, y: -12 });
+  let project = projectOf(shelf, left, right, under);
+  for (const piece of [left, right, under]) project = join(project, 'screws', piece, shelf);
+  assert.deepEqual(buildSteps(project)[1].lines, [
+    'Screw Batten left and Batten right to Shelf 2 with 2 screws 4 × 45 each, from below through Shelf 2.',
+    'Screw Batten under to Shelf 2 with 2 screws 4 × 45, from above through Shelf 2.',
+  ]);
+});
+
+test('pocket screws say which face the pockets are on', () => {
+  const left = side('Side left', 0);
+  const shelves = [across('Shelf 1', 200), across('Shelf 2', 500)];
+  let project = projectOf(left, ...shelves);
+  for (const one of shelves) project = join(project, 'pocketScrews', one, left);
+  assert.match(linesOf(project).at(-1), /^Pocket-screw Shelf 1 and Shelf 2 to Side left with 2 pocket screws 4 × 32 each, with the pockets on the bottom face of each of them\.$/);
+  const turned = { ...project, joints: project.joints.map((joint, index) => (index ? { ...joint, face: '+y' } : joint)) };
+  assert.deepEqual(linesOf(turned).slice(1).map((line) => line.split(', ')[1]), ['with the pockets on the bottom face of Shelf 1.', 'with the pockets on the top face of Shelf 2.']);
+});
+
+function clampedCabinet(fields = {}) {
+  const post = board('Post', 60, 40, 30, 'yzx', { x: -30, y: 225, z: 100, ...fields });
+  const built = carcass({ shelves: 1, withBack: false, extra: [post] });
+  return { ...built, post, project: join(built.project, 'screws', post, built.left) };
+}
+
+const coveredLine = 'Shelf 1 is in the way of these screws. Fit them before Shelf 1.';
+
+test('a piece whose screws a shelf would cover goes in before the shelf', () => {
+  const { project } = clampedCabinet();
+  assert.deepEqual(order(project), [['Side left'], ['Bottom', 'Top'], ['Side right'], ['Post'], ['Shelf 1']]);
+  assert.ok(linesOf(project).some((line) => line.endsWith('from the right through Side left.')));
+  assert.ok(!linesOf(project).some((line) => line.includes('in the way')));
+  const clear = clampedCabinet({ y: 500 }).project;
+  assert.deepEqual(order(clear).slice(-2), [['Shelf 1'], ['Post']]);
+  const reference = { ...project, parts: project.parts.map((part) => (part.name === 'Shelf 1' ? { ...part, reference: true } : part)) };
+  assert.ok(!linesOf(reference).some((line) => line.includes('in the way')));
+});
+
+test('a move that covers the screws of a later step says so in that step', () => {
+  const { project } = clampedCabinet();
+  const covered = withBuildMoves(project, { [idOf(project, 'Post')]: 1 });
+  const steps = buildSteps(covered);
+  assert.deepEqual(named(project, steps.at(-1).adds).sort(), ['Post', 'Shelf 1']);
+  const at = steps.at(-1).lines.indexOf(coveredLine);
+  assert.match(steps.at(-1).lines[at - 1], /^Screw Post to Side left /);
+  const swapped = withBuildMoves(project, { [idOf(project, 'Post')]: 1, [idOf(project, 'Shelf 1')]: -1 });
+  assert.deepEqual(order(swapped).slice(-2), [['Shelf 1'], ['Post']]);
+  assert.ok(buildSteps(swapped).at(-1).lines.includes(coveredLine));
+});
+
+test('moves saved before the order went round the screws keep the order they were made in', () => {
+  const { project } = clampedCabinet();
+  const before = moved(project, { Post: -1 });
+  assert.deepEqual(order(before), [['Side left'], ['Bottom', 'Top'], ['Side right'], ['Shelf 1', 'Post']]);
+  assert.deepEqual(order(parseProject(serialize(before))), order(before));
+  assert.equal('aroundScrews' in JSON.parse(serialize(before)), false);
+  const more = withBuildMoves(before, { ...before.buildMoves, [idOf(project, 'Top')]: 1 });
+  assert.equal('aroundScrews' in more, false);
+  const now = withBuildMoves(project, { [idOf(project, 'Top')]: 1 });
+  assert.equal(JSON.parse(serialize(now)).aroundScrews, true);
+  assert.deepEqual(order(parseProject(serialize(now))), order(now));
+  assert.equal(sameDesign(project, now), true);
+  const reset = withBuildMoves(before, {});
+  assert.deepEqual([reset.buildMoves, reset.aroundScrews, order(reset)], [undefined, undefined, order(project)]);
+});
+
+test('screws no order can keep clear are said with everything in their way', () => {
+  const bottom = board('Bottom', 76, 200, 18, 'xzy', {});
+  const left = board('Side left', 400, 200, 18, 'yzx', { y: 18 });
+  const right = board('Side right', 400, 200, 18, 'yzx', { x: 58, y: 18 });
+  const cleat = (name, x) => board(name, 200, 30, 12, 'zyx', { x, y: 200 });
+  const cleatLeft = cleat('Cleat left', 18);
+  const cleatRight = cleat('Cleat right', 46);
+  let project = projectOf(bottom, left, right, cleatLeft, cleatRight);
+  for (const [a, b] of [[left, bottom], [right, bottom], [cleatLeft, left], [cleatRight, right]]) project = join(project, 'screws', a, b);
+  const steps = buildSteps(project);
+  const warned = steps.flatMap((step) => step.lines).filter((line) => line.includes('in the way'));
+  assert.equal(warned.length, 1);
+  assert.match(warned[0], /^(.+) and (.+) are in the way of these screws\. Fit them before \1 and \2\.$/);
+  assert.deepEqual(steps.flatMap((step) => step.joints).sort(), project.joints.map((joint) => joint.id).sort());
+});
+
+test('the order starts elsewhere when its usual first piece would cover screws', () => {
+  const base = board('Base', 600, 300, 40, 'xzy', {});
+  const blocks = [0, 560].map((x, i) => board(`Block ${i + 1}`, 300, 40, 22, 'zxy', { x, y: 40 }));
+  const deck = board('Deck', 600, 300, 12, 'xzy', { y: 62 });
+  const rail = board('Rail', 300, 40, 30, 'zxy', { x: 280, y: 74 });
+  const feet = [0, 250, 560].map((x, i) => board(`Foot ${i + 1}`, 300, 40, 30, 'zxy', { x, y: -30 }));
+  let project = projectOf(base, ...blocks, deck, rail, ...feet);
+  for (const one of [...blocks, ...feet]) project = join(project, 'glue', one, base);
+  for (const one of blocks) project = join(project, 'glue', deck, one);
+  project = join(project, 'screws', rail, deck);
+  const steps = order(project);
+  const at = (name) => steps.findIndex((step) => step.includes(name));
+  assert.ok(at('Rail') < at('Base'), JSON.stringify(steps));
+  assert.ok(!linesOf(project).some((line) => line.includes('in the way')));
+});
+
+test('an assembly whose screws another one would cover is built before it', () => {
+  const panel = board('Panel', 300, 200, 12, 'yzx', {});
+  const batten = board('Batten', 200, 40, 30, 'zyx', { x: -30, y: 100 });
+  const near = (gap, kind) => {
+    const tall = [0, 18, 36].map((x, i) => board(`Tall ${i + 1}`, 600, 200, 18, 'yzx', { x: 12 + gap + x }));
+    let project = join(projectOf(...tall, panel, batten), kind, batten, panel);
+    for (const i of [0, 1]) project = join(project, 'glue', tall[i], tall[i + 1]);
+    return order(project).findIndex((step) => step.includes('Batten')) < order(project).findIndex((step) => step.includes('Tall 1'));
+  };
+  assert.deepEqual([near(20, 'screws'), near(50, 'screws'), near(70, 'screws')], [true, true, false]);
+  assert.deepEqual([near(20, 'nails'), near(50, 'nails')], [true, false]);
 });

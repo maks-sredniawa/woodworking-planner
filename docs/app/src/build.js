@@ -1,6 +1,6 @@
 import { len, lenUnit, massText, nailSize, screwSize } from './format.js';
 import { blank, bounds, cutParts, cutSize, pieceVolume } from './model.js';
-import { HINGE_TYPES, cutAllowances, fixes, hardwareList, movesOn } from './joints.js';
+import { FACES, HINGE_TYPES, cutAllowances, drivenFrom, fixes, hardwareList, movesOn, piecesInTheWay } from './joints.js';
 
 const PLACED_ON = new Set(['shelfPins', 'rests']);
 const SKIN_PARTNERS = 2;
@@ -11,6 +11,7 @@ const SAME_PLACE_SHARE = 0.03;
 const SAID_ONCE_FROM = 3;
 const SIDES = { x: ['left', 'right'], y: ['lower', 'upper'], z: ['back', 'front'] };
 const COUNTED_FROM = { x: 'left', y: 'bottom', z: 'back' };
+const DRIVEN_FROM = { '-x': 'the left', '+x': 'the right', '-y': 'below', '+y': 'above', '-z': 'the back', '+z': 'the front' };
 const TELLING_AXES = [['x'], ['y'], ['z'], ['y', 'x'], ['z', 'x'], ['y', 'z'], ['y', 'z', 'x']];
 
 function placeWords(parts) {
@@ -104,7 +105,22 @@ function sizeKey(part, allowances) {
   return [part.shape, part.species, size.length, size.width, size.thickness, size.diameter, size.dowelDiameter].join('|');
 }
 
-function groupOrder(ids, joints, byId, allowances) {
+function coveredIn(batches, joints, inTheWay) {
+  const at = new Map(batches.flatMap((batch, index) => batch.map((id) => [id, index])));
+  return joints.filter((joint) => at.has(joint.part) && at.has(joint.to) && inTheWay.get(joint.id)?.some((id) => at.get(id) <= Math.max(at.get(joint.part), at.get(joint.to))));
+}
+
+function clearOrder(ids, joints, byId, allowances, inTheWay) {
+  const orderFrom = (start) => {
+    const batches = groupOrder(ids, joints, byId, allowances, inTheWay, start);
+    return { batches, covered: coveredIn(batches, joints, inTheWay) };
+  };
+  const usual = orderFrom();
+  const starts = new Set(usual.covered.flatMap((joint) => [joint.part, joint.to]));
+  return [...starts].map(orderFrom).reduce((best, one) => (one.covered.length < best.covered.length ? one : best), usual).batches;
+}
+
+function groupOrder(ids, joints, byId, allowances, inTheWay, from) {
   const members = new Set(ids);
   const partners = new Map(ids.map((id) => [id, new Map()]));
   for (const joint of joints) {
@@ -120,7 +136,7 @@ function groupOrder(ids, joints, byId, allowances) {
     if (links.length && links.every(([, kind]) => PLACED_ON.has(kind))) return true;
     return links.length >= SKIN_PARTNERS && links.every(([other]) => thickness(id) * SKIN_RATIO <= thickness(other));
   };
-  const start = [...ids].sort((a, b) => lastOfAll(a) - lastOfAll(b) || structural(b) - structural(a) || pieceVolume(byId.get(b)) - pieceVolume(byId.get(a)) || low(a, b))[0];
+  const start = from ?? [...ids].sort((a, b) => lastOfAll(a) - lastOfAll(b) || structural(b) - structural(a) || pieceVolume(byId.get(b)) - pieceVolume(byId.get(a)) || low(a, b))[0];
   const built = new Set([start]);
   const batches = [[start]];
   const reading = (id) => {
@@ -128,6 +144,18 @@ function groupOrder(ids, joints, byId, allowances) {
     const done = links.filter(([other]) => built.has(other));
     const waiting = links.length - done.length;
     return { id, done, ready: done.length > 0 && !(waiting > 0 && lastOfAll(id)) };
+  };
+  const screwedLater = joints.filter((joint) => inTheWay.has(joint.id) && members.has(joint.part) && members.has(joint.to));
+  const reachedWithout = (left) => {
+    const reached = new Set(built);
+    for (const id of reached) for (const other of partners.get(id).keys()) if (other !== left) reached.add(other);
+    return reached;
+  };
+  const closesOff = (id) => {
+    const waiting = screwedLater.filter((joint) => inTheWay.get(joint.id).includes(id) && !(built.has(joint.part) && built.has(joint.to)));
+    if (!waiting.length) return 0;
+    const reached = reachedWithout(id);
+    return waiting.filter((joint) => reached.has(joint.part) && reached.has(joint.to)).length;
   };
   const signature = ({ id, done }) =>
     `${sizeKey(byId.get(id), allowances)}#${done
@@ -146,15 +174,34 @@ function groupOrder(ids, joints, byId, allowances) {
         pieceVolume(byId.get(b.id)) - pieceVolume(byId.get(a.id)) ||
         low(a.id, b.id),
     );
-    const key = signature(candidates[0]);
-    const batch = candidates
-      .filter((one) => signature(one) === key)
+    const alike = new Map();
+    for (const { id, key, closes } of candidates.map((one) => ({ id: one.id, key: signature(one), closes: closesOff(one.id) }))) {
+      alike.set(key, [...(alike.get(key) ?? []), { id, closes }]);
+    }
+    const sets = [...alike.values()];
+    const least = Math.min(...sets.flat().map((one) => one.closes));
+    const next = sets.find((set) => set.every((one) => one.closes === least)) ?? sets.find((set) => set.some((one) => one.closes === least));
+    const batch = next
+      .filter((one) => one.closes === least)
       .map((one) => one.id)
       .sort(low);
     batch.forEach((id) => built.add(id));
     batches.push(batch);
   }
   return batches;
+}
+
+function clearRoots(roots, piecesOf, joints, inTheWay) {
+  if (!inTheWay.size) return roots;
+  const left = roots.map((group) => ({ group, pieces: new Set(piecesOf(group)) }));
+  const closesOff = (one) =>
+    joints.filter((joint) => inTheWay.get(joint.id)?.some((id) => one.pieces.has(id)) && left.some((other) => other !== one && other.pieces.has(joint.part))).length;
+  const order = [];
+  while (left.length) {
+    const closes = left.map(closesOff);
+    order.push(...left.splice(closes.indexOf(Math.min(...closes)), 1));
+  }
+  return order.map(({ group }) => group);
 }
 
 function structure(project) {
@@ -192,6 +239,8 @@ function structure(project) {
 
 function stepList(project) {
   const { byId, joints, members, hangs } = structure(project);
+  const inTheWay = piecesInTheWay(project);
+  const ordering = ordersAroundScrews(project) ? inTheWay : new Map();
   const allowances = cutAllowances(project, { gaps: false });
   const low = lowFirst(byId);
   const firstOf = (group) => [...members.get(group)].sort(low)[0];
@@ -206,7 +255,7 @@ function stepList(project) {
   const steps = [];
   const assembly = new Set();
   const placeGroup = (group) => {
-    for (const batch of groupOrder(members.get(group), joints, byId, allowances)) {
+    for (const batch of clearOrder(members.get(group), joints, byId, allowances, ordering)) {
       batch.forEach((id) => assembly.add(id));
       steps.push({ adds: batch, shown: [...assembly], bench: null });
     }
@@ -234,7 +283,7 @@ function stepList(project) {
         const ids = members.get(leaf);
         if (ids.length < 2) continue;
         const bench = [];
-        const batches = groupOrder(ids, joints, byId, allowances);
+        const batches = clearOrder(ids, joints, byId, allowances, ordering);
         const name = nameOf(byId.get(batches[0][0]));
         for (const batch of batches) {
           bench.push(...batch);
@@ -250,7 +299,8 @@ function stepList(project) {
   };
   const touched = new Set(joints.flatMap((joint) => [joint.part, joint.to]));
   const loose = (group) => members.get(group).length === 1 && !touched.has(members.get(group)[0]);
-  for (const root of roots.filter((group) => !loose(group))) {
+  const withHung = (group) => [...members.get(group), ...children(group).flatMap(withHung)];
+  for (const root of clearRoots(roots.filter((group) => !loose(group)), withHung, joints, ordering)) {
     placeGroup(root);
     hangAll(children(root));
   }
@@ -270,8 +320,19 @@ function stepList(project) {
     const present = new Set(step.shown);
     step.joints = joints.filter((joint) => !used.has(joint.id) && present.has(joint.part) && present.has(joint.to));
     step.joints.forEach((joint) => used.add(joint.id));
+    step.inTheWay = new Map(step.joints.map((joint) => [joint.id, (inTheWay.get(joint.id) ?? []).filter((id) => present.has(id))]));
+    step.driven = new Map(step.joints.map((joint) => [joint.id, drivenFrom(project, joint)]));
   }
   return { steps: moved, byId, shifts };
+}
+
+const movedPieces = ({ parts, buildMoves = {} }) => parts.filter(({ id }) => buildMoves[id]);
+const ordersAroundScrews = (project) => Boolean(project.aroundScrews) || !movedPieces(project).length;
+
+export function withBuildMoves(project, moves) {
+  const { buildMoves, aroundScrews, ...rest } = project;
+  if (!Object.keys(moves).length) return rest;
+  return { ...rest, buildMoves: moves, ...(ordersAroundScrews(project) && { aroundScrews: true }) };
 }
 
 const trackOf = (step) => step.track ?? '';
@@ -337,17 +398,27 @@ function sayPieces(ids, byId) {
   return { said: listed([...new Set(said)]), many: ids.length > 1 };
 }
 
-function jointLine(joint, { said: part, many: manyParts }, { said: to, many: manyTos }) {
+function drivenText(joint, driven, parts, tos) {
+  if (!driven) return '';
+  const [through, into] = driven.through === joint.part ? [parts, tos] : [tos, parts];
+  if (joint.kind === 'pocketScrews') return `, with the pockets on the ${FACES[driven.face].toLowerCase()} of ${through.many && !into.many ? 'each of them' : through.said}`;
+  const way = through.many && !into.many ? `each of them into ${into.said}` : through.said;
+  return `, from ${DRIVEN_FROM[driven.face]} through ${way}`;
+}
+
+function jointLine(joint, driven, parts, tos) {
+  const { said: part, many: manyParts } = parts;
+  const { said: to, many: manyTos } = tos;
   const each = manyParts || manyTos ? ' each' : '';
   const verb = (word) => (joint.glued ? `Glue and ${word}` : word[0].toUpperCase() + word.slice(1));
   const screwed = (count, noun, diameter, length) => `${plural(count, noun)} ${screwSize(diameter, length)}${each}`;
   switch (joint.kind) {
     case 'screws':
-      return `${verb('screw')} ${part} to ${to} with ${screwed(joint.count, 'screw', joint.diameter, joint.length)}.`;
+      return `${verb('screw')} ${part} to ${to} with ${screwed(joint.count, 'screw', joint.diameter, joint.length)}${drivenText(joint, driven, parts, tos)}.`;
     case 'pocketScrews':
-      return `${verb('pocket-screw')} ${part} to ${to} with ${screwed(joint.count, 'pocket screw', joint.diameter, joint.length)}.`;
+      return `${verb('pocket-screw')} ${part} to ${to} with ${screwed(joint.count, 'pocket screw', joint.diameter, joint.length)}${drivenText(joint, driven, parts, tos)}.`;
     case 'nails':
-      return `${verb('nail')} ${part} to ${to} with ${plural(joint.count, 'nail')} ${nailSize(joint.diameter, joint.length)}${each}.`;
+      return `${verb('nail')} ${part} to ${to} with ${plural(joint.count, 'nail')} ${nailSize(joint.diameter, joint.length)}${each}${drivenText(joint, driven, parts, tos)}.`;
     case 'glue':
       return `Glue ${part} to ${to} and clamp until the glue sets.`;
     case 'rests':
@@ -384,15 +455,20 @@ function jointLine(joint, { said: part, many: manyParts }, { said: to, many: man
 
 const BLANK = { said: '\u0000', many: false };
 
-function mergeLines(joints, byId, added) {
+function inTheWayLine(joint, ids, { said, many }) {
+  return ids.length ? [`${said} ${many ? 'are' : 'is'} in the way of these ${joint.kind === 'nails' ? 'nails' : 'screws'}. Fit them before ${said}.`] : [];
+}
+
+function mergeLines({ joints, driven, inTheWay }, byId, added) {
   const say = (ids) => sayPieces(ids, byId);
   const rows = joints.map((joint) => ({ joint, parts: [joint.part], tos: [joint.to] }));
+  const lineOf = (joint, parts, tos) => jointLine(joint, driven.get(joint.id), parts, tos);
   const merge = (list, side, across) => {
     const kept = new Map();
     for (const row of list) {
-      const blanked = side === 'parts' ? jointLine(row.joint, BLANK, say(row.tos)) : jointLine(row.joint, say(row.parts), BLANK);
+      const blanked = side === 'parts' ? lineOf(row.joint, BLANK, say(row.tos)) : lineOf(row.joint, say(row.parts), BLANK);
       const fixedEnd = side === 'parts' ? row.tos : row.parts;
-      const key = `${blanked}|${fixedEnd.join()}${across(row) ? '' : `|${row[side].join()}`}`;
+      const key = `${blanked}|${inTheWay.get(row.joint.id).join()}|${fixedEnd.join()}${across(row) ? '' : `|${row[side].join()}`}`;
       const one = kept.get(key);
       if (one) one[side].push(...row[side].filter((id) => !one[side].includes(id)));
       else kept.set(key, { ...row, [side]: [...row[side]] });
@@ -402,11 +478,14 @@ function mergeLines(joints, byId, added) {
   const fresh = (ids) => ids.every((id) => added.has(id));
   let merged = merge(rows, 'parts', (row) => fresh(row.parts));
   merged = merge(merged, 'tos', (row) => fresh(row.tos) || row.parts.length === 1);
-  return merged.map((row) => jointLine(row.joint, say(row.parts), say(row.tos)));
+  return merged.flatMap((row) => {
+    const covering = inTheWay.get(row.joint.id);
+    return [lineOf(row.joint, say(row.parts), say(row.tos)), ...inTheWayLine(row.joint, covering, say(covering))];
+  });
 }
 
 function instructions(step, byId) {
-  const lines = mergeLines(step.joints, byId, new Set(step.adds));
+  const lines = mergeLines(step, byId, new Set(step.adds));
   if (lines.length) return lines;
   const names = sayPieces(step.adds, byId).said;
   if (step.loose) {

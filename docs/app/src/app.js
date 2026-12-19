@@ -80,7 +80,7 @@ import {
   useDragMode,
 } from './joints.js';
 import { starterProject } from './project.js';
-import { buildSteps } from './build.js';
+import { buildSteps, withBuildMoves } from './build.js';
 import { cuttingOf, misfitIds, newCutting, projectPieces } from './cutplan.js';
 import { createPlanView } from './planview.js';
 import { createScene } from './scene.js';
@@ -502,8 +502,7 @@ function moveInBuild(id, by, change) {
   const moves = { ...(project.buildMoves ?? {}) };
   if (by === 0) delete moves[id];
   else moves[id] = by;
-  const { buildMoves, ...rest } = project;
-  commit(Object.keys(moves).length ? { ...rest, buildMoves: moves } : rest);
+  commit(withBuildMoves(project, moves));
   const landed = guideSteps().findIndex((step) => step.pieces.some((piece) => piece.id === id));
   if (landed >= 0 && landed !== buildAt) {
     buildAt = landed;
@@ -516,9 +515,8 @@ function moveInBuild(id, by, change) {
 }
 
 function resetBuildOrder() {
-  const { buildMoves, ...rest } = project;
-  if (!buildMoves) return;
-  commit(rest);
+  if (!project.buildMoves) return;
+  commit(withBuildMoves(project, {}));
   $('steps').querySelector('.sel button')?.focus();
   announce($('view-note'), `Build order reset to the one worked out from the joints. ${stepSay(currentStep())}`);
 }
