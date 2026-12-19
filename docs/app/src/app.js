@@ -1110,6 +1110,7 @@ const RUNNER_WARNINGS = [
   [/Can’t slide/, 'Runners can’t slide'],
   [/longer than/, 'Runners too long'],
   [/its runners are rated/, 'Runners overloaded'],
+  [/ tips? it/, 'Drawer can tip its shelf'],
   [/./, 'Runners don’t fit the gap'],
 ];
 const PIN_WARNINGS = [
