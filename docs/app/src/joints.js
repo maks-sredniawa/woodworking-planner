@@ -24,7 +24,7 @@ import {
   turnAxis,
   unweighed,
 } from './model.js';
-import { TOUCH_MM, depthBehind, meetingRegion, solidsGap, woodRuns } from './geometry.js';
+import { TOUCH_MM, depthBehind, meetingRegion, placeSolid, prism, solidsClash, solidsGap, woodRuns } from './geometry.js';
 
 const AXES = ['x', 'y', 'z'];
 
@@ -2048,10 +2048,19 @@ function at(record) {
   return AXES.map((axis) => record[axis]);
 }
 
+const FIXING_KINDS = ['screws', 'nails', 'pocketScrews'];
+
+function fixingSide(joint, part, to, touch) {
+  if (joint.kind === 'pocketScrews') {
+    const face = faceOf(joint, part, to, touch);
+    return face && { through: part, other: to, axis: edgeAxis(face), outward: edgeSign(face) };
+  }
+  if (goesThroughPart(part, to, touch)) return { through: part, other: to, axis: touch.axis, outward: touch.sign };
+  return { through: to, other: part, axis: touch.axis, outward: -touch.sign };
+}
+
 function headsFor(joint, part, to, touch) {
-  const throughPart = goesThroughPart(part, to, touch);
-  const [through, other] = throughPart ? [part, to] : [to, part];
-  const outward = throughPart ? touch.sign : -touch.sign;
+  const { through, other, outward } = fixingSide(joint, part, to, touch);
   const radius = Math.max(joint.kind === 'nails' ? 2.5 : 4, joint.diameter * (joint.kind === 'nails' ? 1.25 : 1));
   return dowelSpots(part, to, { count: joint.count, diameter: 0 }).map((spot) => ({
     type: 'head',
@@ -2062,6 +2071,47 @@ function headsFor(joint, part, to, touch) {
     normal: unit(touch.axis, outward),
     radius,
   }));
+}
+
+export function drivenFrom(project, joint) {
+  if (!FIXING_KINDS.includes(joint.kind)) return null;
+  const part = findPart(project, joint.part);
+  const to = findPart(project, joint.to);
+  const touch = part && to && contact(to, part);
+  const side = touch && fixingSide(joint, part, to, touch);
+  return side ? { through: side.through.id, face: `${side.outward < 0 ? '-' : '+'}${side.axis}` } : null;
+}
+
+const DRIVER_ROOM_MM = { screws: 60, pocketScrews: 60, nails: 40 };
+const DRIVER_HALF_WIDTH_MM = 3.5;
+const POCKET_TILT = (15 * Math.PI) / 180;
+
+function driverSpace(head, room) {
+  const direction = head.type === 'pocket' ? head.normal.map((out, i) => out * Math.sin(POCKET_TILT) - head.along[i] * Math.cos(POCKET_TILT)) : head.normal;
+  const u = head.type === 'pocket' ? cross(head.normal, head.along) : [direction[1], direction[2], direction[0]];
+  const half = DRIVER_HALF_WIDTH_MM;
+  const square = [[-half, -half], [half, -half], [half, half], [-half, half]];
+  const origin = head.centre.map((value, i) => value + (direction[i] * room) / 2);
+  return placeSolid([prism(square, room)], { origin, u, v: cross(direction, u), w: direction });
+}
+
+function fixingHeads(project, joint) {
+  const part = findPart(project, joint.part);
+  const to = findPart(project, joint.to);
+  const touch = part && to && contact(to, part);
+  if (!touch) return [];
+  return joint.kind === 'pocketScrews' ? pocketPieces(joint, part, to, touch) : headsFor(joint, part, to, touch);
+}
+
+export function piecesInTheWay(project) {
+  const solids = cutParts(project.parts).map((part) => ({ id: part.id, solid: solidOf(part) }));
+  const inTheWay = new Map();
+  for (const joint of jointsOf(project).filter(({ kind }) => FIXING_KINDS.includes(kind))) {
+    const spaces = fixingHeads(project, joint).map((head) => driverSpace(head, DRIVER_ROOM_MM[joint.kind]));
+    const covering = solids.filter(({ id, solid }) => id !== joint.part && id !== joint.to && spaces.some((space) => solidsClash(space, solid)));
+    if (covering.length) inTheWay.set(joint.id, covering.map(({ id }) => id));
+  }
+  return inTheWay;
 }
 
 function hingePieces(project, joint, part, info) {
@@ -2254,17 +2304,17 @@ function platePieces(joint, part, to, touch) {
 const POCKET = { fromEnd: 22, length: 24, width: 10 };
 
 function pocketPieces(joint, part, to, touch) {
-  const axis = thicknessAxis(part);
-  const face = faceOf(joint, part, to, touch);
-  if (!face || !joint.count) return [];
+  const side = fixingSide(joint, part, to, touch);
+  if (!side || !joint.count) return [];
+  const { axis, outward } = side;
   const along = thirdAxis(touch.axis, axis);
   const back = Math.min(POCKET.fromEnd, extents(part)[touch.axis] / 2);
   return spread(joint.count, ...touch.region[along], 25).map((spot) => ({
     type: 'pocket',
     joint: joint.id,
     owner: part.id,
-    centre: at({ [touch.axis]: touch.at + touch.sign * back, [axis]: edgeCoordinate(part, face), [along]: spot }),
-    normal: unit(axis, edgeSign(face)),
+    centre: at({ [touch.axis]: touch.at + touch.sign * back, [axis]: edgeCoordinate(part, `${outward < 0 ? '-' : '+'}${axis}`), [along]: spot }),
+    normal: unit(axis, outward),
     along: unit(touch.axis, -touch.sign),
     length: POCKET.length,
     width: POCKET.width,
@@ -2376,6 +2426,6 @@ export function useDragMode(project, id) {
   return mode === 'move' ? 'none' : mode;
 }
 
-const withoutOpens = ({ buildMoves, ...project }) => JSON.stringify({ ...project, joints: jointsOf(project).map(({ open, ...joint }) => joint) });
+const withoutOpens = ({ buildMoves, aroundScrews, ...project }) => JSON.stringify({ ...project, joints: jointsOf(project).map(({ open, ...joint }) => joint) });
 
 export const sameDesign = (before, after) => withoutOpens(before) === withoutOpens(after);

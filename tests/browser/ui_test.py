@@ -6235,6 +6235,7 @@ try:
             slatted = booklet.locator('#booklet .step').last
             expect(slatted.locator('.step-head li')).to_have_count(1)
             expect(slatted.locator('.step-head li')).to_contain_text(f'Screw the {count} Slat pieces to Side with')
+            expect(slatted.locator('.step-head li')).to_contain_text('from the right through each of them into Side.')
             expect(slatted.locator('.counted-from')).to_have_text('Counted from the bottom')
             assert slatted.locator('tbody td:nth-child(2)').all_inner_texts()[:count] == [f'Slat ({i + 1} of {count})' for i in range(count)], 'the printed rows do not give the short places'
             expect(booklet.locator('#booklet .step').first.locator('.counted-from')).to_have_count(0)
@@ -6258,6 +6259,34 @@ try:
         }''')
         seen_from = booklet.evaluate('[...document.querySelectorAll("#booklet .step")].map((sheet) => [sheet.querySelector(".shot").alt, sheet.querySelector("figcaption")?.textContent ?? null])')
         assert seen_from[0] == ['Step 1: Side, Hidden block', 'Seen from the left'], f'a new piece behind another new piece of its step is not shown from its own side: {seen_from}'
+        long_names = '''({ makePart, legacyPose }, count) => {
+            const post = (i) => makePart({ name: `Neck clamp ${i % 2 ? 'left' : 'right'} upper post number ${i + 1}`, length: 60, width: 40, thickness: 30, pose: legacyPose('yzx'), x: -30, y: 20 + i * 70, z: 100 });
+            const posts = Array.from({ length: count }, (_, i) => post(i));
+            const ledge = makePart({ name: 'Ledge over the first post', length: 300, width: 40, thickness: 18, pose: legacyPose('zyx'), x: 18, y: 30 });
+            return { parts: [makePart({ name: 'Side', length: 900, width: 300, thickness: 18, pose: legacyPose('yzx') }), ...posts, ledge], buildMoves: { [ledge.id]: -5 } };
+        }'''
+        print_design('mm', long_names, 10)
+        heads = booklet.locator('#booklet .step .step-head')
+        assert heads.filter(has_text='from the right through Side.').count() > 0, 'the printed steps do not say which side the screws go in from'
+        covering = 'Ledge over the first post is in the way of these screws. Fit them before Ledge over the first post.'
+        expect(heads.locator('li', has_text=covering)).to_have_count(1)
+        printed = booklet.evaluate('[...document.querySelectorAll("#booklet .step")].map((sheet) => [...sheet.querySelectorAll(".step-head li")].map((line) => line.textContent))')
+        sheets = booklet.locator('#booklet .sheet').count()
+        booklet.emulate_media(media='print')
+        pages = len(re.findall(rb'/Type\s*/Page\b', booklet.pdf(prefer_css_page_size=True)))
+        booklet.emulate_media(media='screen')
+        assert pages == sheets, f'{pages} pages for {sheets} sheets: long screw sentences run a step onto a second page'
+        cards = booklet.evaluate('''() => [...document.querySelectorAll('#steps li button')].map((button) => {
+            button.click();
+            return [...document.querySelectorAll('#step-lines li')].map((line) => line.textContent);
+        })''')
+        assert cards == printed, f'the step cards and the booklet say different things: {cards} against {printed}'
+        booklet.click('#build-reset')
+        expect(booklet.locator('#steps li').last).to_contain_text('Ledge over the first post')
+        assert covering not in ' '.join(booklet.evaluate('''() => [...document.querySelectorAll('#steps li button')].map((button) => {
+            button.click();
+            return document.getElementById('step-lines').innerText;
+        })''')), 'the worked-out order still covers the screws'
         booklet.evaluate('localStorage.clear()')
         booklet.close()
 

@@ -28,7 +28,7 @@ function movesToFile(project, index) {
   const moves = Object.entries(project.buildMoves ?? {})
     .filter(([id, by]) => index.has(id) && by !== 0)
     .map(([id, by]) => ({ part: index.get(id), by }));
-  return moves.length ? { buildMoves: moves } : {};
+  return moves.length ? { buildMoves: moves, ...(project.aroundScrews && { aroundScrews: true }) } : {};
 }
 
 function buildMovesFromFile(raw, parts) {
@@ -86,7 +86,7 @@ export function parseProject(text) {
   const name = typeof data.name === 'string' && data.name.trim() ? data.name.slice(0, 80) : 'Untitled project';
   const cutting = cuttingFromFile(data.cutting);
   const buildMoves = buildMovesFromFile(data.buildMoves, parts);
-  return orderCatches({ name, parts, joints, cutting, ...(Object.keys(buildMoves).length && { buildMoves }) });
+  return orderCatches({ name, parts, joints, cutting, ...(Object.keys(buildMoves).length && { buildMoves, ...(data.aroundScrews === true && { aroundScrews: true }) }) });
 }
 
 const METRIC_SHELF = { sheet: 18, back: 6, depth: 244, width: 800, height: 1000 };
