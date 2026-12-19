@@ -7,47 +7,76 @@ const SKIN_PARTNERS = 2;
 const SKIN_RATIO = 2;
 const nameOf = (part) => part?.name || 'Unnamed';
 const SAME_PLACE_MM = 1;
+const SAME_PLACE_SHARE = 0.03;
 const SAID_ONCE_FROM = 3;
 const SIDES = { x: ['left', 'right'], y: ['lower', 'upper'], z: ['back', 'front'] };
 const COUNTED_FROM = { x: 'left', y: 'bottom', z: 'back' };
 const TELLING_AXES = [['x'], ['y'], ['z'], ['y', 'x'], ['z', 'x'], ['y', 'z'], ['y', 'z', 'x']];
 
 function placeWords(parts) {
-  const middles = new Map(parts.map((part) => [part.id, bounds(part)]));
-  const middle = (part, axis) => (middles.get(part.id).min[axis] + middles.get(part.id).max[axis]) / 2;
+  const boxes = new Map(parts.map((part) => [part.id, bounds(part)]));
+  const middle = (part, axis) => (boxes.get(part.id).min[axis] + boxes.get(part.id).max[axis]) / 2;
+  const sorted = Object.fromEntries(Object.keys(SIDES).map((axis) => [axis, parts.map((part) => middle(part, axis)).sort((a, b) => a - b)]));
+  const widest = Math.max(...Object.values(sorted).map((middles) => middles.at(-1) - middles[0]));
+  return (
+    tellingPlaces(parts, middle, sorted, Math.max(SAME_PLACE_MM, widest * SAME_PLACE_SHARE)) ??
+    tellingPlaces(parts, middle, sorted, SAME_PLACE_MM) ??
+    parts.map((_, index) => ({ full: `${index + 1} of ${parts.length}`, short: `${index + 1} of ${parts.length}`, counted: [] }))
+  );
+}
+
+function tellingPlaces(parts, middle, sorted, samePlace) {
   const words = {};
   const spread = {};
-  for (const axis of ['x', 'y', 'z']) {
-    const levels = [];
-    for (const at of parts.map((part) => middle(part, axis)).sort((a, b) => a - b)) if (!levels.length || at - levels.at(-1) > SAME_PLACE_MM) levels.push(at);
+  for (const axis of Object.keys(SIDES)) {
+    const levels = sorted[axis].filter((at, index, all) => index === 0 || at - all[index - 1] > samePlace);
     spread[axis] = Math.round(levels.at(-1) - levels[0]);
     words[axis] = (part) => {
+      if (levels.length === 1) return null;
       const level = levels.findLastIndex((at) => at <= middle(part, axis));
-      if (levels.length === 1) return '';
-      return levels.length === 2 ? SIDES[axis][level] : `${level + 1} of ${levels.length} from the ${COUNTED_FROM[axis]}`;
+      if (levels.length === 2) return { say: SIDES[axis][level] };
+      return { say: `${level + 1} of ${levels.length}`, from: COUNTED_FROM[axis] };
     };
   }
-  const describe = (axes) => {
-    const said = parts.map((part) => axes.map((axis) => words[axis](part)).filter(Boolean));
-    return said.map((each) => each.join(each.some((word) => word.includes(' of ')) ? ', ' : ' '));
-  };
+  const describe = (axes) =>
+    parts.map((part) => {
+      const said = axes.map((axis) => words[axis](part)).filter(Boolean);
+      const counted = said.filter((word) => word.from).map((word) => word.from);
+      const between = counted.length ? ', ' : ' ';
+      return { full: said.map((word) => (word.from ? `${word.say} from the ${word.from}` : word.say)).join(between), short: said.map((word) => word.say).join(between), counted };
+    });
   const reach = (axes) => axes.reduce((sum, axis) => sum + spread[axis], 0);
-  const telling = [...TELLING_AXES]
+  return [...TELLING_AXES]
     .sort((a, b) => a.length - b.length || reach(b) - reach(a))
     .map(describe)
-    .find((said) => said.every(Boolean) && new Set(said).size === parts.length);
-  return telling ?? parts.map((_, index) => `${index + 1} of ${parts.length}`);
+    .find((places) => places.every((place) => place.full) && new Set(places.map((place) => place.full)).size === parts.length);
 }
 
 function toldApart(parts) {
   const alike = new Map();
   for (const part of parts) alike.set(nameOf(part), [...(alike.get(nameOf(part)) ?? []), part]);
-  const names = new Map();
-  for (const [name, group] of alike) {
-    const places = group.length > 1 ? placeWords(group) : [];
-    group.forEach((part, index) => names.set(part.id, places.length ? `${name} (${places[index]})` : name));
-  }
-  return parts.map((part) => ({ ...part, name: names.get(part.id), sharedName: nameOf(part), alike: alike.get(nameOf(part)).length }));
+  const places = new Map();
+  for (const group of alike.values()) if (group.length > 1) placeWords(group).forEach((place, index) => places.set(group[index].id, place));
+  return parts.map((part) => {
+    const sharedName = nameOf(part);
+    const place = places.get(part.id);
+    return {
+      ...part,
+      name: place ? `${sharedName} (${place.full})` : sharedName,
+      shortName: place ? `${sharedName} (${place.short})` : sharedName,
+      counted: place?.counted ?? [],
+      sharedName,
+      alike: alike.get(sharedName).length,
+    };
+  });
+}
+
+function countedFrom(pieces) {
+  const directions = new Map(pieces.filter((piece) => piece.alike > 1).map((piece) => [piece.sharedName, piece.counted.map((side) => `from the ${side}`).join(', then ')]));
+  const counted = [...directions].filter(([, said]) => said);
+  if (!counted.length) return '';
+  if (new Set(directions.values()).size === 1) return `Counted ${counted[0][1]}`;
+  return counted.map(([name, said]) => `${name} counted ${said}`).join('; ');
 }
 
 function unionFind() {
@@ -421,18 +450,22 @@ function toolsFor(joints) {
 export function buildSteps(project) {
   const { steps, byId, shifts } = stepList(project);
   const allowances = cutAllowances(project);
-  return steps.map((step, index) => ({
-    number: index + 1,
-    adds: step.adds,
-    names: step.adds.map((id) => nameOf(byId.get(id))),
-    shown: step.shown,
-    bench: step.bench,
-    hang: Boolean(step.hang),
-    joints: step.joints.map((joint) => joint.id),
-    lines: instructions(step, byId),
-    pieces: (step.fresh ?? step.adds).map((id) => ({ id, name: nameOf(byId.get(id)), cut: cutSize(byId.get(id), allowances.get(id)), move: shifts.get(id) })),
-    hardware: hardwareList({ ...project, joints: step.joints }),
-    tools: toolsFor(step.joints),
-  }));
+  return steps.map((step, index) => {
+    const pieces = (step.fresh ?? step.adds).map((id) => byId.get(id));
+    return {
+      number: index + 1,
+      adds: step.adds,
+      names: step.adds.map((id) => nameOf(byId.get(id))),
+      shown: step.shown,
+      bench: step.bench,
+      hang: Boolean(step.hang),
+      joints: step.joints.map((joint) => joint.id),
+      lines: instructions(step, byId),
+      pieces: pieces.map((piece) => ({ id: piece.id, name: piece.name, shortName: piece.shortName, cut: cutSize(piece, allowances.get(piece.id)), move: shifts.get(piece.id) })),
+      countedFrom: countedFrom(pieces),
+      hardware: hardwareList({ ...project, joints: step.joints }),
+      tools: toolsFor(step.joints),
+    };
+  });
 }
 

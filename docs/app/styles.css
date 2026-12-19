@@ -699,6 +699,10 @@ body.building :is(.parts .add-shapes, #parts, #parts-note, #parts-empty, #editor
 .sheet .num { text-align: right; white-space: nowrap; }
 .sheet .mono { font-family: var(--mono); white-space: nowrap; }
 .sheet .tick { width: 5mm; font-size: 12pt; line-height: 1; }
+.counted-from { margin: 0; font-size: 9pt; color: #333; }
+.sheet.compact table { font-size: 9pt; }
+.sheet.compact :is(th, td) { padding-block: 0.6mm; }
+.sheet.compact .tick { font-size: 10pt; }
 .shot { display: block; width: 100%; height: auto; max-height: 120mm; object-fit: contain; }
 .cover .shot { max-height: 95mm; }
 .step-head { display: grid; grid-template-columns: auto 1fr; gap: 4mm; align-items: start; border-bottom: 0.5mm solid #000; padding-bottom: 2mm; }

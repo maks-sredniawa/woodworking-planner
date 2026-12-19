@@ -490,13 +490,12 @@ export function createScene(container, { onSelect, onDrag, dragKind }) {
   function probe(ids, target, look) {
     const colours = new Map(ids.map((id, index) => [id, index + 1]));
     const swapped = boards.children.map((mesh) => ({ mesh, material: mesh.material, visible: mesh.visible }));
-    const earlier = boards.children.filter((mesh) => !colours.has(mesh.userData.partId));
     const background = scene.background;
     const shadowsUpdate = renderer.shadowMap.autoUpdate;
     const hidden = [floor, grid, hardware, ...boards.children.flatMap((mesh) => mesh.children)].filter((node) => node?.visible);
     const pixels = new Uint8Array(PROBE.width * PROBE.height * 4);
-    const countPixels = ({ alone }) => {
-      for (const mesh of earlier) mesh.visible = !alone;
+    const countPixels = (only = null) => {
+      for (const { mesh, visible } of swapped) mesh.visible = only === null ? visible : mesh.userData.partId === only;
       renderer.render(scene, camera);
       renderer.readRenderTargetPixels(target, 0, 0, PROBE.width, PROBE.height, pixels);
       const counts = new Array(ids.length).fill(0);
@@ -541,9 +540,8 @@ export function createScene(container, { onSelect, onDrag, dragKind }) {
       const shown = [];
       for (const name of views) {
         frame(box, SHOT_VIEWS[name]);
-        const inPlace = countPixels({ alone: false });
-        const alone = countPixels({ alone: true });
-        shown.push(inPlace.filter((count, piece) => count > 0 && count >= alone[piece] * SEEN_SHARE).length);
+        const inPlace = countPixels();
+        shown.push(ids.filter((id, piece) => inPlace[piece] > 0 && inPlace[piece] >= countPixels(id)[piece] * SEEN_SHARE).length);
         if (shown.at(-1) === ids.length) return name;
       }
       return views[shown.indexOf(Math.max(...shown))];
