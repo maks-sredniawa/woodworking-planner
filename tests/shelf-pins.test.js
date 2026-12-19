@@ -214,7 +214,7 @@ test('Use suggested sizes resets every pin size', () => {
 test('shelf pins are saved and load back; a bad hole depth or a newer file is refused', () => {
   const { project, joint } = pinned();
   const text = serialize(updateJoint(project, joint.id, 'depth', 9.5));
-  assert.match(text, /"version": 15/);
+  assert.match(text, /"version": 16/);
   const loaded = parseProject(text);
   const { id, part, to, ...saved } = loaded.joints[0];
   assert.deepEqual(saved, { kind: 'shelfPins', count: 2, diameter: 5, length: 16, depth: 9.5, gap: 1 });
@@ -226,7 +226,7 @@ test('shelf pins are saved and load back; a bad hole depth or a newer file is re
   for (const gap of [-1, 11, 'wide']) assert.throws(() => parseProject(JSON.stringify({ ...raw, joints: [{ ...raw.joints[0], gap }] })), /Joint 1 has an invalid gap/);
   assert.throws(() => parseProject(JSON.stringify({ ...raw, joints: [{ ...raw.joints[0], depth: 0 }] })), /Joint 1 has an invalid depth/);
   assert.throws(() => parseProject(JSON.stringify({ ...raw, joints: [{ ...raw.joints[0], depth: undefined }] })), /Joint 1 has an invalid depth/);
-  assert.throws(() => parseProject(JSON.stringify({ ...raw, version: 16 })), /newer version/);
+  assert.throws(() => parseProject(JSON.stringify({ ...raw, version: 17 })), /newer version/);
   assert.equal(parseProject(JSON.stringify({ ...raw, version: 10, joints: [] })).parts.length, 2);
 });
 

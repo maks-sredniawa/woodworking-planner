@@ -156,7 +156,7 @@ test('the rating and the weight are saved, at the current format version', () =>
   const { project, runner } = rack();
   const rated = updateJoint(project, runner.id, 'load', 100);
   const text = serialize(rated);
-  assert.match(text, /"version": 15/);
+  assert.match(text, /"version": 16/);
   const data = JSON.parse(text);
   assert.equal(data.joints[0].load, 100);
   assert.equal(data.parts[4].weight, 30);
