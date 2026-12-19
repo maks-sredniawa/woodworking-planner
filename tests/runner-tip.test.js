@@ -132,6 +132,138 @@ test('a part that only rests on another tips over the edge of where they meet', 
   assert.equal(warning(onRails), 'Shelf only rests on other pieces, so pulling Tray out more than 139 mm tips it. Fix Shelf to one of them.');
 });
 
+const BOARD = 680 / 1e9;
+const PINE = 510 / 1e9;
+const TRAY = 446 * 330 * 12 * BOARD;
+const LOAD = 30 + TRAY;
+const LOAD_AT = (30 * 170 + TRAY * 175) / LOAD;
+const BATTENS = 2 * 340 * 45 * 18 * PINE;
+const SHELF = 506 * 340 * 18 * BOARD;
+const CASE = 508 * 340 * 18 * BOARD;
+const FRONT_PINS = 340 - 37;
+const tipsPast = (edge, staying) => Math.floor(edge - LOAD_AT + (staying * (edge - 170)) / LOAD);
+const tipsShelf = (least, held = 'Shelf') => `${held} only sits on its pins, so pulling Tray out more than ${least} mm tips it. Fix ${held} to the back or a side.`;
+const tips = (project) => Number(warning(project).match(/more than (\d+) mm/)[1]);
+
+const onCase = (y = 418) => [
+  flat('Case', 508, 340, 18, { x: 18, y }),
+  ...slotParts({ y }).slice(1),
+];
+const CASE_SLOT = [['Batten left', 'screws', 'Case'], ['Batten right', 'screws', 'Case'], ['Tray', 'runner', 'Case'], ['Box', 'rests', 'Tray']];
+
+test('a case that rests on a pinned shelf: the shelf below tips first, at its pins, and is the one named', () => {
+  const project = build(
+    [upright('Side left', 0), upright('Side right', 526), flat('Shelf', 508, 340, 18, { x: 18, y: 400 }), ...onCase()],
+    [...PINS, ['Case', 'rests', 'Shelf'], ...CASE_SLOT],
+  );
+  assert.equal(tipsPast(340, CASE + BATTENS), 182);
+  assert.equal(tipsPast(FRONT_PINS, SHELF + CASE + BATTENS), 151);
+  assert.equal(warning(project), tipsShelf(151));
+  assert.equal(warning(updateJoint(project, runnerOf(project).id, 'length', 170)), tipsShelf(151));
+  const screwed = { ...project, joints: project.joints.map((joint) => (joint.kind === 'rests' && joint.to === project.parts.find((part) => part.name === 'Shelf').id ? { ...joint, kind: 'screws' } : joint)) };
+  assert.equal(tips(screwed), 151);
+});
+
+test('the case itself is named when it tips before the shelf it rests on', () => {
+  const parts = [upright('Side left', 0), upright('Side right', 526), flat('Shelf', 508, 340, 18, { x: 18, y: 400 }), flat('Plinth', 508, 250, 18, { x: 18, y: 418 }), ...onCase(436)];
+  const project = build(parts, [...PINS, ['Plinth', 'screws', 'Shelf'], ['Case', 'rests', 'Plinth'], ...CASE_SLOT]);
+  assert.equal(tipsPast(250, CASE + BATTENS), 85);
+  assert.equal(warning(project), 'Case only rests on Plinth, so pulling Tray out more than 85 mm tips it. Fix Case to Plinth.');
+});
+
+test('a case across two pinned shelves tips them at their front pins, without the other shelf holding it down', () => {
+  const parts = [
+    upright('Side left', 0),
+    upright('Middle', 263, { length: 418 }),
+    upright('Side right', 526),
+    flat('Shelf A', 245, 340, 18, { x: 18, y: 400 }),
+    flat('Shelf B', 245, 340, 18, { x: 281, y: 400 }),
+    ...onCase(),
+  ];
+  const project = build(parts, [
+    ['Shelf A', 'shelfPins', 'Side left'], ['Shelf A', 'shelfPins', 'Middle'], ['Shelf B', 'shelfPins', 'Middle'], ['Shelf B', 'shelfPins', 'Side right'],
+    ['Case', 'rests', 'Shelf A'], ['Case', 'rests', 'Shelf B'], ...CASE_SLOT,
+  ]);
+  assert.equal(tipsPast(FRONT_PINS, 243 * 340 * 18 * BOARD + CASE + BATTENS), 147);
+  assert.match(warning(project), /^Shelf [AB] only sits on its pins, so pulling Tray out more than 147 mm tips it\./);
+});
+
+test('a drawer inside a drawer tips the pinned shelf under both', () => {
+  const inner = [
+    batten('Slat left', 49, 430),
+    batten('Slat right', 477, 430),
+    flat('Inner', 384.6, 300, 12, { x: 79.7, y: 430, z: 20 }, { reference: true, weight: 30 }),
+  ].map((part) => (part.name.startsWith('Slat') ? { ...part, length: 320, z: 10 } : part));
+  const parts = [upright('Side left', 0), upright('Side right', 526), ...slotParts().slice(0, 4), ...inner];
+  const joined = build(parts, [...PINS, ...SLOT.slice(0, 3), ['Slat left', 'screws', 'Tray'], ['Slat right', 'screws', 'Tray'], ['Inner', 'runner', 'Tray']]);
+  const project = updateJoint(joined, runnerOf(joined, 'Inner').id, 'direction', '+z');
+  const slats = 2 * 320 * 45 * 18 * PINE;
+  const least = Math.floor(303 - 170 + ((SHELF + BATTENS + slats) * 133 + TRAY * 128) / 30);
+  assert.equal(least, 149);
+  assert.equal(warning(project, 'Inner'), 'Shelf only sits on its pins, so pulling Inner out more than 149 mm tips it. Fix Shelf to the back or a side.');
+});
+
+test('a rail the shelf rests against side by side holds nothing up and is not named', () => {
+  const rail = flat('Rail', 544, 40, 18, { x: 0, y: 400, z: 340 });
+  const screwed = [['Rail', 'screws', 'Side left'], ['Rail', 'screws', 'Side right']];
+  for (const pair of [['Shelf', 'rests', 'Rail'], ['Rail', 'rests', 'Shelf']]) {
+    const project = pinned({ extra: [rail], joints: [...screwed, pair] });
+    assert.equal(warning(project), TIPS);
+    assert.equal(warning(updateJoint(project, runnerOf(project).id, 'length', 170)), TIPS);
+  }
+});
+
+test('a shelf held only by pieces beside it has nothing holding it up, which is warned about at any distance', () => {
+  const sides = [upright('Side left', 0), upright('Side right', 526), ...slotParts()];
+  assert.equal(
+    warning(build(sides, [['Shelf', 'rests', 'Side left'], ...SLOT])),
+    'Nothing holds Shelf up: it only rests against Side left, so pulling Tray out can tip it. Fix Shelf to Side left.',
+  );
+  const both = build(sides, [['Shelf', 'rests', 'Side left'], ['Side right', 'rests', 'Shelf'], ...SLOT]);
+  assert.equal(warning(both), 'Nothing holds Shelf up: it only rests against other pieces, so pulling Tray out can tip it. Fix Shelf to one of them.');
+  assert.equal(problemTexts(both, runnerOf(both).id).first, 'Nothing holds Shelf up: it only rests against other pieces, so pulling Tray out can tip it');
+  assert.equal(warning(updateJoint(both, runnerOf(both).id, 'length', 50)), warning(both));
+});
+
+test('a piece held only by what it rests against side by side never holds the shelf down, but counts where it tips it sooner', () => {
+  const anvil = (z) => flat('Anvil', 508, 100, 40, { x: 18, y: 378, z }, { reference: true, weight: 20 });
+  const leaning = (z) => pinned({ extra: [anvil(z)], joints: [['Anvil', 'rests', 'Shelf']] });
+  assert.equal(warning(leaning(-100)), TIPS);
+  const least = Math.floor(FRONT_PINS - LOAD_AT + ((SHELF + BATTENS) * 133 + 20 * (303 - 390)) / LOAD);
+  assert.equal(least, 87);
+  assert.equal(warning(leaning(340)), tipsShelf(87));
+  const behindTray = flat('Anvil', 440, 100, 40, { x: 52, y: 418, z: -90 }, { reference: true, weight: 10 });
+  assert.equal(warning(pinned({ extra: [behindTray], joints: [['Anvil', 'rests', 'Tray']] })), TIPS);
+});
+
+test('with one side panel shallower the shelf tips over the slanted line between the front pins', () => {
+  const uneven = (left, right) => build([upright('Side left', 0, { width: left }), upright('Side right', 526, { width: right }), ...slotParts()], [...PINS, ...SLOT]);
+  const { length, depth } = uneven(340, 200).joints[0];
+  const [leftEnd, rightEnd] = [18 + length - depth, 526];
+  const edge = 303 - ((303 - 163) * (272 - leftEnd)) / (rightEnd - leftEnd);
+  const square = Math.floor(edge - LOAD_AT + ((SHELF + BATTENS) * (edge - 170)) / LOAD);
+  assert.equal(square, 68);
+  assert.equal(warning(uneven(340, 200)), tipsShelf(68));
+  assert.equal(warning(uneven(200, 340)), tipsShelf(68));
+  assert.equal(warning(uneven(340, 340)), TIPS);
+});
+
+test('a shelf pinned on one side only, or on one line of pins, tips at once', () => {
+  const project = build([upright('Side left', 0), ...slotParts()], [PINS[0], ...SLOT]);
+  const tipsAtOnce = 'Shelf only sits on its pins, so pulling Tray out tips it. Fix Shelf to the back or a side.';
+  for (const direction of ['+z', '-z']) assert.equal(warning(updateJoint(project, runnerOf(project).id, 'direction', direction)), tipsAtOnce);
+  const both = pinned();
+  const onePinEach = { ...both, joints: both.joints.map((joint) => (joint.kind === 'shelfPins' ? { ...joint, count: 1 } : joint)) };
+  assert.equal(warning(onePinEach), tipsAtOnce);
+});
+
+test('pulled out at the back, the tray tips the shelf over its back pins', () => {
+  const project = pinned();
+  const least = Math.floor(LOAD_AT - 37 + ((SHELF + BATTENS) * (170 - 37)) / LOAD);
+  assert.equal(least, 143);
+  assert.equal(warning(updateJoint(project, runnerOf(project).id, 'direction', '-z')), tipsShelf(143));
+});
+
 test('sliding sideways is judged against the support on that side', () => {
   const parts = [
     upright('Side left', 0),
@@ -147,6 +279,8 @@ test('sliding sideways is judged against the support on that side', () => {
   assert.equal(warning(sideways(both, '-x')), null);
   const loaded = { ...both, parts: both.parts.map((part) => (part.name === 'Tray' ? { ...part, reference: true, weight: 40 } : part)) };
   assert.match(warning(sideways(loaded, '+x')), /more than 2\d\d mm tips it/);
+  const onePinEach = { ...loaded, joints: loaded.joints.map((joint) => (joint.kind === 'shelfPins' ? { ...joint, count: 1 } : joint)) };
+  for (const direction of ['+x', '-x']) assert.equal(warning(sideways(onePinEach, direction)), warning(sideways(loaded, direction)));
 });
 
 test('a shaped load is weighed at its true centre, not the middle of its box', () => {
