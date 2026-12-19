@@ -7,6 +7,7 @@ import {
   applySuggestedSizes,
   cutAllowances,
   dragMode,
+  pinRow,
   hardwareList,
   hardwarePieces,
   joinParts,
@@ -15,6 +16,7 @@ import {
   moveAssembly,
   movingJoint,
   shelfGap,
+  shelfPinHoles,
   updateJoint,
   worldBounds,
 } from '../docs/app/src/joints.js';
@@ -214,10 +216,10 @@ test('Use suggested sizes resets every pin size', () => {
 test('shelf pins are saved and load back; a bad hole depth or a newer file is refused', () => {
   const { project, joint } = pinned();
   const text = serialize(updateJoint(project, joint.id, 'depth', 9.5));
-  assert.match(text, /"version": 16/);
+  assert.match(text, /"version": 17/);
   const loaded = parseProject(text);
   const { id, part, to, ...saved } = loaded.joints[0];
-  assert.deepEqual(saved, { kind: 'shelfPins', count: 2, diameter: 5, length: 16, depth: 9.5, gap: 1 });
+  assert.deepEqual(saved, { kind: 'shelfPins', count: 2, diameter: 5, length: 16, depth: 9.5, gap: 1, holesAbove: 0, holesBelow: 0 });
   assert.deepEqual([part, to], [loaded.parts[1].id, loaded.parts[0].id]);
   const raw = JSON.parse(text);
   const older = parseProject(JSON.stringify({ ...raw, version: 14, joints: [{ ...raw.joints[0], gap: undefined }] }));
@@ -226,7 +228,7 @@ test('shelf pins are saved and load back; a bad hole depth or a newer file is re
   for (const gap of [-1, 11, 'wide']) assert.throws(() => parseProject(JSON.stringify({ ...raw, joints: [{ ...raw.joints[0], gap }] })), /Joint 1 has an invalid gap/);
   assert.throws(() => parseProject(JSON.stringify({ ...raw, joints: [{ ...raw.joints[0], depth: 0 }] })), /Joint 1 has an invalid depth/);
   assert.throws(() => parseProject(JSON.stringify({ ...raw, joints: [{ ...raw.joints[0], depth: undefined }] })), /Joint 1 has an invalid depth/);
-  assert.throws(() => parseProject(JSON.stringify({ ...raw, version: 17 })), /newer version/);
+  assert.throws(() => parseProject(JSON.stringify({ ...raw, version: 18 })), /newer version/);
   assert.equal(parseProject(JSON.stringify({ ...raw, version: 10, joints: [] })).parts.length, 2);
 });
 
@@ -334,4 +336,61 @@ test('the cutting plan, the totals and a dado at the other end go by the size wi
   assert.equal(cutAllowances(housed, { gaps: false }).get(board.id).length, depth);
   assert.equal(cutAllowances(project, { gaps: false }).has(board.id), false);
   assert.equal(cutAllowances(project, { gaps: false }).get(left.id).cuts, '2 shelf pin holes ⌀5');
+});
+
+const withExtras = (project, above, below) => ({ ...project, joints: project.joints.map((joint) => ({ ...joint, holesAbove: above, holesBelow: below })) });
+const drilled = (project) => hardwarePieces(project).filter((piece) => piece.type === 'hole');
+
+test('extra holes run up and down from the pins every 32 mm, drawn on the side and noted in its cut list row', () => {
+  const { project, left, joint } = pinned();
+  assert.deepEqual([joint.holesAbove, joint.holesBelow, drilled(project).length], [0, 0, 0]);
+  const more = withExtras(project, 3, 2);
+  assert.deepEqual([...new Set(drilled(more).map((hole) => hole.centre[1]))].sort((a, b) => a - b), [333.5, 365.5, 429.5, 461.5, 493.5]);
+  assert.deepEqual([...new Set(drilled(more).map((hole) => hole.centre[2]))], [37, 263]);
+  assert.ok(drilled(more).every((hole) => hole.owner === left.id && hole.centre[0] === 18 && hole.normal[0] === 1));
+  assert.equal(pins(more).length, 2);
+  assert.equal(cutAllowances(more).get(left.id).cuts, '12 shelf pin holes ⌀5');
+  assert.deepEqual(hardwareList(more), hardwareList(project));
+  assert.deepEqual(pinRow(more, more.joints[0]), { depth: 8, like: joint.id, trouble: null, every: 32, holesBelow: { off: 0, through: 0, clash: 0 }, holesAbove: { off: 0, through: 0, clash: 0 } });
+});
+
+test('shelves on one side share a row: a hole at the same place is drilled and counted once', () => {
+  const left = side();
+  const [lower, upper] = [shelf({ name: 'Lower' }), shelf({ name: 'Upper', y: 400 + 4 * 32 })];
+  let project = withParts(left, lower, upper);
+  for (const board of [lower, upper]) project = joinParts(project, 'shelfPins', board.id, left.id).project;
+  const shared = withExtras(project, 5, 5);
+  assert.equal(cutAllowances(shared).get(left.id).cuts, `${2 * (4 + 5 + 5 + 1)} shelf pin holes ⌀5`);
+  assert.equal(shelfPinHoles(shared).length, 30);
+  const offGrid = { ...project, parts: project.parts.map((part) => (part.id === upper.id ? { ...part, y: part.y + 2 } : part)) };
+  const clashing = withExtras(offGrid, 0, 4);
+  assert.deepEqual(pinRow(clashing, clashing.joints[1]).holesBelow, { off: 0, through: 0, clash: 1 });
+});
+
+test('extra holes off the side or nearer its end than twice their diameter are left out', () => {
+  const rowOf = (project) => pinRow(project, project.joints[0]);
+  const low = withExtras(pinned({ y: 100 }).project, 0, 5);
+  assert.deepEqual(rowOf(low).holesBelow, { off: 3, through: 0, clash: 0 });
+  const nearly = (y) => rowOf(withExtras(pinned({ y }).project, 0, 1)).holesBelow.off;
+  assert.deepEqual([nearly(44.5), nearly(44.4)], [0, 1]);
+  const high = withExtras(pinned({ y: 1900 }).project, 5, 0);
+  assert.deepEqual(rowOf(high).holesAbove, { off: 3, through: 0, clash: 0 });
+  const topCorners = { corners: 'cut', cornerTopLeft: true, cornerTopRight: true, cornerBottomLeft: true, cornerBottomRight: true, cutLength: 300, cutWidth: 140 };
+  const offAt1750 = (sideFields) => rowOf(withExtras(pinned({ y: 1750 }, sideFields).project, 6, 0)).holesAbove.off;
+  assert.equal(offAt1750({}), 0);
+  assert.ok(offAt1750(topCorners) > 0);
+});
+
+test('extra holes are whole numbers from 0 to 40, kept by Use suggested sizes and saved with the project', () => {
+  const { project, joint } = pinned();
+  for (const bad of [41, -1, 1.5, '']) assert.equal(updateJoint(project, joint.id, 'holesAbove', bad), null);
+  const set = updateJoint(updateJoint(project, joint.id, 'holesAbove', 6), joint.id, 'holesBelow', 40);
+  const reset = applySuggestedSizes(updateJoint(set, joint.id, 'diameter', 6), joint.id).joints[0];
+  assert.deepEqual([reset.diameter, reset.holesAbove, reset.holesBelow], [5, 6, 40]);
+  const data = JSON.parse(serialize(set));
+  assert.deepEqual([parseProject(JSON.stringify(data)).joints[0].holesAbove, data.joints[0].holesBelow], [6, 40]);
+  const { holesAbove, holesBelow, ...before } = data.joints[0];
+  const older = parseProject(JSON.stringify({ ...data, version: 15, joints: [before] }));
+  assert.deepEqual([older.joints[0].holesAbove, older.joints[0].holesBelow, drilled(older).length], [0, 0, 0]);
+  assert.throws(() => parseProject(JSON.stringify({ ...data, joints: [{ ...before, holesAbove: 41 }] })), /Joint 1 has an invalid holesAbove/);
 });

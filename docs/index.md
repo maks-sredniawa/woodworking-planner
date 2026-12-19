@@ -38,7 +38,7 @@ anything.
   a part sitting in the cut corner of another, or beside a disc, is not a clash, and parts that only
   touch are never flagged.
 - **Join parts like the real thing.** Screw, nail, glue or pocket-screw two parts that touch, rest a
-  shelf on shelf pins, or fix them with an angle bracket, a mending plate or a corner plate. Joined
+  shelf on shelf pins, with rows of extra holes if you want to move it later, or fix them with an angle bracket, a mending plate or a corner plate. Joined
   parts move and turn together.
 - **Cut joints.** House a part in a dado, give it a mortise and tenon, or dowel it. The parts stay
   where they are and the cut list makes them longer or wider by what goes into the joint.
@@ -67,6 +67,8 @@ anything.
 - **Build guide, step by step.** Turn on Build and the app works out how to put it together, like
   flat-pack instructions: one step at a time, with the pieces built so far, this step's new pieces
   outlined, what to do, their cut sizes, the screws, pins and hinges to have ready, and the tools.
+  It starts with what to drill and cut while the pieces still lie flat, such as shelf pin holes,
+  with a dimensioned drawing of each piece.
   Doors and drawers made of several pieces are built on their own first, then fitted. Move a piece
   to an earlier or later step if you would rather build it another way, and print the whole guide
   as a booklet or save it as a PDF.

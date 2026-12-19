@@ -42,7 +42,8 @@ function carcass({ extra = [], shelves = 0, withBack = true } = {}) {
 }
 
 const named = (project, ids) => ids.map((id) => project.parts.find((part) => part.id === id).name);
-const order = (project) => buildSteps(project).map((step) => named(project, step.adds));
+const assembly = (project) => buildSteps(project).filter((step) => !step.prep);
+const order = (project) => assembly(project).map((step) => named(project, step.adds));
 
 test('an empty project has no steps, and a lone piece is one step that lays it down', () => {
   assert.deepEqual(buildSteps({ name: 'Empty', parts: [], joints: [] }), []);
@@ -78,13 +79,13 @@ test('every joint is used in exactly one step, and the steps’ hardware adds up
 
 test('shelves on pins wait until both sides stand, then go in together in one step', () => {
   const { project } = carcass({ shelves: 3, withBack: false });
-  const steps = buildSteps(project);
+  const steps = assembly(project);
   assert.deepEqual(order(project), [['Side left'], ['Bottom', 'Top'], ['Side right'], ['Shelf 1', 'Shelf 2', 'Shelf 3']]);
   assert.deepEqual(steps[3].lines, [
     'Push 2 shelf pins ⌀5 mm into Side left under each of Shelf 1, Shelf 2 and Shelf 3, then set them on the pins.',
     'Push 2 shelf pins ⌀5 mm into Side right under each of Shelf 1, Shelf 2 and Shelf 3, then set them on the pins.',
   ]);
-  assert.ok(steps[3].tools.includes('Drill bit ⌀5 mm with a depth stop at 8 mm'));
+  assert.deepEqual(steps[3].tools, []);
   assert.deepEqual(steps[3].hardware.map((row) => [row.item, row.count]), [['Shelf pin', 12]]);
 });
 
@@ -334,7 +335,7 @@ test('moves are saved with the project at the current format version, only for p
   const later = moved(project, { Top: 1, Bottom: 0 });
   const text = serialize(later);
   const data = JSON.parse(text);
-  assert.equal(data.version, 16);
+  assert.equal(data.version, 17);
   assert.deepEqual(data.buildMoves, [{ part: later.parts.findIndex((part) => part.name === 'Top'), by: 1 }]);
   assert.deepEqual(order(parseProject(text)), order(later));
   assert.equal('buildMoves' in JSON.parse(serialize(project)), false);
@@ -404,7 +405,7 @@ test('pocket screws say which face the pockets are on', () => {
   for (const one of shelves) project = join(project, 'pocketScrews', one, left);
   assert.match(linesOf(project).at(-1), /^Pocket-screw Shelf 1 and Shelf 2 to Side left with 2 pocket screws 4 × 32 each, with the pockets on the bottom face of each of them\.$/);
   const turned = { ...project, joints: project.joints.map((joint, index) => (index ? { ...joint, face: '+y' } : joint)) };
-  assert.deepEqual(linesOf(turned).slice(1).map((line) => line.split(', ')[1]), ['with the pockets on the bottom face of Shelf 1.', 'with the pockets on the top face of Shelf 2.']);
+  assert.deepEqual(linesOf(turned).filter((line) => line.startsWith('Pocket-screw')).map((line) => line.split(', ')[1]), ['with the pockets on the bottom face of Shelf 1.', 'with the pockets on the top face of Shelf 2.']);
 });
 
 function clampedCabinet(fields = {}) {

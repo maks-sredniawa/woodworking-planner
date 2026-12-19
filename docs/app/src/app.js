@@ -42,10 +42,12 @@ import {
   cutAllowances,
   cutJoint,
   dragMode,
+  flatMarks,
   hardwareList,
   hardwarePieces,
   hingeAxis,
   hingeEdges,
+  holeMark,
   joinParts,
   joinedTo,
   joineryXray,
@@ -55,10 +57,13 @@ import {
   jointLimit,
   jointProblem,
   jointRemoval,
+  leastWood,
   moveAssembly,
   movesOn,
   openLimit,
   partRemoval,
+  pinHoleDepth,
+  pinRow,
   placements,
   pocketThicknesses,
   loadReading,
@@ -66,6 +71,7 @@ import {
   removePart,
   sameDesign,
   shelfGap,
+  shelfPinHoles,
   shoulderSizes,
   slideAxis,
   slideDirections,
@@ -81,6 +87,7 @@ import {
 } from './joints.js';
 import { starterProject } from './project.js';
 import { buildSteps, withBuildMoves } from './build.js';
+import { faceDrawing } from './facedrawing.js';
 import { cuttingOf, misfitIds, newCutting, projectPieces } from './cutplan.js';
 import { createPlanView } from './planview.js';
 import { createScene } from './scene.js';
@@ -341,9 +348,11 @@ function currentStep() {
 }
 
 const stepOf = (step) => `Step ${step.number} of ${guideSteps().length}`;
-const stepSay = (step) => (step ? `${stepOf(step)}. ${step.lines.join(' ')}` : 'Nothing to build yet.');
+const stepJobs = (step) => step.prep?.entries.flatMap(({ jobs }) => jobs.map(({ say }) => say)) ?? [];
+const stepSay = (step) => (step ? `${stepOf(step)}. ${[...step.lines, ...stepJobs(step)].join(' ')}` : 'Nothing to build yet.');
 
 function stepTitle(step) {
+  if (step.prep) return 'Prepare the pieces';
   const names = step.names;
   const shown = names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more` : names.join(', ');
   if (step.hang) return `Fit ${shown}`;
@@ -438,7 +447,7 @@ function renderBuild() {
       button.dataset.step = String(index);
       if (index === buildAt) button.setAttribute('aria-current', 'step');
       const items = each.hardware.filter((row) => row.count !== null).reduce((sum, row) => sum + row.count, 0);
-      const sub = [each.bench ? `Built on its own: ${each.bench}` : '', items ? `${items} hardware item${items === 1 ? '' : 's'}` : '']
+      const sub = [each.prep ? `Before assembly · ${each.prep.tally}` : '', each.bench ? `Built on its own: ${each.bench}` : '', items ? `${items} hardware item${items === 1 ? '' : 's'}` : '']
         .filter(Boolean)
         .join(' · ');
       button.append(element('span', 'step-num', String(each.number)), element('span', 'step-title', stepTitle(each)));
@@ -453,6 +462,7 @@ function renderBuild() {
   if (!step) return;
   showText($('step-bench'), benchNote(step));
   $('step-lines').replaceChildren(...step.lines.map((line) => element('li', '', line)));
+  showPreparation(step.prep);
   const byId = new Map(project.parts.map((part) => [part.id, part]));
   const pieceLabels = headings('.step-pieces');
   $('step-piece-rows').replaceChildren(
@@ -481,7 +491,8 @@ function renderBuild() {
     }),
   );
   document.querySelector('.step-pieces').closest('.table-wrap').hidden = !step.pieces.length;
-  $('step-pieces-none').hidden = step.pieces.length > 0;
+  $('step-pieces-title').hidden = $('step-hardware-title').hidden = Boolean(step.prep);
+  $('step-pieces-none').hidden = Boolean(step.prep) || step.pieces.length > 0;
   const hardwareLabels = headings('.step-hardware');
   $('step-hardware-rows').replaceChildren(
     ...step.hardware.map((row) => {
@@ -492,10 +503,76 @@ function renderBuild() {
     }),
   );
   document.querySelector('.step-hardware').closest('.table-wrap').hidden = !step.hardware.length;
-  $('step-hardware-none').hidden = step.hardware.length > 0;
+  $('step-hardware-none').hidden = Boolean(step.prep) || step.hardware.length > 0;
   $('step-tools').replaceChildren(...step.tools.map((tool) => element('li', '', tool)));
   $('step-tools').hidden = !step.tools.length;
   $('step-tools-none').hidden = step.tools.length > 0;
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const FACE_DRAWING = { narrowest: 240, widest: 420, highest: 120 };
+const PRINTED_DRAWING = { alone: { width: 680, most: 130, least: 90 }, paired: { width: 340, most: 80, least: 45 }, pairedFrom: 3 };
+const printedEntries = new WeakMap();
+
+function svgNode(tag, attributes, text = '') {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+  node.textContent = text;
+  return node;
+}
+
+function drawFace(figure, { face, caption }, size) {
+  const { width, height, marks, stretched } = faceDrawing(face, size);
+  const svg = svgNode('svg', { class: 'face-drawing', width, height, viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': `Drawing. ${caption}` });
+  svg.append(...marks.map(({ tag, text, ...attributes }) => svgNode(tag, attributes, text)));
+  figure.replaceChildren(svg, element('figcaption', '', stretched ? `${caption} Not to scale.` : caption));
+}
+
+function prepEntry(entry) {
+  const li = element('li', 'prep-entry');
+  for (const { say, detail } of entry.jobs) li.append(element('p', 'prep-say', say), element('p', 'prep-detail', detail));
+  const figure = element('figure', 'prep-figure');
+  li.append(figure);
+  return { li, figure };
+}
+
+let prepDrawings = [];
+
+function showPreparation(prep) {
+  const shown = (prep?.entries ?? []).map((entry) => ({ entry, ...prepEntry(entry) }));
+  $('step-prep').hidden = !prep;
+  $('step-prep').replaceChildren(...shown.map(({ li }) => li));
+  prepDrawings = shown;
+  drawPreparation();
+}
+
+function drawPreparation() {
+  const room = Math.floor($('step-prep').clientWidth);
+  if (!room) return;
+  const width = Math.max(FACE_DRAWING.narrowest, Math.min(FACE_DRAWING.widest, room));
+  for (const { entry, figure } of prepDrawings) drawFace(figure, entry, { width, most: FACE_DRAWING.highest });
+}
+
+new ResizeObserver(drawPreparation).observe($('step-prep'));
+
+function printedPreparation(prep) {
+  const paired = prep.entries.length >= PRINTED_DRAWING.pairedFrom;
+  const list = element('ol', `prep-sheet${paired ? ' paired' : ''}`);
+  const size = paired ? PRINTED_DRAWING.paired : PRINTED_DRAWING.alone;
+  for (const entry of prep.entries) {
+    const { li, figure } = prepEntry(entry);
+    printedEntries.set(figure, { entry, size });
+    drawFace(figure, entry, size);
+    list.append(li);
+  }
+  return list;
+}
+
+function drawSmaller(sheet) {
+  for (const figure of sheet.querySelectorAll('.prep-figure')) {
+    const { entry, size } = printedEntries.get(figure);
+    drawFace(figure, entry, { width: size.width, most: size.least });
+  }
 }
 
 function moveInBuild(id, by, change) {
@@ -591,7 +668,7 @@ function coverSheet(steps, picture) {
 }
 
 function stepSheet(step, count, picture) {
-  const sheet = element('section', 'sheet step');
+  const sheet = element('section', `sheet step${step.prep ? ' prep' : ''}`);
   const head = element('header', 'step-head');
   const number = element('h2', 'big');
   number.append(element('span', 'vh', 'Step '), String(step.number));
@@ -601,6 +678,7 @@ function stepSheet(step, count, picture) {
   sheet.append(head);
   if (step.bench) sheet.append(element('p', 'bench-note', benchNote(step)));
   sheet.append(shot(picture, `Step ${step.number}: ${stepTitle(step)}`));
+  if (step.prep) sheet.append(printedPreparation(step.prep));
   const columns = element('div', 'step-cols');
   const left = element('div', '');
   const byId = new Map(project.parts.map((part) => [part.id, part]));
@@ -621,7 +699,9 @@ function stepSheet(step, count, picture) {
     list.append(...step.tools.map((tool) => element('li', '', tool)));
     right.append(element('h3', '', 'Tools'), list);
   }
-  columns.append(left, right);
+  if (step.prep) columns.replaceChildren(...right.childNodes);
+  else columns.append(left, right);
+  if (step.prep) columns.className = 'prep-tools';
   sheet.append(columns, element('footer', '', `${project.name} · Step ${step.number} of ${count}`));
   return sheet;
 }
@@ -630,16 +710,18 @@ const MM_PX = 96 / 25.4;
 const PAGE_MARGIN_MM = 12;
 const PAGES = { A4: [210, 297], letter: [215.9, 279.4] };
 const SHOT_LEAST_MM = 55;
+const PREP_SHOT_LEAST_MM = { roomy: 40, compact: 20 };
 const PAGE_SLACK_MM = 2;
 
 function fitPicture(sheet, high) {
   const image = sheet.querySelector('.shot');
+  const least = sheet.classList.contains('prep') ? PREP_SHOT_LEAST_MM[sheet.classList.contains('compact') ? 'compact' : 'roomy'] : SHOT_LEAST_MM;
   image.style.maxHeight = '';
   const over = sheet.getBoundingClientRect().height / MM_PX - (high - PAGE_SLACK_MM);
   if (over <= 0) return true;
   const room = image.getBoundingClientRect().height / MM_PX - over;
-  image.style.maxHeight = `${Math.max(SHOT_LEAST_MM, room)}mm`;
-  return room >= SHOT_LEAST_MM;
+  image.style.maxHeight = `${Math.max(least, room)}mm`;
+  return room >= least;
 }
 
 function fitPictures(paper) {
@@ -651,6 +733,7 @@ function fitPictures(paper) {
     for (const sheet of booklet.querySelectorAll('.step')) {
       if (fitPicture(sheet, high)) continue;
       sheet.classList.add('compact');
+      drawSmaller(sheet);
       fitPicture(sheet, high);
     }
   } finally {
@@ -692,10 +775,19 @@ function stepScene(steps, index) {
   const step = steps[index];
   const done = new Set(steps.slice(0, index + 1).flatMap((each) => each.joints));
   const shown = new Set(step.shown);
-  const fitted = hardwarePieces({ ...project, joints: project.joints.filter((joint) => done.has(joint.id)) });
+  const fitted = hardwarePieces({ ...project, joints: project.joints.filter((joint) => done.has(joint.id) && joint.kind !== 'shelfPins') });
+  const pins = hardwarePieces(project).filter((piece) => piece.type === 'pin' && done.has(piece.joint));
+  const open = shelfPinHoles(project).filter((hole) => hole.extra || !done.has(hole.joint)).map(holeMark);
+  const marks = step.prep ? flatMarks(project) : { hardware: [], xray: [] };
+  const onShown = (pieces) => pieces.filter((piece) => shown.has(piece.owner));
   return {
     parts: project.parts.filter((part) => shown.has(part.id)),
-    extras: { placements: placements(project), hardware: fitted.filter((piece) => shown.has(piece.owner)), build: { fresh: step.adds } },
+    extras: {
+      placements: placements(project),
+      hardware: onShown([...fitted, ...pins, ...open, ...marks.hardware]),
+      xray: onShown(marks.xray),
+      build: { fresh: step.prep ? step.shown : step.adds },
+    },
   };
 }
 
@@ -1040,7 +1132,6 @@ function woodCountText(parts) {
   return `${total} (${kinds.join(', ')})`;
 }
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
 
 function outlinePath(part, { width, height, smallest }) {
   const { points, holes } = outline(part);
@@ -1119,6 +1210,8 @@ const PIN_WARNINGS = [
   [/leaves nothing to cut/, 'Gap too big for the piece'],
   [/^Only a board/, 'Gap needs a board'],
   [/^The pins/, 'Shelf pins too thick'],
+  [/^The holes come within/, 'Pin holes too close together'],
+  [/^The holes \(.*\) meet/, 'Pin holes meet through the piece'],
   [/^The holes/, 'Pin holes too deep'],
   [/./, 'Joint doesn’t suit how the pieces meet'],
 ];
@@ -1653,6 +1746,33 @@ function gapHelp(joint) {
   return `${partName(joint.part)} is cut ${lenUnit(taken.gap)} ${less} here${why}. It is drawn without the gap.`;
 }
 
+const holesHelp = (joint) => [sharedDepthHelp(joint), extraHolesHelp(joint)].filter(Boolean).join(' ');
+
+function sharedDepthHelp(joint) {
+  const row = pinRow(project, joint);
+  if (!row || row.depth === joint.depth) return '';
+  const like = partName(project.joints.find(({ id }) => id === row.like).part);
+  return `The holes are drilled ${lenUnit(row.depth)} deep here, not ${lenUnit(joint.depth)}: they share rows with the holes for ${like}, so one depth has to fit both. The pins stand out ${lenUnit(joint.length - row.depth)}.`;
+}
+
+function extraHolesHelp(joint) {
+  const row = pinRow(project, joint);
+  if (!row || !(joint.holesAbove || joint.holesBelow)) return '';
+  const side = partName(joint.to);
+  const leftOut = [['holesAbove', 'above'], ['holesBelow', 'below']].flatMap(([field, where]) =>
+    [
+      [row[field].off, `would be off ${side} or too near its end`],
+      [row[field].through, `would leave less than ${leastWood()} of wood before the other face of ${side}, or before a hole or cut in it`],
+      [row[field].clash, `would come within ${leastWood()} of another hole or cut in ${side}`],
+    ]
+      .filter(([count]) => count)
+      .map(([count, why]) => `${count} of the ${joint[field]} extra ${joint[field] === 1 ? 'hole' : 'holes'} ${where} ${count === 1 ? 'is' : 'are'} left out: ${count === 1 ? 'it' : 'they'} ${why}.`),
+  );
+  const uneven = project.joints.find((other) => other.kind === 'shelfPins' && other.part === joint.part && (other.holesAbove !== joint.holesAbove || other.holesBelow !== joint.holesBelow));
+  const match = uneven ? [`Set the same on ${partName(uneven.to)}, so ${partName(joint.part)} stays level when you move it.`] : [];
+  return [`Extra holes every ${lenUnit(row.every)} in each row, so ${partName(joint.part)} can be moved up or down.`, ...leftOut, ...match].join(' ');
+}
+
 function tenonHelp(joint) {
   const cut = cutJoint(project, joint);
   const shoulders = shoulderSizes(project, joint);
@@ -1701,7 +1821,9 @@ const JOINT_FORMS = {
   shelfPins: [
     { group: 'trio', fields: [['count', 'Pins', 'count'], ['diameter', 'Diameter (mm)', 'length'], ['length', 'Length (mm)', 'length']] },
     { group: 'duo', fields: [['depth', 'Hole depth (mm)', 'length'], ['gap', 'Gap at this end (mm)', 'length']] },
-    { live: gapHelp },
+    { group: 'duo', fields: [['holesAbove', 'Extra holes above', 'whole'], ['holesBelow', 'Extra holes below', 'whole']] },
+    { live: gapHelp, describes: ['gap'] },
+    { live: holesHelp, describes: ['holesAbove', 'holesBelow'], status: true },
   ],
   mendingPlate: [
     { group: 'trio', fields: [['count', 'Plates', 'count'], ['length', 'Length (mm)', 'length'], ['width', 'Width (mm)', 'length']] },
@@ -1822,6 +1944,11 @@ function jointTitle(joint, part) {
   return `${JOINT_KINDS[joint.kind]} · to ${other}`;
 }
 
+function extraHolesText({ holesAbove, holesBelow }) {
+  const said = [[holesAbove, 'above'], [holesBelow, 'below']].filter(([count]) => count).map(([count, where]) => `${count} ${where}`);
+  return said.length ? ` · extra holes ${said.join(', ')}` : '';
+}
+
 function jointSummary(joint) {
   const glued = joint.glued ? ' · glued' : '';
   if (joint.kind === 'screws') return `${joint.count} × ${screwSize(joint.diameter, joint.length)}${glued}`;
@@ -1833,7 +1960,7 @@ function jointSummary(joint) {
     return `${chain([length, joint.thickness, joint.width])} ${joint.through ? 'through tenon' : 'tenon'}${glued}`;
   }
   if (joint.kind === 'dowels') return `${joint.count} × ⌀${chain([joint.diameter, joint.length])}${glued}`;
-  if (joint.kind === 'shelfPins') return `${joint.count} × ⌀${chain([joint.diameter, joint.length])} · holes ${len(joint.depth)} deep${joint.gap ? ` · gap ${len(joint.gap)}` : ''}`;
+  if (joint.kind === 'shelfPins') return `${joint.count} × ⌀${chain([joint.diameter, joint.length])} · holes ${len(pinHoleDepth(project, joint))} deep${joint.gap ? ` · gap ${len(joint.gap)}` : ''}${extraHolesText(joint)}`;
   if (joint.kind === 'magnet') return `${joint.count} × ${massText(joint.force)}`;
   const face = faceWord(joint);
   if (joint.kind === 'mendingPlate') return `${joint.count} × ${chain([joint.length, joint.width])}${face ? ` · ${face} face` : ''}${glued}`;
@@ -1935,9 +2062,10 @@ function swingControls(joint) {
 
 function jointHelp(joint, row, body) {
   const help = element('p', 'help', row.help);
-  const input = row.describes && body.querySelector(`[data-jf="${row.describes}"]`);
-  if (input) {
-    help.id = `joint-help-${joint.id}-${row.describes}`;
+  for (const field of [row.describes ?? []].flat()) {
+    const input = body.querySelector(`[data-jf="${field}"]`);
+    if (!input) continue;
+    help.id ||= `joint-help-${joint.id}-${field}`;
     input.dataset.help = help.id;
     input.setAttribute('aria-describedby', help.id);
   }
@@ -1961,6 +2089,7 @@ function jointBody(joint) {
     if (row.live) {
       const live = jointHelp(joint, row, body);
       live.dataset.live = '';
+      if (row.status) live.setAttribute('role', 'status');
       body.append(live);
       continue;
     }
@@ -2077,8 +2206,8 @@ function showJointValue(control, joint) {
 }
 
 function fillCardHelp(card, joint) {
-  const live = card.querySelector('[data-live]');
-  if (live) showText(live, JOINT_FORMS[joint.kind].find((row) => row.live).live(joint));
+  const rows = JOINT_FORMS[joint.kind].filter((row) => row.live);
+  card.querySelectorAll('[data-live]').forEach((live, i) => (rows[i].status ? writeStatus : showText)(live, rows[i].live(joint)));
 }
 
 function fillCardStop(card, joint) {

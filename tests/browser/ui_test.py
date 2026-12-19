@@ -28,8 +28,12 @@ MISALIGNED_JOINT_FIELDS = '''[...document.querySelectorAll("details.joint[open] 
 
 
 def laid_out_box(locator):
-    locator.wait_for()
-    return locator.bounding_box()
+    for _ in range(20):
+        locator.wait_for()
+        box = locator.bounding_box()
+        if box:
+            return box
+    raise AssertionError(f'{locator} is redrawn every time it is measured')
 
 
 CORNERS_OUTSIDE = '''(() => {
@@ -1354,7 +1358,7 @@ try:
             framed.click('#save-file')
         saved = HERE / 'framed.json'
         download.value.save_as(saved)
-        assert json.loads(saved.read_text())['version'] == 16
+        assert json.loads(saved.read_text())['version'] == 17
         framed.click('#new-project')
         framed.set_input_files('#file-input', str(saved))
         saved.unlink()
@@ -1858,6 +1862,28 @@ try:
         expect(pinned.locator('#parts li').filter(has=pinned.locator('.nm', has_text=re.compile('^Side$'))).locator('.warn')).to_have_text('Shelf pins too thick')
         pin_card.locator('[data-jf-act=suggest]').click()
         expect(pin_card.locator('.joint-body > .warn')).to_be_empty()
+        pin_card.locator('[data-jf=holesAbove]').fill('6')
+        pin_card.locator('[data-jf=holesBelow]').fill('2')
+        expect(pin_card.locator('summary .dim')).to_have_text('2 × ⌀5 × 16 · holes 8 deep · gap 1 · extra holes 6 above, 2 below')
+        holes_help = pin_card.locator('.help[data-live][role=status]')
+        expect(holes_help).to_have_text('Extra holes every 32 mm in each row, so Shelf can be moved up or down.')
+        for field in ['holesAbove', 'holesBelow']:
+            assert pin_card.locator(f'[data-jf={field}]').get_attribute('aria-describedby') == holes_help.get_attribute('id'), f'{field} is not described by the help about its holes'
+        assert pin_card.locator('[data-jf=gap]').get_attribute('aria-describedby') == pin_card.locator('.help[data-live]:not([role=status])').get_attribute('id')
+        expect(pinned.locator('#cut-rows tr', has_text='Side').locator('.shape-note')).to_have_text('18 shelf pin holes ⌀5')
+        assert hardware_rows() == ['2 × | Shelf pin | ⌀5 × 16 | Shelf – Side'], hardware_rows()
+        assert sum(piece['type'] == 'hole' for piece in pinned.evaluate('woodworkingPlanner.drawn().hardware')) == 16, 'the extra holes are not drawn on the side'
+        holes_help.evaluate(WATCH_NOTE)
+        pin_card.locator('[data-jf=holesBelow]').fill('3')
+        expect(pinned.locator('#cut-rows tr', has_text='Side').locator('.shape-note')).to_have_text('20 shelf pin holes ⌀5')
+        assert pinned.evaluate('noteSeen') == [], 'the help about the holes is read again although it did not change'
+        pin_card.locator('[data-jf=holesBelow]').fill('20')
+        expect(holes_help).to_contain_text('8 of the 20 extra holes below are left out: they would be off Side or too near its end.')
+        assert len(pinned.evaluate('noteSeen')) == 1, 'the left-out holes are not announced once'
+        pin_card.locator('[data-jf=holesBelow]').fill('41')
+        expect(pin_card.locator('.joint-error')).to_have_text('Enter a whole number from 0 to 40.')
+        misaligned = pinned.evaluate(MISALIGNED_JOINT_FIELDS)
+        assert not misaligned, f'the extra holes fields do not line up: {misaligned}'
         pinned.evaluate('localStorage.clear()')
         pinned.close()
 
@@ -1887,7 +1913,7 @@ try:
                                  ('Edge shelf', ['Edge shelf is cut 1 mm narrower here so it goes in between the sides. It is drawn without the gap.'], '300 × 399 × 18'),
                                  ('Leg shelf', ['Leg shelf is cut 2 mm shorter here, once for the 2 pieces that hold this end: the largest of their gaps. It is drawn without the gap.'] * 2, '762 × 300 × 18')]:
             pick(gapped, name)
-            expect(gapped.locator('#joints details.joint .help[data-live]')).to_have_text(helps)
+            expect(gapped.locator('#joints details.joint .help[data-live]:not([role=status])')).to_have_text(helps)
             expect(gapped.locator('#cut-from')).to_contain_text(cut)
         gapped.evaluate('localStorage.clear()')
         gapped.close()
@@ -2659,7 +2685,7 @@ try:
         download.value.save_as(planned)
         saved_plan = json.loads(planned.read_text())
         planned.unlink()
-        assert saved_plan['version'] == 16 and saved_plan['cutting']['kerf'] == 0, saved_plan.get('cutting')
+        assert saved_plan['version'] == 17 and saved_plan['cutting']['kerf'] == 0, saved_plan.get('cutting')
         assert all('grain' in part for part in saved_plan['parts'])
         planner.click('#view-list')
         expect(planner.locator('#plan')).to_be_hidden()
@@ -2799,7 +2825,7 @@ try:
         download.value.save_as(listed_file)
         listed = json.loads(listed_file.read_text())
         listed_file.unlink()
-        assert listed['version'] == 16 and listed['cutting']['stock']['pine:18'] == [
+        assert listed['version'] == 17 and listed['cutting']['stock']['pine:18'] == [
             {'length': 3000, 'width': 194, 'own': False}, {'length': 2000, 'width': 400, 'own': False},
             {'length': 2400, 'width': 94, 'own': False}, {'length': 2500, 'width': 194, 'own': True}], listed['cutting']
         stocked.reload()
@@ -6035,14 +6061,27 @@ try:
         assert count >= 3, f'the example bookshelf has only {count} build steps'
         expect(guide.locator('#part-count')).to_have_text(str(count))
         expect(guide.locator('#editor-title')).to_have_text(f'Step 1 of {count}')
-        expect(guide.locator('#step-lines li >> nth=0')).to_have_text(re.compile(r'^Lay .+ on a flat, clean surface\.$'))
         expect(guide.locator('#step-prev')).to_have_attribute('aria-disabled', 'true')
-        first = guide.evaluate('woodworkingPlanner.drawn().pieces')
-        assert len(first) == 1 and first[0]['fresh'], f'step 1 does not show only its one highlighted piece: {first}'
+        expect(guide.locator('#steps li >> nth=0')).to_contain_text('Prepare the pieces')
+        expect(guide.locator('#steps li >> nth=0 >> .step-sub')).to_have_text('Before assembly · 8 holes')
+        expect(guide.locator('#step-lines li')).to_have_text('Drill these while the pieces lie flat.')
+        expect(guide.locator('.prep-say')).to_have_text(re.compile(r'^Drill 4 shelf pin holes ⌀5 mm, 8 mm deep, in the inside face of '))
+        expect(guide.locator('#step-tools li')).to_have_text(['Drill/driver', 'Drill bit ⌀5 mm with a depth stop at 8 mm'])
+        for hidden in ['#step-pieces-title', '#step-pieces-none', '#step-hardware-title', '#step-hardware-none', '.step-pieces', '.step-hardware']:
+            expect(guide.locator(hidden)).to_be_hidden()
+        prepared = guide.evaluate('woodworkingPlanner.drawn()')
+        assert len(prepared['pieces']) == 2 and all(piece['fresh'] for piece in prepared['pieces']), f'the preparation step does not show the two sides it drills: {prepared}'
+        assert [piece['type'] for piece in prepared['hardware']] == ['hole'] * 8, f'the preparation step does not show its holes, or shows hardware: {prepared}'
         guide.click('#step-next')
         expect(guide.locator('#editor-title')).to_have_text(f'Step 2 of {count}')
+        expect(guide.locator('#step-prep')).to_be_hidden()
+        expect(guide.locator('#step-lines li >> nth=0')).to_have_text(re.compile(r'^Lay .+ on a flat, clean surface\.$'))
+        first = guide.evaluate('woodworkingPlanner.drawn().pieces')
+        assert len(first) == 1 and first[0]['fresh'], f'the first assembly step does not show only its one highlighted piece: {first}'
+        guide.click('#step-next')
+        expect(guide.locator('#editor-title')).to_have_text(f'Step 3 of {count}')
         second = guide.evaluate('woodworkingPlanner.drawn().pieces')
-        assert any(piece['earlier'] for piece in second) and any(piece['fresh'] for piece in second), f'step 2 does not dim step 1 and highlight its new pieces: {second}'
+        assert any(piece['earlier'] for piece in second) and any(piece['fresh'] for piece in second), f'step 3 does not dim step 2 and highlight its new pieces: {second}'
         expect(guide.locator('#step-hardware-rows tr').first).to_be_visible()
         expect(guide.locator('#step-tools li').first).to_be_visible()
         guide.focus('#viewport canvas')
@@ -6090,14 +6129,14 @@ try:
         fresh = guide.evaluate(all_cards)
         assert switched != in_mm and switched == fresh, f'build steps keep the old units after switching to inches: {switched} against {fresh}'
         guide.select_option('#units', 'mm')
-        guide.click('#steps li >> nth=1 >> button')
-        expect(guide.locator('#editor-title')).to_have_text(f'Step 2 of {count}')
+        guide.click('#steps li >> nth=2 >> button')
+        expect(guide.locator('#editor-title')).to_have_text(f'Step 3 of {count}')
         expect(guide.locator('#build-reset')).to_be_hidden()
         moving = guide.locator('#step-piece-rows tr >> nth=0 >> td >> nth=0').inner_text().split('\n')[0]
         expect(guide.locator('#step-piece-rows button[data-move="-1"] >> nth=0')).to_be_enabled()
         guide.locator('#step-piece-rows button[data-move="1"] >> nth=0').click()
-        expect(guide.locator('#editor-title')).to_have_text(f'Step 3 of {count}')
-        expect(guide.locator('#view-note')).to_have_text(f'{moving} is now in step 3 of {count}.')
+        expect(guide.locator('#editor-title')).to_have_text(f'Step 4 of {count}')
+        expect(guide.locator('#view-note')).to_have_text(f'{moving} is now in step 4 of {count}.')
         assert guide.evaluate('document.activeElement.dataset.move') == '1', 'focus does not follow the moved piece'
         expect(guide.locator('#build-reset')).to_be_visible()
         assert len(guide.evaluate('JSON.parse(localStorage.getItem("woodworking-planner:project")).buildMoves')) == 1
@@ -6108,17 +6147,17 @@ try:
         guide.click('#build-reset')
         expect(guide.locator('#build-reset')).to_be_hidden()
         assert 'buildMoves' not in guide.evaluate('JSON.parse(localStorage.getItem("woodworking-planner:project"))')
-        guide.click('#steps li >> nth=0 >> button')
+        guide.click('#steps li >> nth=1 >> button')
         lone = guide.locator('#step-piece-rows button[data-move="1"] >> nth=0').get_attribute('data-piece')
         guide.locator('#step-piece-rows button[data-move="1"] >> nth=0').click()
         expect(guide.locator('#steps li')).to_have_count(count - 1)
-        expect(guide.locator('#editor-title')).to_have_text(f'Step 1 of {count - 1}')
+        expect(guide.locator('#editor-title')).to_have_text(f'Step 2 of {count - 1}')
         earlier = guide.locator('#step-piece-rows button[data-move="-1"]')
         joined = guide.evaluate('(id) => [...document.querySelectorAll(\'#step-piece-rows button[data-move="-1"]\')].map((button) => [button.dataset.piece === id, button.disabled])', lone)
         assert joined.count([True, False]) == 1 and all(off for own, off in joined if not own), f'Earlier step in the first visible step does not match the steps on screen: {joined}'
         earlier.and_(guide.locator(f'[data-piece="{lone}"]')).click()
         expect(guide.locator('#steps li')).to_have_count(count)
-        expect(guide.locator('#editor-title')).to_have_text(f'Step 1 of {count}')
+        expect(guide.locator('#editor-title')).to_have_text(f'Step 2 of {count}')
         expect(guide.locator('#build-reset')).to_be_hidden()
         guide.evaluate('''async (id) => {
             const { serialize } = await import('./src/project.js');
@@ -6337,6 +6376,103 @@ try:
         })''')), 'the worked-out order still covers the screws'
         booklet.evaluate('localStorage.clear()')
         booklet.close()
+
+        make_prepared = '''async ([kind, inches]) => {
+            const { makePart, legacyPose } = await import('./src/model.js');
+            const { joinParts } = await import('./src/joints.js');
+            const { serialize } = await import('./src/project.js');
+            const size = (mm, inch) => (inches ? Math.round(inch * 25.4 * 1e5) / 1e5 : mm);
+            const parts = [], pairs = [];
+            const add = (fields) => parts[parts.push(makePart(fields)) - 1];
+            const sheet = size(18, 0.75);
+            if (kind === 'table') {
+                const [high, leg, rail, thick] = [size(720, 28), size(45, 1.75), size(90, 3.5), size(22, 0.875)];
+                const [wide, deep, inset] = [size(1000, 40), size(600, 24), size(10, 0.375)];
+                const legs = [[0, 0], [wide - leg, 0], [0, deep - leg], [wide - leg, deep - leg]].map(([x, z]) => add({ name: 'Leg', length: high, width: leg, thickness: leg, pose: legacyPose('yzx'), x, z }));
+                const long = (name, z) => add({ name, length: wide - 2 * leg, width: rail, thickness: thick, pose: legacyPose('xyz'), x: leg, y: high - rail, z });
+                const short = (name, x) => add({ name, length: deep - 2 * leg, width: rail, thickness: thick, pose: legacyPose('zyx'), x, y: high - rail, z: leg });
+                const rails = [[long('Rail back', inset), 0, 1], [long('Rail front', deep - inset - thick), 2, 3], [short('Rail left', inset), 0, 2], [short('Rail right', wide - inset - thick), 1, 3]];
+                for (const [piece, a, b] of rails) pairs.push(['tenon', piece, legs[a]], ['tenon', piece, legs[b]]);
+            } else if (kind === 'divider') {
+                const [high, long, deep, narrow] = [size(1600, 63), size(510, 20), size(340, 13.5), size(200, 8)];
+                const uprights = ['Left', 'Divider', 'Right'].map((name, i) => add({ name, length: high, width: deep, thickness: sheet, pose: legacyPose('yzx'), x: i * (long + sheet) }));
+                const board = (name, bay, y, width, z = 0) => ['shelfPins', add({ name, length: long, width, thickness: sheet, pose: legacyPose('xzy'), x: sheet + bay * (long + sheet), y, z }), bay];
+                const boards = [board('Deep shelf', 0, size(400, 16), deep), board('Back shelf', 0, size(720, 28.5), narrow), board('Front shelf', 1, size(400, 16), narrow, deep - narrow), board('Top shelf', 1, size(1000, 41), deep)];
+                for (const [joint, piece, bay] of boards) pairs.push([joint, piece, uprights[bay]], [joint, piece, uprights[bay + 1]]);
+            } else {
+                const [high, wide, deep] = kind === 'shelf' ? [size(1600, 63), size(546, 21.5), size(340, 13.5)] : [size(800, 32), size(600, 24), size(300, 12)];
+                const sides = [['Side left', 0], ['Side right', wide - sheet]].map(([name, x]) => add({ name, length: high, width: deep, thickness: sheet, pose: legacyPose('yzx'), x }));
+                const board = (name, y) => add({ name, length: wide - 2 * sheet, width: deep, thickness: sheet, pose: legacyPose('xzy'), x: sheet, y });
+                const boards = kind === 'shelf'
+                    ? [352, 576, 800, 1024, 1248].map((y, i) => ['shelfPins', board(`Shelf ${i + 1}`, size(y, 14 + i * 8.75))])
+                    : [['dado', board('Bottom', 0)], ['dowels', board('Top', high - sheet)], ['shelfPins', board('Shelf 1', size(250, 10))], ['shelfPins', board('Shelf 2', size(450, 18))], ['pocketScrews', board('Shelf 3', size(610, 24))]];
+                for (const [joint, piece] of boards) for (const side of sides) pairs.push([joint, piece, side]);
+            }
+            let project = { name: 'Prepared', parts, joints: [] };
+            for (const [joint, piece, to] of pairs) {
+                const result = joinParts(project, joint, piece.id, to.id);
+                if (result.error) throw new Error(result.error);
+                project = result.project;
+            }
+            if (kind === 'shelf' || kind === 'divider') project = { ...project, joints: project.joints.map((joint) => ({ ...joint, holesAbove: kind === 'shelf' ? 6 : 8 })) };
+            localStorage.setItem('woodworking-planner:project', serialize(project));
+        }'''
+        drawing_faults = '''() => {
+            const faults = [];
+            for (const svg of document.querySelectorAll('#step-prep svg, #booklet svg.face-drawing')) {
+                const box = svg.getBoundingClientRect(), room = svg.parentElement.getBoundingClientRect();
+                if (box.width > room.width + 1) faults.push(`a drawing ${box.width} wide in ${room.width}`);
+                const texts = [...svg.querySelectorAll('text')].map((text) => [text.textContent, text.getBoundingClientRect()]);
+                for (const [said, at] of texts) if (at.left < box.left - 1 || at.right > box.right + 1 || at.top < box.top - 1 || at.bottom > box.bottom + 1) faults.push(`${said} sticks out of its drawing`);
+                texts.forEach(([said, a], i) => texts.slice(i + 1).forEach(([other, b]) => {
+                    if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 3 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 3) faults.push(`${said} runs into ${other}`);
+                }));
+                for (const text of svg.querySelectorAll('text')) if (parseFloat(getComputedStyle(text).fontSize) < 11) faults.push(`${text.textContent} is under 11 px`);
+            }
+            return faults;
+        }'''
+        entries = {'shelf': 1, 'cabinet': 3, 'table': 6, 'divider': 2}
+        for units in ['mm', 'in16']:
+            for kind in entries:
+                for width, scheme in [(1280, 'light'), (360, 'dark'), (1280, 'dark'), (360, 'light')]:
+                    prep = browser.new_page(locale='en-GB', viewport={'width': width, 'height': 800}, color_scheme=scheme)
+                    prep.on('console', lambda m: m.type == 'error' and errors.append(m.text))
+                    prep.on('pageerror', lambda e: errors.append(str(e)))
+                    prep.goto(URL)
+                    prep.evaluate(make_prepared, [kind, units != 'mm'])
+                    prep.evaluate('(units) => localStorage.setItem("woodworking-planner:units", units)', units)
+                    prep.reload()
+                    prep.evaluate('document.getElementById("build").click()')
+                    if width == 360:
+                        prep.click('.tabs [data-tab=edit]')
+                    where = f'{kind} in {units} at {width} px, {scheme}'
+                    expect(prep.locator('#step-prep .prep-entry svg')).to_have_count(entries[kind])
+                    if kind == 'divider':
+                        expect(prep.locator('#step-prep figcaption')).to_have_text([
+                            re.compile(r'^Left, inside face\. The left face of Divider is its mirror image\.'),
+                            re.compile(r'^Divider, right face\. The inside face of Right is its mirror image\.')])
+                    faults = prep.evaluate(drawing_faults)
+                    assert not faults, f'{where}: {faults}'
+                    assert prep.evaluate('document.documentElement.scrollWidth') <= width, f'{where}: the preparation step scrolls sideways'
+                    hole = prep.evaluate('getComputedStyle(document.querySelector("#step-prep .hole, #step-prep .recess")).color')
+                    assert hole == prep.evaluate('getComputedStyle(document.body).color'), f'{where}: the drawing does not follow the theme'
+                    if width == 1280 and scheme == 'dark':
+                        prep.evaluate('() => { window.print = () => { window.printed = (window.printed ?? 0) + 1; }; }')
+                        prep.click('#build-print')
+                        prep.wait_for_function('window.printed === 1')
+                        expect(prep.locator('#booklet .prep-entry svg')).to_have_count(entries[kind])
+                        expect(prep.locator('#booklet .step >> nth=0 >> footer')).to_have_text(re.compile(r'^Prepared · Step 1 of \d+$'))
+                        prep.emulate_media(media='print', color_scheme='dark')
+                        faults = prep.evaluate(drawing_faults)
+                        assert not faults, f'{where}, printed: {faults}'
+                        ink = prep.evaluate('[...document.querySelectorAll("#booklet .face")].map((face) => [getComputedStyle(face).fill, getComputedStyle(face).stroke])')
+                        assert ink == [['rgb(255, 255, 255)', 'rgb(0, 0, 0)']] * entries[kind], f'{where}: a printed drawing is not black on white: {ink}'
+                        prep.evaluate('document.querySelector("#booklet .cover").remove()')
+                        sheets = prep.locator('#booklet .sheet').count()
+                        pages = len(re.findall(rb'/Type\s*/Page\b', prep.pdf(prefer_css_page_size=True)))
+                        assert pages == sheets, f'{where}: {pages} pages for {sheets} steps'
+                    prep.evaluate('localStorage.clear()')
+                    prep.close()
 
         handy = browser.new_page(locale='en-GB', viewport={'width': 360, 'height': 760}, has_touch=True)
         handy.on('console', lambda m: m.type == 'error' and errors.append(m.text))

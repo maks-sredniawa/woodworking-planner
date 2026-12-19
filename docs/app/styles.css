@@ -483,7 +483,7 @@ main {
 .stock-row button, .stock-add { height: 34px; }
 .stock-add { justify-self: start; }
 .stock-warnings { display: grid; gap: 4px; }
-.stock-warnings:empty, .joint-body > .warn:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.stock-warnings:empty, .joint-body > :is(.warn, .help[role=status]):empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .stock-warnings .warn { margin: 0; }
 .stock-diagrams { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .stock-diagrams:empty { display: none; }
@@ -528,6 +528,27 @@ body.building :is(.parts .add-shapes, #parts, #parts-note, #parts-empty, #editor
 .step-wood { display: block; font-weight: 400; font-size: 12px; color: var(--muted); }
 .step-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .step-acts button { height: 26px; padding: 0 8px; font-size: 12px; font-weight: 400; }
+#step-prep { margin: 0; padding: 0; list-style: none; }
+.prep-entry { padding: 12px 0; }
+.prep-entry + .prep-entry { border-top: 1px solid var(--line); }
+.prep-entry p { margin: 0; overflow-wrap: anywhere; }
+.prep-say { font-size: 14px; font-weight: 600; }
+.prep-detail { margin-top: 4px; font-size: 13px; }
+.prep-detail + .prep-say { margin-top: 10px; }
+.prep-figure { margin: 10px 0 0; }
+.prep-figure figcaption { margin-top: 4px; font-size: 12px; color: var(--muted); }
+.face-drawing { display: block; max-width: 100%; height: auto; overflow: visible; }
+.face-drawing .face { fill: var(--panel-2); stroke: var(--field-line); stroke-width: 1.5; fill-rule: evenodd; }
+.face-drawing .blank { fill: none; stroke: var(--field-line); stroke-dasharray: 4 3; }
+.face-drawing .tick { stroke: var(--field-line); }
+.face-drawing .hole { fill: var(--text); }
+.face-drawing .recess { fill: none; stroke: var(--text); }
+.face-drawing .tenon { fill: var(--panel); stroke: var(--text); stroke-width: 1.5; }
+.face-drawing .hatch { fill: none; stroke: var(--muted); }
+.face-drawing text { font: 11px var(--sans); fill: var(--text); }
+.face-drawing .figure { font-family: var(--mono); }
+.face-drawing .name { fill: var(--muted); }
+.face-drawing .note { paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
 .build-reset-wrap { padding: 0 16px 12px; }
 .build-reset-wrap:has(#build-reset[hidden]) { display: none; }
 .step-hardware td:nth-child(1) { font: 600 15px var(--mono); }
@@ -711,6 +732,28 @@ body.building :is(.parts .add-shapes, #parts, #parts-note, #parts-empty, #editor
 .step-head .big { margin: 0; font: 700 28pt/1 var(--mono); }
 .step-head ul { margin: 0; padding: 0; list-style: none; font-weight: 600; font-size: 12pt; }
 .step-head li + li { margin-top: 1.5mm; }
+.prep .shot { max-height: 70mm; }
+.prep-sheet { margin: 0; padding: 0; list-style: none; }
+.prep-sheet.paired { columns: 2; column-gap: 6mm; }
+.prep-tools .tools-list { columns: 2; column-gap: 6mm; }
+.prep-tools h3 { margin-top: 3mm; }
+.booklet .prep-entry { break-inside: avoid; padding: 2mm 0; border: 0; }
+.booklet .prep-say { font-size: 10pt; }
+.booklet .prep-say::before { content: "☐ "; }
+.booklet .prep-detail { margin-top: 0.5mm; font-size: 9pt; }
+.booklet .prep-detail + .prep-say { margin-top: 1.5mm; }
+.booklet .prep-figure { margin-top: 2mm; }
+.booklet .prep-figure figcaption { font-size: 9pt; color: #333; }
+.booklet .face-drawing .face, .booklet .face-drawing .tenon { fill: #fff; stroke: #000; }
+.booklet .face-drawing :is(.blank, .tick, .recess, .hatch) { stroke: #000; }
+.booklet .face-drawing :is(.hole, text) { fill: #000; }
+.booklet .face-drawing .note { stroke: #fff; }
+.booklet .face-drawing .hatch { stroke-width: 0.6; }
+.sheet.compact .prep-entry { padding: 1mm 0; }
+.sheet.compact .prep-say { font-size: 9.5pt; line-height: 1.25; }
+.sheet.compact :is(.prep-detail, .prep-figure figcaption) { font-size: 8.5pt; line-height: 1.25; margin-top: 0; }
+.sheet.compact .prep-figure { margin-top: 1mm; }
+.sheet.compact .prep-tools { display: grid; grid-template-columns: auto 1fr; gap: 4mm; align-items: baseline; }
 .bench-note { margin: 2mm 0 0; font-style: italic; }
 .step-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; }
 .tools-list { margin: 0; padding: 0; list-style: none; }
