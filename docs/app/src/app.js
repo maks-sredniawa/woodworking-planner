@@ -65,6 +65,7 @@ import {
   problemTexts,
   removePart,
   sameDesign,
+  shelfGap,
   shoulderSizes,
   slideAxis,
   slideDirections,
@@ -1116,6 +1117,7 @@ const RUNNER_WARNINGS = [
 const PIN_WARNINGS = [
   [/below the bottom/, 'No room for the pins'],
   [/would not reach them/, 'Gap too big for the pins'],
+  [/leaves nothing to cut/, 'Gap too big for the piece'],
   [/^Only a board/, 'Gap needs a board'],
   [/^The pins/, 'Shelf pins too thick'],
   [/^The holes/, 'Pin holes too deep'],
@@ -1132,11 +1134,11 @@ function jointWarnings(part) {
     else if (joint.kind === 'hinge' && /, past .* at \d+°/.test(problem)) words.add('Open past a piece in its way');
     else if (joint.kind === 'hinge') words.add(/thick/.test(problem) ? 'Too thin for concealed hinges' : 'Hinge can’t swing');
     else if (/no longer touches/.test(problem)) words.add('Joint no longer touches');
+    else if (joint.kind === 'shelfPins') words.add(PIN_WARNINGS.find(([pattern]) => pattern.test(problem))[1]);
     else if (joint.kind === 'magnet') words.add('Catch needs a hinged piece');
     else if (/^Only a board/.test(problem)) words.add('Not a board');
     else if (/no longer meets|no longer offers a face/.test(problem)) words.add('Joint no longer fits');
     else if (joint.kind in CUT_WARNINGS) words.add(CUT_WARNINGS[joint.kind]);
-    else if (joint.kind === 'shelfPins') words.add(PIN_WARNINGS.find(([pattern]) => pattern.test(problem))[1]);
     else if (/wider than the face/.test(problem)) words.add('Plate too wide');
     else if (/^The plate .* longer than the pieces leave room/.test(problem)) words.add('Plate too long');
     else if (/^The plate .* hangs over the edge/.test(problem)) words.add('Plate hangs over an edge');
@@ -1644,7 +1646,13 @@ function shoulderPair([smaller, larger], side) {
   return len(smaller) === len(larger) ? `${len(smaller)} on each ${side}` : `${len(smaller)} and ${len(larger)} on the ${side}s`;
 }
 
-const gapHelp = (joint) => (joint.gap ? `${partName(joint.part)} is cut ${lenUnit(joint.gap)} shorter here so it goes in between the sides. It is drawn without the gap.` : '');
+function gapHelp(joint) {
+  const taken = shelfGap(project, joint);
+  if (!taken) return '';
+  const [less, end] = taken.side === 'width' ? ['narrower', 'edge'] : ['shorter', 'end'];
+  const why = taken.holders > 1 ? `, once for the ${taken.holders} pieces that hold this ${end}: the largest of their gaps` : ' so it goes in between the sides';
+  return `${partName(joint.part)} is cut ${lenUnit(taken.gap)} ${less} here${why}. It is drawn without the gap.`;
+}
 
 function tenonHelp(joint) {
   const cut = cutJoint(project, joint);

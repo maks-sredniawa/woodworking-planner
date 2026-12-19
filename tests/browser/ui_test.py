@@ -1825,6 +1825,26 @@ try:
         misplaced.evaluate('localStorage.clear()')
         misplaced.close()
 
+        pins_on = lambda part, to, gap: {'kind': 'shelfPins', 'part': part, 'to': to, 'count': 2, 'diameter': 5, 'length': 16, 'depth': 8, 'gap': gap}
+        gapped = stored_page(1280, json.dumps({'format': 'woodworking-planner', 'version': 15, 'name': 'Gaps', 'parts': [
+            piece('Post', 2000, 300, '+y+z+x'), piece('Corner shelf', 764, 300, '+x-z+y', x=18, y=400, shape='triangle'),
+            piece('Edge side', 2000, 300, '+y+z+x', x=1000), piece('Edge shelf', 300, 400, '+z+x+y', x=1018, y=400),
+            piece('Front leg', 800, 40, '+y+z+x', x=2000, z=260), piece('Back leg', 800, 40, '+y+z+x', x=2000), piece('Leg shelf', 764, 300, '+x-z+y', x=2018, y=400),
+            piece('Far side', 2000, 300, '+y+z+x', x=3000), piece('Loose shelf', 764, 300, '+x-z+y', x=3100, y=400)],
+            'joints': [pins_on(1, 0, 1), pins_on(3, 2, 1), pins_on(6, 4, 1), pins_on(6, 5, 2), pins_on(8, 7, 1)]}))
+        gapped_warn = lambda name: gapped.locator('#parts li').filter(has=gapped.locator('.nm', has_text=re.compile(f'^{name}$'))).locator('.warn')
+        expect(gapped_warn('Corner shelf')).to_have_text('Gap needs a board')
+        expect(gapped_warn('Post')).to_have_text('Gap needs a board')
+        expect(gapped_warn('Loose shelf')).to_have_text('Joint no longer touches')
+        for name, helps, cut in [('Corner shelf', [''], '764 × 300 × 18'), ('Loose shelf', [''], '764 × 300 × 18'),
+                                 ('Edge shelf', ['Edge shelf is cut 1 mm narrower here so it goes in between the sides. It is drawn without the gap.'], '300 × 399 × 18'),
+                                 ('Leg shelf', ['Leg shelf is cut 2 mm shorter here, once for the 2 pieces that hold this end: the largest of their gaps. It is drawn without the gap.'] * 2, '762 × 300 × 18')]:
+            pick(gapped, name)
+            expect(gapped.locator('#joints details.joint .help[data-live]')).to_have_text(helps)
+            expect(gapped.locator('#cut-from')).to_contain_text(cut)
+        gapped.evaluate('localStorage.clear()')
+        gapped.close()
+
         for parts, message in [([], 'No pieces yet. Add a piece and its cutting plan shows here.'),
                                ([{**piece('TSTAK box', 440, 300, '+x-z+y', thickness=180), 'reference': True}], 'Every piece is a reference, so there is nothing to cut. Untick Reference only on a piece to lay it out here.')]:
             uncut = browser.new_page(locale='en-GB', viewport={'width': 1280, 'height': 900})

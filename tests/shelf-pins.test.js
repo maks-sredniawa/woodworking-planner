@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cutList, legacyPose, makePart } from '../docs/app/src/model.js';
+import { cutList, legacyPose, makePart, totals } from '../docs/app/src/model.js';
 import {
   JOINT_GROUPS,
   JOINT_KINDS,
@@ -14,9 +14,11 @@ import {
   joinedTo,
   moveAssembly,
   movingJoint,
+  shelfGap,
   updateJoint,
   worldBounds,
 } from '../docs/app/src/joints.js';
+import { projectPieces } from '../docs/app/src/cutplan.js';
 import { parseProject, serialize } from '../docs/app/src/project.js';
 
 const side = (fields = {}) => makePart({ name: 'Side', length: 2000, width: 300, thickness: 18, pose: legacyPose('yzx'), ...fields });
@@ -258,4 +260,78 @@ test('a gap the pins cannot bridge is flagged, and only a board is cut shorter f
   const left = makePart({ name: 'Side', pose: legacyPose('yzx'), ...inches({ length: 72, width: 11.25, thickness: 0.75 }) });
   const board = makePart({ name: 'Shelf', pose: legacyPose('xzy'), ...inches({ length: 30, width: 11.25, thickness: 0.75, x: 0.75, y: 20 }) });
   assert.equal(joinParts(withParts(left, board), 'shelfPins', board.id, left.id).joint.gap, 0.79375);
+});
+
+const leg = (name, x, z) => makePart({ name, length: 800, width: 40, thickness: 18, pose: legacyPose('yzx'), x, z });
+const cutOf = (project, name) => cutList(project.parts, cutAllowances(project)).find((row) => row.names.includes(name));
+
+function onLegs() {
+  const board = shelf();
+  const legs = [leg('Front left', 0, 260), leg('Back left', 0, 0), leg('Front right', 782, 260), leg('Back right', 782, 0)];
+  let project = withParts(board, ...legs);
+  for (const each of legs) project = joinParts(project, 'shelfPins', board.id, each.id).project;
+  return project;
+}
+
+test('an end held by two legs loses its gap once, the larger one when they differ', () => {
+  let project = onLegs();
+  assert.deepEqual([cutOf(project, 'Shelf').length, cutOf(project, 'Shelf').cuts], [762, '2 shorter than drawn, to fit on its shelf pins']);
+  project = updateJoint(project, project.joints[1].id, 'gap', 3);
+  assert.equal(cutOf(project, 'Shelf').length, 760);
+  const taken = project.joints.map((joint) => shelfGap(project, joint));
+  assert.deepEqual(taken.map((each) => [each.side, each.gap, each.holders]), [['length', 3, 2], ['length', 3, 2], ['length', 1, 2], ['length', 1, 2]]);
+  assert.deepEqual([taken[0].sign, taken[1].sign], [-taken[2].sign, -taken[3].sign]);
+  project = updateJoint(project, project.joints[0].id, 'gap', 0);
+  assert.equal(shelfGap(project, project.joints[0]).gap, 3);
+});
+
+test('pins that a larger gap at the same end takes the shelf out of reach of are flagged', () => {
+  let project = onLegs();
+  project = updateJoint(updateJoint(project, project.joints[1].id, 'length', 30), project.joints[1].id, 'gap', 9);
+  assert.equal(jointProblem(project, project.joints[1].id), null);
+  assert.equal(jointProblem(project, project.joints[0].id), 'The pins stand out 8 and the largest gap set at this end is 9, so Shelf would not reach them. Make that gap smaller.');
+  assert.equal(jointProblem(project, project.joints[2].id), null);
+});
+
+test('nothing is taken off a triangle, a reference piece or a shelf moved off its side, and a shelf held by its edge is cut narrower', () => {
+  const { project, joint, board } = pinned();
+  const changed = (fields) => ({ ...project, parts: project.parts.map((part) => (part.id === board.id ? { ...part, ...fields } : part)) });
+  const taken = (state) => shelfGap(state, state.joints[0]);
+  assert.deepEqual([taken(project).side, taken(project).gap, taken(project).holders], ['length', 1, 1]);
+  for (const fields of [{ shape: 'triangle' }, { reference: true }, { x: 30 }]) assert.equal(taken(changed(fields)), null);
+  assert.equal(taken(updateJoint(project, joint.id, 'gap', 0)), null);
+  const edged = pinned({ length: 300, width: 764, pose: legacyPose('zxy') });
+  assert.equal(taken(edged.project).side, 'width');
+  const row = cutOf(edged.project, 'Shelf');
+  assert.deepEqual([row.length, row.width, row.cuts], [300, 763, '1 narrower than drawn, to fit on its shelf pins']);
+});
+
+test('a gap that would leave nothing of a short board is flagged and not taken off', () => {
+  const left = side();
+  const right = side({ name: 'Right', x: 20 });
+  const board = shelf({ length: 2 });
+  let project = withParts(left, right, board);
+  for (const wall of [left, right]) project = joinParts(project, 'shelfPins', board.id, wall.id).project;
+  assert.deepEqual([cutOf(project, 'Shelf').length, cutOf(project, 'Shelf').cuts], [2, '']);
+  for (const joint of project.joints) {
+    assert.equal(jointProblem(project, joint.id), 'Shelf is only 2 long, so taking 2 off it for the gap at its pins leaves nothing to cut. Make the gap smaller.');
+    assert.equal(shelfGap(project, joint), null);
+  }
+  project = updateJoint(project, project.joints[0].id, 'gap', 0.5);
+  assert.equal(cutOf(project, 'Shelf').length, 0.5);
+  assert.equal(jointProblem(project, project.joints[0].id), null);
+});
+
+test('the cutting plan, the totals and a dado at the other end go by the size with the gap off', () => {
+  const { project, board, left } = pinned();
+  assert.equal(projectPieces(project).find((piece) => piece.id === board.id).length, 763);
+  const volume = (state) => totals(state.parts, cutAllowances(state)).volume;
+  assert.ok(Math.abs(volume(updateJoint(project, project.joints[0].id, 'gap', 0)) - volume(project) - (1 * 300 * 18) / 1e9) < 1e-12);
+  const right = side({ name: 'Right', x: 782 });
+  const housed = joinParts({ ...project, parts: [...project.parts, right] }, 'dado', board.id, right.id).project;
+  const depth = housed.joints[1].depth;
+  assert.equal(cutOf(housed, 'Shelf').length, 764 + depth - 1);
+  assert.equal(cutAllowances(housed, { gaps: false }).get(board.id).length, depth);
+  assert.equal(cutAllowances(project, { gaps: false }).has(board.id), false);
+  assert.equal(cutAllowances(project, { gaps: false }).get(left.id).cuts, '2 shelf pin holes ⌀5');
 });
