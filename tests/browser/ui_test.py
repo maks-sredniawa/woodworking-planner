@@ -5456,6 +5456,7 @@ try:
         expect(used.locator('#bar-note')).to_be_empty()
         used.click('#undo')
         assert use_joint('runner') == 0
+        used.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))')
         tray_spot = used.evaluate(GRAB_SPOT)
         use_canvas.focus()
         used.mouse.move(*tray_spot)
