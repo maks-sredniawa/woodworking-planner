@@ -99,6 +99,12 @@ test('the gap at a shelf’s pins changes its cut size but not the steps', () =>
   const gapped = (gap) => ({ ...project, joints: project.joints.map((joint) => (joint.kind === 'shelfPins' ? { ...joint, gap } : joint)) });
   assert.deepEqual(order(gapped(1)), order(gapped(0)));
   assert.deepEqual(order(gapped(1)).at(-1), ['Batten 1', 'Batten 2', 'Batten 3']);
+  const [, upper] = project.joints.filter((joint) => joint.kind === 'shelfPins' && joint.part === idOf(project, 'Shelf 2'));
+  const one = { ...project, joints: project.joints.map((joint) => (joint === upper ? { ...joint, gap: 2 } : joint)) };
+  assert.deepEqual(order(one), order(project));
+  for (const moves of [{ 'Shelf 2': -1 }, { 'Batten 3': -1 }, { 'Shelf 1': 1 }]) assert.deepEqual(order(moved(one, moves)), order(moved(project, moves)));
+  const shelves = buildSteps(one).find((step) => step.names.includes('Shelf 1')).pieces;
+  assert.deepEqual(shelves.map((piece) => [piece.name, piece.cut.length]), [['Shelf 1', WIDTH - 2 * SHEET - 2], ['Shelf 2', WIDTH - 2 * SHEET - 3]]);
   const cut = (gap) => buildSteps(gapped(gap)).flatMap((step) => step.pieces).find((piece) => piece.name === 'Shelf 1').cut.length;
   assert.deepEqual([cut(0), cut(1)], [WIDTH - 2 * SHEET, WIDTH - 2 * SHEET - 2]);
 });

@@ -1073,7 +1073,7 @@ export function jointProblem(project, jointId) {
   if (joint.kind === 'screws' || joint.kind === 'nails') return fixingTooLong(joint, part, to, meet);
   if (plateKind(joint.kind)) return plateProblem(joint, part, to, meet);
   if (joint.kind === 'pocketScrews') return pocketProblem(joint, part, to, meet);
-  if (joint.kind === 'shelfPins') return pinProblem(joint, part, to, meet);
+  if (joint.kind === 'shelfPins') return pinProblem(project, joint, part, to, meet);
   if (joint.kind === 'bracket') {
     const corner = insideCorner(to, part);
     return corner && screwsTooLong(joint.screwLength, bracketHolds(corner, part, to));
@@ -1250,7 +1250,7 @@ function pinsBelowSide(diameter, part, to) {
   return `The pins under ${nameOf(part)} would sit below the bottom of ${nameOf(to)}. Raise ${nameOf(part)} at least ${lenUnit(diameter)} above it.`;
 }
 
-function pinProblem(joint, part, to, touch) {
+function pinProblem(project, joint, part, to, touch) {
   const refusal = pinRefusal(part, to, touch) ?? pinsBelowSide(joint.diameter, part, to);
   if (refusal) return refusal;
   const thick = extents(to)[touch.axis];
@@ -1261,10 +1261,45 @@ function pinProblem(joint, part, to, touch) {
     return `The holes (${len(joint.depth)}) are ${deep} the pins are long (${len(joint.length)}), so nothing is left to hold ${nameOf(part)}. Make them shallower.`;
   }
   if (joint.gap > 0 && part.shape !== 'board') return `Only a board can be cut shorter for a gap. Set the gap to 0 and shape ${nameOf(part)} to fit.`;
-  if (joint.gap > 0 && mmSteps(joint.gap) >= mmSteps(joint.length - joint.depth)) {
-    return `The pins stand out ${len(joint.length - joint.depth)} and the gap is ${len(joint.gap)}, so ${nameOf(part)} would not reach them. Make the gap smaller.`;
+  const ends = gapsAtEnds(project, joint);
+  if (!ends) return null;
+  if (ends.nothingLeft) {
+    const drawn = `${len(blank(part)[ends.side])} ${ends.side === 'width' ? 'wide' : 'long'}`;
+    return joint.gap > 0 ? `${nameOf(part)} is only ${drawn}, so taking ${len(ends.total)} off it for the gap at its pins leaves nothing to cut. Make the gap smaller.` : null;
+  }
+  const reach = joint.length - joint.depth;
+  if (ends.gap > 0 && mmSteps(ends.gap) >= mmSteps(reach)) {
+    if (ends.gap > joint.gap) return `The pins stand out ${len(reach)} and the largest gap set at this ${SIDE_WORDS[ends.side]} is ${len(ends.gap)}, so ${nameOf(part)} would not reach them. Make that gap smaller.`;
+    return `The pins stand out ${len(reach)} and the gap is ${len(joint.gap)}, so ${nameOf(part)} would not reach them. Make the gap smaller.`;
   }
   return null;
+}
+
+function shelfEnd(project, joint) {
+  const placed = joint.kind === 'shelfPins' && pinsPlaced(project, joint);
+  if (!placed || placed.part.shape !== 'board' || placed.part.reference) return null;
+  return { part: placed.part, side: sideOf(placed.part, placed.touch.axis), sign: placed.touch.sign };
+}
+
+function gapsAtEnds(project, joint) {
+  const end = shelfEnd(project, joint);
+  if (!end) return null;
+  const { part, side, sign } = end;
+  const gaps = { [sign]: [], [-sign]: [] };
+  for (const other of jointsOf(project)) {
+    const held = other.part === part.id && shelfEnd(project, other);
+    if (held && held.side === side) gaps[held.sign].push(other.gap ?? 0);
+  }
+  const gap = Math.max(...gaps[sign]);
+  const total = exactMm(gap + Math.max(0, ...gaps[-sign]));
+  return { side, sign, gap, total, holders: gaps[sign].length, nothingLeft: total > 0 && exactMm(blank(part)[side] - total) < MIN_SIZE_MM };
+}
+
+export function shelfGap(project, joint) {
+  const ends = gapsAtEnds(project, joint);
+  if (!ends || ends.nothingLeft || !ends.gap) return null;
+  const { side, sign, gap, holders } = ends;
+  return { side, sign, gap, holders };
 }
 
 const PAIRED_KINDS = ['pocketScrews', 'rests', 'shelfPins'];
@@ -1904,6 +1939,8 @@ function cutText({ mortises, grooves, holes, pinHoles, gaps }) {
 }
 
 function allowanceOf(info) {
+  const bothEnds = (ends) => exactMm(Object.values(ends).reduce((sum, gap) => sum + gap, 0));
+  const gaps = { length: bothEnds(info.gaps.length), width: bothEnds(info.gaps.width) };
   const tallied = {
     length: tally(info.adds.length),
     width: tally(info.adds.width),
@@ -1911,11 +1948,11 @@ function allowanceOf(info) {
     grooves: tally(info.grooves),
     holes: drilledHoles(info.holes),
     pinHoles: drilledHoles(info.pinHoles),
-    ...((info.gaps.length || info.gaps.width) && { gaps: { length: exactMm(info.gaps.length), width: exactMm(info.gaps.width) } }),
+    ...((gaps.length || gaps.width) && { gaps }),
   };
   return {
-    length: exactMm(info.length - info.gaps.length),
-    width: exactMm(info.width - info.gaps.width),
+    length: exactMm(info.length - gaps.length),
+    width: exactMm(info.width - gaps.width),
     lengthItems: addedText(tallied.length),
     widthItems: addedText(tallied.width),
     cuts: cutText(tallied),
@@ -1923,19 +1960,17 @@ function allowanceOf(info) {
   };
 }
 
-export function cutAllowances(project) {
+export function cutAllowances(project, { gaps = true } = {}) {
   const pieces = new Map();
   const entry = (id) => {
-    if (!pieces.has(id)) pieces.set(id, { length: 0, width: 0, adds: { length: [], width: [] }, mortises: [], grooves: [], holes: [], pinHoles: [], gaps: { length: 0, width: 0 } });
+    if (!pieces.has(id)) pieces.set(id, { length: 0, width: 0, adds: { length: [], width: [] }, mortises: [], grooves: [], holes: [], pinHoles: [], gaps: { length: {}, width: {} } });
     return pieces.get(id);
   };
   for (const joint of jointsOf(project)) {
     if (joint.kind === 'shelfPins') {
-      const placed = pinsPlaced(project, joint);
-      if (!placed) continue;
-      entry(joint.to).pinHoles.push([exactMm(joint.diameter), joint.count]);
-      const side = sideOf(placed.part, placed.touch.axis);
-      if (joint.gap > 0 && placed.part.shape === 'board') entry(joint.part).gaps[side] += joint.gap;
+      if (pinsPlaced(project, joint)) entry(joint.to).pinHoles.push([exactMm(joint.diameter), joint.count]);
+      const taken = gaps && shelfGap(project, joint);
+      if (taken) entry(joint.part).gaps[taken.side][taken.sign] = taken.gap;
       continue;
     }
     const cut = cutJoint(project, joint);
