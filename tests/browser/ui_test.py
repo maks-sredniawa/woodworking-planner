@@ -6167,34 +6167,59 @@ try:
         booklet.emulate_media(media='screen')
         assert pages == len(heights) + 1, f'{pages} pages for the cover and {len(heights)} steps: a step runs onto a second page'
 
-        booklet.evaluate('''async () => {
-            const { makePart, legacyPose } = await import('./src/model.js');
-            const { joinParts } = await import('./src/joints.js');
-            const { serialize } = await import('./src/project.js');
-            const side = makePart({ name: 'Side', length: 900, width: 300, thickness: 18, pose: legacyPose('yzx') });
-            const slats = Array.from({ length: 12 }, (_, i) => makePart({ name: 'Slat', length: 300, width: 30, thickness: 12, pose: legacyPose('zyx'), x: 18, y: 10 + i * 40 }));
-            let project = { name: 'Slatted', parts: [side, ...slats], joints: [] };
-            for (const slat of slats) {
-                const result = joinParts(project, 'screws', slat.id, side.id);
-                if (result.error) throw new Error(result.error);
-                project = result.project;
-            }
-            localStorage.setItem('woodworking-planner:project', serialize(project));
+        def print_design(units, design, *args):
+            booklet.evaluate('''async ([design, args]) => {
+                const { makePart, legacyPose } = await import('./src/model.js');
+                const { joinParts } = await import('./src/joints.js');
+                const { serialize } = await import('./src/project.js');
+                const { parts, buildMoves } = (0, eval)(design)({ makePart, legacyPose }, ...args);
+                let project = { name: 'Printed', parts, joints: [] };
+                for (const piece of parts.slice(1)) {
+                    const result = joinParts(project, 'screws', piece.id, parts[0].id);
+                    if (result.error) throw new Error(result.error);
+                    project = result.project;
+                }
+                localStorage.setItem('woodworking-planner:project', serialize({ ...project, ...(buildMoves && { buildMoves }) }));
+            }''', [design, args])
+            booklet.reload()
+            booklet.select_option('#units', units)
+            booklet.evaluate('() => { window.print = () => { window.printed = (window.printed ?? 0) + 1; }; }')
+            booklet.click('#build')
+            booklet.click('#build-print')
+            booklet.wait_for_function('window.printed === 1')
+
+        slatted_side = '''({ makePart, legacyPose }, count) => ({ parts: [
+            makePart({ name: 'Side', length: 900, width: 300, thickness: 18, pose: legacyPose('yzx') }),
+            ...Array.from({ length: count }, (_, i) => makePart({ name: 'Slat', length: 300, width: 30, thickness: 12, pose: legacyPose('zyx'), x: 18, y: 10 + i * 40 })),
+        ] })'''
+        for units, count in [('mm', 12), ('mm', 14), ('mm', 15), ('in16', 9), ('in16', 11), ('in16', 15)]:
+            print_design(units, slatted_side, count)
+            slatted = booklet.locator('#booklet .step').last
+            expect(slatted.locator('.step-head li')).to_have_count(1)
+            expect(slatted.locator('.step-head li')).to_contain_text(f'Screw the {count} Slat pieces to Side with')
+            expect(slatted.locator('.counted-from')).to_have_text('Counted from the bottom')
+            assert slatted.locator('tbody td:nth-child(2)').all_inner_texts()[:count] == [f'Slat ({i + 1} of {count})' for i in range(count)], 'the printed rows do not give the short places'
+            expect(booklet.locator('#booklet .step').first.locator('.counted-from')).to_have_count(0)
+            table_text = slatted.evaluate('(sheet) => parseFloat(getComputedStyle(sheet.querySelector("td:nth-child(2)")).fontSize)')
+            assert table_text >= 12, f'the printed table text is {table_text}px, under 9pt'
+            booklet.locator('#steps button').last.click()
+            expect(booklet.locator('#step-piece-rows tr').first).to_contain_text(f'Slat (1 of {count} from the bottom)')
+            sheets = booklet.locator('#booklet .sheet').count()
+            booklet.emulate_media(media='print')
+            pages = len(re.findall(rb'/Type\s*/Page\b', booklet.pdf(prefer_css_page_size=True)))
+            booklet.emulate_media(media='screen')
+            assert pages == sheets, f'{pages} pages for {sheets} sheets: a step with {count} pieces of one name runs onto a second page in {units}'
+
+        print_design('mm', '''({ makePart, legacyPose }) => {
+            const block = makePart({ name: 'Hidden block', length: 100, width: 60, thickness: 30, pose: legacyPose('yzx'), x: -30, y: 800, z: 100 });
+            return { parts: [
+                makePart({ name: 'Side', length: 900, width: 300, thickness: 18, pose: legacyPose('yzx') }),
+                block,
+                ...Array.from({ length: 3 }, (_, i) => makePart({ name: `Slat ${i + 1}`, length: 300, width: 30, thickness: 12, pose: legacyPose('zyx'), x: 18, y: 10 + i * 40 })),
+            ], buildMoves: { [block.id]: -5 } };
         }''')
-        booklet.reload()
-        booklet.evaluate('() => { window.print = () => { window.printed = (window.printed ?? 0) + 1; }; }')
-        booklet.click('#build')
-        booklet.click('#build-print')
-        booklet.wait_for_function('window.printed === 1')
-        slatted = booklet.locator('#booklet .step').last
-        expect(slatted.locator('.step-head li')).to_have_count(1)
-        expect(slatted.locator('.step-head li')).to_contain_text('Screw the 12 Slat pieces to Side with')
-        expect(slatted).to_contain_text('Slat (12 of 12 from the bottom)')
-        sheets = booklet.locator('#booklet .sheet').count()
-        booklet.emulate_media(media='print')
-        pages = len(re.findall(rb'/Type\s*/Page\b', booklet.pdf(prefer_css_page_size=True)))
-        booklet.emulate_media(media='screen')
-        assert pages == sheets, f'{pages} pages for {sheets} sheets: a step with 12 pieces of one name runs onto a second page'
+        seen_from = booklet.evaluate('[...document.querySelectorAll("#booklet .step")].map((sheet) => [sheet.querySelector(".shot").alt, sheet.querySelector("figcaption")?.textContent ?? null])')
+        assert seen_from[0] == ['Step 1: Side, Hidden block', 'Seen from the left'], f'a new piece behind another new piece of its step is not shown from its own side: {seen_from}'
         booklet.evaluate('localStorage.clear()')
         booklet.close()
 

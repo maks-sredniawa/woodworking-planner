@@ -118,6 +118,40 @@ test('pieces with the same name are told apart by where they are', () => {
   assert.deepEqual(buildSteps(stacked)[0].names, ['Leg (1 of 2)', 'Leg (2 of 2)']);
 });
 
+const looseSteps = (parts) => buildSteps({ name: 'Loose', parts, joints: [] });
+const shelf = (fields) => makePart({ name: 'Shelf', length: 800, width: 200, thickness: 18, pose: legacyPose('xzy'), ...fields });
+
+test('a small difference in where pieces sit does not change the words for their place', () => {
+  const grid = [[0, 0, 800], [1000, 0, 790], [0, 600, 790], [1000, 600, 800]].map(([x, y, length]) => shelf({ x, y, length }));
+  const names = looseSteps(grid).flatMap((step) => step.names);
+  assert.deepEqual(names.sort(), ['Shelf (lower left)', 'Shelf (lower right)', 'Shelf (upper left)', 'Shelf (upper right)']);
+  const row = Array.from({ length: 40 }, (_, i) => shelf({ length: 30, x: i * 50 }));
+  const rowNames = looseSteps(row).flatMap((step) => step.names);
+  assert.equal(new Set(rowNames).size, 40);
+  assert.ok(rowNames.includes('Shelf (40 of 40 from the left)'));
+  const close = looseSteps([shelf({ x: 0 }), shelf({ x: 0, y: 0, z: 2 }), shelf({ x: 1000 })]).flatMap((step) => step.names);
+  assert.equal(new Set(close).size, 3);
+});
+
+test('the new pieces say a short place, and the step says once which way they are counted', () => {
+  const said = (parts) => {
+    const steps = looseSteps(parts);
+    assert.equal(steps.length, 1);
+    return [steps[0].pieces.map((piece) => piece.shortName), steps[0].countedFrom];
+  };
+  const stack = (count, fields = {}) => Array.from({ length: count }, (_, i) => shelf({ y: i * 300, ...fields }));
+  assert.deepEqual(said(stack(3)), [['Shelf (1 of 3)', 'Shelf (2 of 3)', 'Shelf (3 of 3)'], 'Counted from the bottom']);
+  assert.deepEqual(said(stack(2)), [['Shelf (lower)', 'Shelf (upper)'], '']);
+  assert.deepEqual(said(stack(1)), [['Shelf'], '']);
+  assert.deepEqual(said([shelf({}), shelf({})]), [['Shelf (1 of 2)', 'Shelf (2 of 2)'], '']);
+  const grid = [0, 1, 2].flatMap((up) => [0, 1, 2].map((along) => shelf({ x: along * 1000, y: up * 300 })));
+  const [short, counted] = said(grid);
+  assert.ok(short.includes('Shelf (1 of 3, 3 of 3)'));
+  assert.equal(counted, 'Counted from the bottom, then from the left');
+  const row = Array.from({ length: 3 }, (_, i) => shelf({ name: 'Rail', x: i * 1000, z: 500 }));
+  assert.equal(said([...stack(3), ...row])[1], 'Shelf counted from the bottom; Rail counted from the left');
+});
+
 test('an instruction for all of three or more pieces with one name says them once', () => {
   const slatted = (count, rename = () => 'Slat') => {
     const upright = side('Side', 0);

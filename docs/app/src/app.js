@@ -603,9 +603,10 @@ function stepSheet(step, count, picture) {
   if (step.pieces.length) {
     left.append(
       element('h3', '', 'New pieces'),
+      ...(step.countedFrom ? [element('p', 'counted-from', step.countedFrom)] : []),
       sheetTable(
         [['', 'tick'], ['Piece'], [`Cut from (${unitName()})`], ['Wood']],
-        step.pieces.map((piece) => [['☐', 'tick'], [piece.name], [blankText(byId.get(piece.id), piece.cut), 'mono'], [SPECIES[byId.get(piece.id).species].label]]),
+        step.pieces.map((piece) => [['☐', 'tick'], [piece.shortName], [blankText(byId.get(piece.id), piece.cut), 'mono'], [SPECIES[byId.get(piece.id).species].label]]),
       ),
     );
   }
@@ -627,6 +628,16 @@ const PAGES = { A4: [210, 297], letter: [215.9, 279.4] };
 const SHOT_LEAST_MM = 55;
 const PAGE_SLACK_MM = 2;
 
+function fitPicture(sheet, high) {
+  const image = sheet.querySelector('.shot');
+  image.style.maxHeight = '';
+  const over = sheet.getBoundingClientRect().height / MM_PX - (high - PAGE_SLACK_MM);
+  if (over <= 0) return true;
+  const room = image.getBoundingClientRect().height / MM_PX - over;
+  image.style.maxHeight = `${Math.max(SHOT_LEAST_MM, room)}mm`;
+  return room >= SHOT_LEAST_MM;
+}
+
 function fitPictures(paper) {
   const [wide, high] = PAGES[paper].map((size) => size - 2 * PAGE_MARGIN_MM);
   const booklet = $('booklet');
@@ -634,9 +645,9 @@ function fitPictures(paper) {
     booklet.classList.add('measuring');
     booklet.style.width = `${wide}mm`;
     for (const sheet of booklet.querySelectorAll('.step')) {
-      const image = sheet.querySelector('.shot');
-      const over = sheet.getBoundingClientRect().height / MM_PX - (high - PAGE_SLACK_MM);
-      if (over > 0) image.style.maxHeight = `${Math.max(SHOT_LEAST_MM, image.getBoundingClientRect().height / MM_PX - over)}mm`;
+      if (fitPicture(sheet, high)) continue;
+      sheet.classList.add('compact');
+      fitPicture(sheet, high);
     }
   } finally {
     booklet.classList.remove('measuring');
