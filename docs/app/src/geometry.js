@@ -224,7 +224,7 @@ export function solidsGap(a, b) {
   return least;
 }
 
-function hull(points) {
+export function hull(points) {
   const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   if (sorted.length < 3) return sorted;
   const half = (list) => {
@@ -280,25 +280,20 @@ function clip(subject, by) {
   return result;
 }
 
-export function meetingRegion(a, b, axis, at) {
+const spansOf = (shape) => [0, 1].map((k) => [Math.min(...shape.map((point) => point[k])), Math.max(...shape.map((point) => point[k]))]);
+
+export function meetingShapes(a, b, axis, at) {
   const [low, high] = [at - TOUCH_MM, at + TOUCH_MM];
   const near = (shape) => shape.pieces.map((piece) => footprint(piece, axis, low, high)).filter(Boolean);
   const [mine, theirs] = [near(a), near(b)];
-  const others = [0, 1, 2].filter((k) => k !== axis);
-  let region = null;
-  for (const one of mine) {
-    for (const two of theirs) {
-      const shared = clip(one, two);
-      if (shared.length < 3) continue;
-      const spans = [0, 1].map((k) => [Math.min(...shared.map((point) => point[k])), Math.max(...shared.map((point) => point[k]))]);
-      if (spans.some(([from, to]) => to - from <= TOUCH_MM)) continue;
-      region ??= Object.fromEntries(others.map((k) => [k, [Infinity, -Infinity]]));
-      others.forEach((k, i) => {
-        region[k] = [Math.min(region[k][0], spans[i][0]), Math.max(region[k][1], spans[i][1])];
-      });
-    }
-  }
-  return region;
+  return mine.flatMap((one) => theirs.map((two) => clip(one, two))).filter((shared) => shared.length >= 3 && spansOf(shared).every(([from, to]) => to - from > TOUCH_MM));
+}
+
+export function meetingRegion(a, b, axis, at) {
+  const shapes = meetingShapes(a, b, axis, at);
+  if (!shapes.length) return null;
+  const spans = spansOf(shapes.flat());
+  return Object.fromEntries([0, 1, 2].filter((k) => k !== axis).map((k, i) => [k, spans[i]]));
 }
 
 function chord(piece, axis, point) {
