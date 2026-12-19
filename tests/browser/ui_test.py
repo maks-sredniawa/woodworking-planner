@@ -1764,6 +1764,53 @@ try:
         boxed.evaluate('localStorage.clear()')
         boxed.close()
 
+        loose_shelf = json.dumps({'format': 'woodworking-planner', 'version': 15, 'name': 'Loose shelf', 'joints': [], 'parts': [
+            piece('Side left', 900, 340, '+y+z+x'), piece('Side right', 900, 340, '+y+z+x', x=526),
+            piece('Shelf', 508, 340, '+x-z+y', x=18, y=400), piece('Batten left', 340, 45, '+z-y+x', x=18, y=418), piece('Batten right', 340, 45, '+z-y+x', x=508, y=418),
+            piece('Tray', 446, 330, '+x-z+y', thickness=12, x=49, y=418, z=10),
+            piece('TSTAK box', 440, 320, '+x-z+y', thickness=180, x=52, y=430, z=10, reference=True, weight=30)]})
+        joiner = stored_page(1280, loose_shelf)
+        loose_shelf = joiner.evaluate('''async () => {
+            const { joinParts } = await import('./src/joints.js');
+            const { serialize } = await import('./src/project.js');
+            let { project } = woodworkingPlanner;
+            const id = (name) => project.parts.find((part) => part.name === name).id;
+            for (const [part, kind, to] of [['Shelf', 'shelfPins', 'Side left'], ['Shelf', 'shelfPins', 'Side right'], ['Batten left', 'screws', 'Shelf'], ['Batten right', 'screws', 'Shelf'], ['Tray', 'runner', 'Shelf'], ['TSTAK box', 'rests', 'Tray']]) {
+                project = joinParts(project, kind, id(part), id(to)).project;
+            }
+            return serialize(project);
+        }''')
+        joiner.evaluate('localStorage.clear()')
+        joiner.close()
+        tips_at = 'Shelf only sits on its pins, so pulling Tray out more than %s tips it'
+        for width in [1280, 360]:
+            loose = stored_page(width, loose_shelf)
+            loose_row = lambda name: loose.locator('#parts li').filter(has=loose.locator('.nm', has_text=re.compile(f'^{name}$')))
+            warned_rows = lambda: loose.evaluate('[...document.querySelectorAll("#parts li")].filter((row) => row.querySelector(".warn")).map((row) => [row.querySelector(".nm").textContent, row.querySelector(".warn").textContent])')
+            show_tab = lambda name: width == 360 and loose.click(f'.tabs [data-tab={name}]')
+            show_tab('parts')
+            assert warned_rows() == [['Shelf', 'Drawer can tip its shelf'], ['Tray', 'Drawer can tip its shelf']], warned_rows()
+            loose.locator('#parts').screenshot(path=str(HERE / f'tip-parts-{width}.png'))
+            pick(loose, 'Tray')
+            show_tab('edit')
+            tip_card = loose.locator('#joints details.joint').first
+            expect(tip_card.locator('summary .warn')).to_have_text(tips_at % '140 mm')
+            if tip_card.get_attribute('open') is None:
+                tip_card.locator('summary').click()
+            expect(tip_card.locator('.joint-body > .warn')).to_have_text(tips_at % '140 mm' + '. Fix Shelf to the back or a side.')
+            tip_card.scroll_into_view_if_needed()
+            tip_card.screenshot(path=str(HERE / f'tip-card-{width}.png'))
+            assert loose.evaluate('document.documentElement.scrollWidth') <= width, f'the tipping warning makes the page scroll sideways at {width} px'
+            tip_card.locator('[data-jf-act=open-full]').click()
+            assert loose.evaluate('woodworkingPlanner.project.joints.find((joint) => joint.kind === "runner").open') == 300, 'the tipping warning held the tray back'
+            expect(tip_card.locator('.joint-body > .warn')).to_have_text(tips_at % '140 mm' + '. Fix Shelf to the back or a side.')
+            tip_card.locator('[data-jf=length]').fill('140')
+            expect(tip_card.locator('.joint-body > .warn')).to_be_empty()
+            assert warned_rows() == [], warned_rows()
+            tip_card.locator('[data-jf=length]').fill('300')
+            loose.evaluate('localStorage.clear()')
+            loose.close()
+
         tall_shelf = json.dumps({'format': 'woodworking-planner', 'version': 10, 'name': 'Tall shelf', 'joints': [], 'parts': [
             piece('Side', 2000, 300, '+y+z+x'), piece('Shelf', 764, 300, '+x-z+y', x=18, y=400)]})
         pinned = stored_page(1280, tall_shelf)

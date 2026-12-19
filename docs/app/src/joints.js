@@ -1,4 +1,4 @@
-import { ceilLen, exactKg, exactMm, floorLen, inchSize, lbToKg, len, lenUnit, massText, mmSteps, num, unitName } from './format.js';
+import { ceilLen, exactKg, exactMm, floorLen, inInches, inchSize, lbToKg, len, lenUnit, massText, mmSteps, num, unitName } from './format.js';
 import {
   MAX_SIZE_MM,
   MAX_WEIGHT_KG,
@@ -12,6 +12,7 @@ import {
   movePart,
   newId,
   overlaps,
+  pieceVolume,
   pieceWeight,
   poseAxes,
   projectBounds,
@@ -1129,7 +1130,7 @@ function runnerProblem(project, joint, info) {
     if (side.gap < joint.thickness - RUNNER_PLAY_MM) return `No room for the ${side.name} runner: ${nameOf(side.by)} is ${lenUnit(side.gap)} from ${nameOf(part)}, and ${needs}.`;
     if (side.gap > joint.thickness + RUNNER_PLAY_MM) return `The ${side.name} runner can’t reach ${nameOf(side.by)}: it is ${lenUnit(side.gap)} from ${nameOf(part)}, and ${needs}.`;
   }
-  return overloadProblem(project, joint, part);
+  return overloadProblem(project, joint, part) ?? tipProblem(project, joint, info);
 }
 
 export function runnerLoad(project, jointId) {
@@ -1156,6 +1157,119 @@ function overloadProblem(project, joint, part) {
   const reading = loadReading(project, joint);
   if (!reading.over) return null;
   return `${nameOf(part)} carries ${reading.weighs}; its runners are rated ${reading.rated}${reading.missing}.`;
+}
+
+const LOOSE_KINDS = ['shelfPins', 'rests'];
+
+function solidGroups(project) {
+  const groups = unionFind();
+  for (const joint of jointsOf(project)) if (fixes(joint) && !LOOSE_KINDS.includes(joint.kind)) groups.union(joint.part, joint.to);
+  return groups.find;
+}
+
+function supportLinks(project, groupOf) {
+  return jointsOf(project).flatMap((joint) => {
+    const part = findPart(project, joint.part);
+    const to = findPart(project, joint.to);
+    if (!part || !to || !(movesOn(joint) || LOOSE_KINDS.includes(joint.kind))) return [];
+    const touch = contact(to, part);
+    const [on, under] = joint.kind === 'rests' && touch?.axis === 'y' && touch.sign < 0 ? [to, part] : [part, to];
+    return [{ joint, touch, on, under, above: groupOf(on.id), below: groupOf(under.id) }];
+  });
+}
+
+function standingGroups(project, groupOf) {
+  const floor = projectBounds(project.parts).min.y;
+  return new Set(project.parts.filter((part) => bounds(part).min.y < floor + TOUCH_MM).map((part) => groupOf(part.id)));
+}
+
+function grown(groups, next) {
+  const all = new Set(groups);
+  for (let size = -1; size !== all.size; ) {
+    size = all.size;
+    next(all).forEach((group) => all.add(group));
+  }
+  return all;
+}
+
+function carryingPart(project, joint) {
+  const groupOf = solidGroups(project);
+  const carrier = groupOf(joint.to);
+  const links = supportLinks(project, groupOf).filter(({ above, below }) => above !== below);
+  const standing = standingGroups(project, groupOf);
+  if (standing.has(carrier)) return null;
+  const supporting = grown([carrier], (all) => links.filter(({ above }) => all.has(above)).map(({ below }) => below));
+  const elsewhere = (group) => standing.has(group) || (group !== carrier && supporting.has(group));
+  const held = links.some((link) => movesOn(link.joint) && (link.above === carrier || (link.below === carrier && elsewhere(link.above))));
+  if (held) return null;
+  const onlyOn = (group, all) => links.every(({ above, below }) => above !== group || all.has(below));
+  const carried = grown([carrier], (all) => links.map(({ above }) => above).filter((group) => !elsewhere(group) && onlyOn(group, all)));
+  return { supports: links.filter(({ above }) => above === carrier), pieces: project.parts.filter((part) => carried.has(groupOf(part.id))) };
+}
+
+function supportReach(project, { joint, touch, on }, axis, reach) {
+  if (joint.kind === 'rests') return touch ? [reach(touch.region[axis] ?? [touch.at, touch.at])] : [];
+  const box = bounds(on);
+  const i = AXES.indexOf(axis);
+  return pinPieces(project, joint).map(({ from, to }) => Math.min(reach([box.min[axis], box.max[axis]]), reach([Math.min(from[i], to[i]), Math.max(from[i], to[i])])));
+}
+
+function centreAlong(part, direction) {
+  let [size, moment] = [0, 0];
+  for (const { middle } of solidOf(part).pieces) {
+    const corners = Array.from({ length: middle.length / 3 }, (_, i) => [...middle.slice(3 * i, 3 * i + 3)]);
+    const [first] = corners;
+    for (let i = 2; i < corners.length; i++) {
+      const [a, b] = [corners[i - 1], corners[i]];
+      const area = Math.hypot(...cross(a.map((value, k) => value - first[k]), b.map((value, k) => value - first[k])));
+      size += area;
+      moment += (area * (dot(first, direction) + dot(a, direction) + dot(b, direction))) / 3;
+    }
+  }
+  return moment / size;
+}
+
+function balance(parts, direction, weigh) {
+  const weights = parts.map(weigh);
+  const kg = weights.reduce((sum, each) => sum + each, 0);
+  return { kg, centre: kg > 0 ? parts.reduce((sum, part, i) => sum + weights[i] * centreAlong(part, direction), 0) / kg : 0 };
+}
+
+function tipPoint(project, joint, info) {
+  const axis = edgeAxis(info.direction);
+  const carrying = axis === 'y' ? null : carryingPart(project, joint);
+  if (!carrying) return null;
+  const reach = ([low, high]) => (edgeSign(info.direction) > 0 ? high : -low);
+  const edges = carrying.supports.flatMap((link) => supportReach(project, link, axis, reach));
+  if (!edges.length) return null;
+  const edge = Math.max(...edges);
+  const load = runnerLoad(project, joint.id);
+  const staying = carrying.pieces.filter((part) => !load.carried.includes(part));
+  const allowances = cutAllowances(project);
+  const weigh = (part) => pieceWeight(part, allowances.get(part.id));
+  const drawer = balance(load.carried, info.slide, weigh);
+  const rest = balance(staying, info.slide, weigh);
+  const byWeight = drawer.kg > 0 ? edge - drawer.centre + (rest.kg / drawer.kg) * (edge - rest.centre) : Infinity;
+  const ifHeavy = load.unweighed.length ? edge - balance(load.unweighed, info.slide, pieceVolume).centre : Infinity;
+  const at = Math.min(byWeight, ifHeavy);
+  if (at > runnerTravel(joint) - TOUCH_MM) return null;
+  return { at: Math.max(0, at), supports: carrying.supports, unweighed: [...load.unweighed, ...staying.filter(unweighed)] };
+}
+
+function tipProblem(project, joint, info) {
+  const tip = tipPoint(project, joint, info);
+  if (!tip) return null;
+  const { supports } = tip;
+  const held = nameOf((supports.find(({ on }) => on.id === joint.to) ?? supports[0]).on);
+  const pinned = supports.some((link) => link.joint.kind === 'shelfPins');
+  const bases = [...new Set(supports.filter((link) => link.joint.kind === 'rests').map(({ under }) => under))];
+  const base = bases.length === 1 ? nameOf(bases[0]) : 'other pieces';
+  const sits = pinned ? `only sits on its pins${bases.length ? ` and on ${base}` : ''}` : `only rests on ${base}`;
+  const least = inInches() ? floorLen(tip.at) : len(Math.floor(tip.at + 1e-6));
+  const past = least === '0' ? '' : ` more than ${least} ${unitName()}`;
+  const tips = tip.unweighed.length ? `can tip it${unweighedNote(tip.unweighed)}` : 'tips it';
+  const fixTo = pinned ? 'the back or a side' : bases.length === 1 ? base : 'one of them';
+  return `${held} ${sits}, so pulling ${nameOf(findPart(project, joint.part))} out${past} ${tips}. Fix ${held} to ${fixTo}.`;
 }
 
 export function problemTexts(project, jointId) {
